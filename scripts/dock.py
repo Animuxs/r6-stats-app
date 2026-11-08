@@ -96,28 +96,20 @@ def latest_match_html(db, me: str | None, row: dict) -> str:
         result = ("draw", html.escape((row["team0"] or "Team A").upper()))
     meta = " · ".join(html.escape(x) for x in (row["map"], row["match_type"], f"{row['rounds']} rounds") if x)
 
-    if mine:
-        rounds = db.query("SELECT round, side, won FROM round_players WHERE match_id = ? AND player_key = ? "
-                          "ORDER BY round", (row["match_id"], me.casefold()))
-    else:
-        rounds = db.query("SELECT round, side, won FROM team_rounds WHERE match_id = ? AND team = 0 ORDER BY round",
-                          (row["match_id"],))
+    rounds = db.round_results(row["match_id"], me if mine else None)
     out = [f'<div class="dk-kicker">Latest match · {html.escape(nice_time(row["played_at"]))}</div>',
            '<div class="dk-card">',
            f'<div class="dk-result"><span class="dk-wl {result[0]}">{result[1]}</span>'
            f'<span class="dk-score">{own}<i>–</i>{other_score}</span></div>',
            f'<div class="dk-meta">{meta}</div>', rounds_strip(rounds)]
     if mine:
-        stats = db.query("SELECT kills, deaths, assists, rounds, kost_rounds, rating FROM match_players "
-                         "WHERE match_id = ? AND player_key = ?", (row["match_id"], me.casefold()))[0]
+        stats = db.player_line(row["match_id"], me)
         kost = f"{100 * stats['kost_rounds'] / stats['rounds']:.0f}%" if stats["rounds"] else "—"
         out.append('<div class="dk-stats">'
                    f'<div class="dk-stat"><b>{stats["kills"]}-{stats["deaths"]}-{stats["assists"]}</b><span>K-D-A</span></div>'
                    f'<div class="dk-stat"><b>{eps_from_rating(stats["rating"])}</b><span>EPS</span></div>'
                    f'<div class="dk-stat"><b>{kost}</b><span>KOST</span></div></div>')
-        ops = db.query("SELECT operator, side, COUNT(*) AS n FROM round_players WHERE match_id = ? AND player_key = ? "
-                       "AND operator IS NOT NULL GROUP BY operator, side ORDER BY n DESC, operator",
-                       (row["match_id"], me.casefold()))
+        ops = db.operator_picks(me, row["match_id"])
         if ops:
             out.append('<div class="dk-ops">' + " · ".join(
                 f'<span class="{o["side"] or ""}">{SIDE_ICONS.get(o["side"], "")}</span> {html.escape(o["operator"])} '

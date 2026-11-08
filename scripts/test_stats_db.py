@@ -248,6 +248,30 @@ class TestImport(unittest.TestCase):
         rows = self.db.match_list(TEAM0[0])
         self.assertEqual((rows[0]["player"], rows[0]["won"]), (TEAM0[0], 1))
 
+    def test_named_reads_give_what_the_pages_used_to_ask_for(self):
+        match_id = self.db.import_match("demo", SAMPLE_MATCH)
+        me = TEAM0[0]
+        rounds = self.db.round_results(match_id, me.upper())
+        self.assertEqual(rounds, self.db.query("SELECT round, side, won FROM round_players WHERE match_id = ? "
+                                               "AND player_key = ? ORDER BY round", (match_id, me.casefold())))
+        self.assertEqual(len(rounds), len(SAMPLE_MATCH["rounds"]))
+        self.assertEqual(self.db.round_results(match_id),
+                         self.db.query("SELECT round, side, won FROM team_rounds WHERE match_id = ? AND team = 0 "
+                                       "ORDER BY round", (match_id,)))
+        line = self.db.player_line(match_id, me)
+        self.assertEqual(line["rounds"], len(SAMPLE_MATCH["rounds"]))
+        self.assertIsNone(self.db.player_line(match_id, "Nobody"))
+        picks = self.db.operator_picks(me, match_id)
+        self.assertEqual(sum(p["n"] for p in picks), len(rounds))
+        self.assertEqual(self.db.operator_picks(me), picks)  # one match: the same over all of them
+        self.assertEqual(self.db.operator_picks(me, "other match"), [])
+        self.assertEqual(self.db.count_in_stats([match_id, "other match"]), 1)
+        self.assertEqual(self.db.count_in_stats([]), 0)
+        self.assertEqual(self.db.most_played("map"), [SAMPLE_MATCH["map"]])
+        operators = self.db.most_played("operator", limit=3)
+        self.assertEqual(len(operators), 3)
+        self.assertLessEqual(set(operators), set(self.db.distinct("operator")))
+
     def test_folder_times(self):
         self.assertEqual(played_at_from_folder("Match-2026-09-25_22-55-04-8956"), "2026-09-25 22:55:04")
         self.assertIsNone(played_at_from_folder("my upload"))

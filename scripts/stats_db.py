@@ -637,6 +637,46 @@ class StatsDB:
         rows = self._conn.execute(f"SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL ORDER BY 1")
         return [r[0] for r in rows]
 
+    def most_played(self, column: str, limit: int = 8) -> list[str]:
+        """The values of matches.map / round_players.operator / .site seen most often, most first."""
+        table = {"map": "matches", "operator": "round_players", "site": "round_players"}[column]
+        rows = self._conn.execute(f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL GROUP BY {column} "
+                                  "ORDER BY COUNT(*) DESC LIMIT ?", (limit,))
+        return [r[0] for r in rows]
+
+    def count_in_stats(self, match_ids: list[str]) -> int:
+        """How many of `match_ids` are in your stats."""
+        if not match_ids:
+            return 0
+        return self._conn.execute(f"SELECT COUNT(*) FROM matches WHERE match_id IN ({', '.join('?' * len(match_ids))})",
+                                  match_ids).fetchone()[0]
+
+    def round_results(self, match_id: str, player: str | None = None) -> list[dict[str, Any]]:
+        """Each round of a match in order: "round", "side" and "won" (1, 0, or None), for `player`
+        (any case) or, without one, for the team of whoever recorded it (team 0)."""
+        if player is None:
+            return self.query("SELECT round, side, won FROM team_rounds WHERE match_id = ? AND team = 0 "
+                              "ORDER BY round", (match_id,))
+        return self.query("SELECT round, side, won FROM round_players WHERE match_id = ? AND player_key = ? "
+                          "ORDER BY round", (match_id, player.casefold()))
+
+    def player_line(self, match_id: str, player: str) -> dict[str, Any] | None:
+        """`player`'s kills, deaths, assists, rounds, kost_rounds and rating in a match (None if they
+        weren't in it)."""
+        rows = self.query("SELECT kills, deaths, assists, rounds, kost_rounds, rating FROM match_players "
+                          "WHERE match_id = ? AND player_key = ?", (match_id, player.casefold()))
+        return rows[0] if rows else None
+
+    def operator_picks(self, player: str, match_id: str | None = None) -> list[dict[str, Any]]:
+        """How many rounds `player` (any case) picked each operator on each side ("operator", "side",
+        "n"), most first: in one match, or in all of them."""
+        where, params = "player_key = ?", [player.casefold()]
+        if match_id is not None:
+            where += " AND match_id = ?"
+            params.append(match_id)
+        return self.query(f"SELECT operator, side, COUNT(*) AS n FROM round_players WHERE {where} "
+                          "AND operator IS NOT NULL GROUP BY operator, side ORDER BY n DESC, operator", params)
+
     def teammates(self, player: str, limit: int = 4) -> list[tuple[str, int]]:
         """The players who were on `player`'s team most often: [(username, matches together)]."""
         rows = self._conn.execute(

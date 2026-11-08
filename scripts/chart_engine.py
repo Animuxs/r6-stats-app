@@ -323,19 +323,10 @@ def _filter_values(db: StatsDB, vocab: Vocab, dim: str, spec: ChartSpec) -> list
     """The values a split takes, most played first (at most 8, so a chart stays readable)."""
     if dim == "side":
         return ["attack", "defense"]
-    if dim == "map":
-        rows = db.query("SELECT map, COUNT(*) AS n FROM matches WHERE map IS NOT NULL GROUP BY map ORDER BY n DESC")
-        return [r["map"] for r in rows][:8]
+    if dim in ("map", "operator", "site"):
+        return db.most_played(dim)
     if dim == "match_type":
         return vocab.match_types[:8]
-    if dim == "operator":
-        return [r["operator"] for r in db.query(
-            "SELECT operator, COUNT(*) AS n FROM round_players WHERE operator IS NOT NULL GROUP BY operator "
-            "ORDER BY n DESC LIMIT 8")]
-    if dim == "site":
-        return [r["site"] for r in db.query(
-            "SELECT site, COUNT(*) AS n FROM round_players WHERE site IS NOT NULL GROUP BY site "
-            "ORDER BY n DESC LIMIT 8")]
     return []
 
 
