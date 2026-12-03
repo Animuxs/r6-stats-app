@@ -1,9 +1,11 @@
 """The Replays pages (Round replay, Heat maps): reading where every player was from a match's
 replays (parser.parse_positions), keeping it (parse_cache, sources), and putting it in the replay
-viewer's page (replay_view) so that nothing in a replay can break out of it."""
+viewer's page (replay_view) so that nothing in a replay can break out of it. And the browser
+edition's Replays section (browser/build.py bundling the same viewer and maps)."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -268,6 +270,39 @@ class TestReplayPages(unittest.TestCase):
     def test_without_the_viewers_files(self):
         with mock.patch.object(replay_view, "VIEWER_DIR", Path(tempfile.gettempdir()) / "no-viewer-here"):
             self.assertFalse(replay_view.available())
+
+
+class TestBrowserEdition(unittest.TestCase):
+    """The browser edition's Replays section carries the same viewer and maps inside its one page."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("browser_build_replays", SCRIPTS.parent / "browser" / "build.py")
+        cls.build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.build)
+
+    def test_the_maps_and_floor_images_go_inside_the_page(self):
+        viewer = self.build.replay_viewer()
+        self.assertEqual(viewer["maps"], replay_view.maps())
+        self.assertLessEqual({"bank_1f.webp", "bank_2f.webp", "bank_basement.webp"}, set(viewer["images"]))
+        self.assertTrue(all(url.startswith("data:image/webp;base64,") for url in viewer["images"].values()))
+        self.assertEqual(viewer["operatorNames"]["Jager"], "Jäger")
+
+    def test_the_page_has_the_section_and_its_scripts(self):
+        real = Path.read_text
+
+        def read_text(path, *args, **kwargs):  # Go's wasm_exec.js is only there once the parser is built
+            return "/* wasm_exec */" if path.name == "wasm_exec.js" else real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", read_text):
+            html = self.build.page(False, b"")
+        self.assertIn('id="tab-replays"', html)
+        self.assertIn('id="replays-content"', html)
+        self.assertIn("window.R6Replay = {", html)                      # the viewer
+        self.assertIn('document.addEventListener("r6replay"', html)     # the section (browser/replays.js)
+        self.assertIn("parseMatch(rounds, { positions: true })", html)  # the Dashboard reads positions
+        # every inline script ends where it should: nothing inside one closes it early
+        self.assertEqual(html.count("<script"), html.count("</script>"))
 
 
 if __name__ == "__main__":

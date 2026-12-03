@@ -496,7 +496,7 @@
         const grad = HEAT[team].map((v) => `rgb(${v})`).join(",");
         const h = this.heatData();
         c.innerHTML = `<div class="r6r-legend"><span>Less time</span><i style="background:linear-gradient(90deg,${grad})"></i><span>More time</span>
-          <span>· ${h.rounds} round${h.rounds === 1 ? "" : "s"}, ${h.players} player${h.players === 1 ? "" : "s"}</span>
+          <span>${h.rounds} round${h.rounds === 1 ? "" : "s"}, ${h.players} player${h.players === 1 ? "" : "s"}</span>
           <button data-act="labels" aria-pressed="${s.labels}">Callout names</button></div>`;
         return;
       }
