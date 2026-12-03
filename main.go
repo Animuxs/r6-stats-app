@@ -83,6 +83,7 @@ func setup() {
 	pflag.BoolP("debug", "d", false, "sets log level to debug")
 	pflag.BoolP("dump", "p", false, "dumps decompressed replay to the output")
 	pflag.Bool("info", false, "prints the replay header")
+	pflag.Bool("positions", false, "adds where every player was during each round (Y11 replays, JSON only)")
 	pflag.BoolP("version", "v", false, "prints the version")
 	pflag.Parse()
 	if err := viper.BindPFlags(pflag.CommandLine); err != nil {
@@ -154,6 +155,7 @@ func writeMatch(in *os.File, format OutputFormat, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	m.TrackPositions = viper.GetBool("positions")
 	if err := m.Read(); !dissect.Ok(err) {
 		return err
 	}
@@ -172,7 +174,9 @@ func writeRound(in io.Reader, out io.Writer) error {
 		dissect.Header
 		MatchFeedback []dissect.MatchUpdate      `json:"matchFeedback"`
 		PlayerStats   []dissect.PlayerRoundStats `json:"stats"`
+		Positions     *dissect.RoundPositions    `json:"positions,omitempty"`
 	}
+	r.TrackPositions = viper.GetBool("positions")
 	if err := r.Read(); !dissect.Ok(err) {
 		return err
 	}
@@ -181,6 +185,7 @@ func writeRound(in io.Reader, out io.Writer) error {
 		r.Header,
 		r.MatchFeedback,
 		r.PlayerStats(),
+		r.Positions,
 	})
 }
 

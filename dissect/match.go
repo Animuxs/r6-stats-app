@@ -21,6 +21,9 @@ type MatchReader struct {
 
 	queries   [][]byte
 	listeners [][]func(r *Reader) error
+
+	// TrackPositions makes every round read where the players were (see Reader.TrackPositions).
+	TrackPositions bool
 }
 
 func NewMatchReader(in *os.File) (m *MatchReader, err error) {
@@ -75,6 +78,7 @@ func (m *MatchReader) read(i int) error {
 	if err != nil {
 		return err
 	}
+	r.TrackPositions = m.TrackPositions
 	m.rounds[i] = r
 	for i = 0; i < len(m.queries); i++ {
 		for _, listener := range m.listeners[i] {
@@ -289,6 +293,7 @@ func (m *MatchReader) Data() any {
 		Header
 		MatchFeedback []MatchUpdate      `json:"matchFeedback"`
 		PlayerStats   []PlayerRoundStats `json:"stats"`
+		Positions     *RoundPositions    `json:"positions,omitempty"`
 	}
 	type output struct {
 		Rounds      []round            `json:"rounds"`
@@ -300,6 +305,7 @@ func (m *MatchReader) Data() any {
 			Header:        r.Header,
 			MatchFeedback: r.MatchFeedback,
 			PlayerStats:   r.PlayerStats(),
+			Positions:     r.Positions,
 		})
 	}
 	return output{

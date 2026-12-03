@@ -52,12 +52,12 @@ R6 Match Stats is an unofficial fan project and isn't endorsed by Ubisoft. See
 ## Current Features
 - Match Info (Game version, map, gamemode, match type, teams, players)
 - Match Feedback (Kills, headshots, objective locates, defuser plants/disables, BattlEye bans, DCs)
+- Player positions during each round (Y11 replays, `--positions`)
 - JSON or Excel output
 
 ## Planned Features
 - UI alternative
 - Track bullet hits/misses
-- Track movement packets
 - Track other player statistics
 
 ### See roadmap at https://github.com/users/redraskal/projects/1.
@@ -161,6 +161,26 @@ r6-dissect Match-2023-03-13_23-23-58-199 -o match.json
 Export an Excel spreadsheet by swapping .json with .xlsx.
 ```bash
 r6-dissect Match-2023-03-13_23-23-58-199-R01 -o match.xlsx
+```
+Add `--positions` to also export where every player was during each round, five times a second
+(Y11 replays only; older ones get a warning instead). Each round then has a `positions` object:
+```json
+"positions": {
+  "hz": 5,
+  "clock": [[0, 44], [0.93, 43], ...],
+  "players": [
+    { "username": "...", "teamIndex": 0, "samples": [[0.2, -66.8, 1.0, -3.8, 92.5], ...] }
+  ],
+  "events": [{ "t": 138.18, "type": "Kill", "username": "...", "target": "..." }]
+}
+```
+A sample is `[seconds, x, y, z, yaw]`: seconds since the preparation phase began, metres in the
+map's own axes with z up, and the facing in degrees (0 = +x, 90 = +y). `clock` is the round timer
+at each change. A killed player's samples end at the kill. Reading positions uses the replay
+format work of [r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT), in
+`dissect/recformat`.
+```bash
+r6-dissect Match-2023-03-13_23-23-58-199 --positions -o match.json
 ```
 Output JSON to the console (stdout) with the following syntax:
 ```bash

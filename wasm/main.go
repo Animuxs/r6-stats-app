@@ -9,6 +9,8 @@
 // file per round in play order. It returns {json, warnings}: json is what the CLI writes for a
 // match folder, and warnings name the rounds that couldn't be read (they're skipped, so one
 // broken file doesn't lose the match). It returns {error} when no round could be read.
+// parseMatch(rounds, {positions: true}) also reads where every player was (as the CLI's
+// --positions).
 // Nothing leaves the browser: the files are read in the page's memory.
 package main
 
@@ -30,10 +32,11 @@ func parseMatch(_ js.Value, args []js.Value) (result any) {
 			result = map[string]any{"error": fmt.Sprint("r6-dissect stopped: ", r)}
 		}
 	}()
-	if len(args) != 1 || args[0].Type() != js.TypeObject {
+	if len(args) < 1 || len(args) > 2 || args[0].Type() != js.TypeObject {
 		return map[string]any{"error": "parseMatch takes an array of Uint8Arrays, one per round"}
 	}
 	files := args[0]
+	positions := len(args) == 2 && args[1].Type() == js.TypeObject && args[1].Get("positions").Truthy()
 	var rounds []*dissect.Reader
 	warnings := []any{}
 	for i := 0; i < files.Length(); i++ {
@@ -41,6 +44,7 @@ func parseMatch(_ js.Value, args []js.Value) (result any) {
 		js.CopyBytesToGo(data, files.Index(i))
 		r, err := dissect.NewReader(bytes.NewReader(data))
 		if err == nil {
+			r.TrackPositions = positions
 			err = r.Read()
 		}
 		if !dissect.Ok(err) {

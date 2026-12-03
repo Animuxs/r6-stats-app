@@ -2,6 +2,7 @@ package dissect
 
 import (
 	"bytes"
+	"encoding/binary"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -10,6 +11,12 @@ import (
 // In newer replays (seen on Y11S3), a player block names the player's controller entity
 // shortly before the username, right after this sequence.
 var controllerIndicator = []byte{0x84, 0x1D, 0x24, 0xAB, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x1B}
+
+// accountIDIndicator comes right before a player's account id (the header's playerid), with its
+// size byte. It is looked for in the accountIDWindow bytes after the player's profile id.
+var accountIDIndicator = []byte{0x22, 0xEE, 0xD4, 0x45, 0xC8, 0x08}
+
+const accountIDWindow = 512
 
 // controllerIDBefore returns the controller id named in the player block that ends at end, or nil.
 func (r *Reader) controllerIDBefore(end int) []byte {
@@ -139,12 +146,23 @@ func readPlayer(r *Reader) error {
 		if err != nil {
 			return err
 		}
-		if err = r.Skip(5); err != nil { // 22eed445c8
-			return err
-		}
-		unknownId, err = r.Uint64()
-		if err != nil {
-			return err
+		// the account id follows: right after the profile id in older seasons, a few hundred bytes later
+		// since Y11S4. Players missing from the header only get their id from here.
+		if i := bytes.Index(r.b[r.offset:min(r.offset+accountIDWindow, len(r.b))], accountIDIndicator); i >= 0 {
+			r.offset += i + len(accountIDIndicator)
+			b, err := r.Bytes(8)
+			if err != nil {
+				return err
+			}
+			unknownId = binary.LittleEndian.Uint64(b)
+		} else {
+			if err = r.Skip(5); err != nil { // 22eed445c8
+				return err
+			}
+			unknownId, err = r.Uint64()
+			if err != nil {
+				return err
+			}
 		}
 	} else {
 		log.Debug().Str("warn", "profileID not found, skipping").Send()
