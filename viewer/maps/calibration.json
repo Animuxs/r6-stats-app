@@ -1,0 +1,6 @@
+{
+  "about": "Where replay positions land on each map's in-game floor images. world: [a, b, c, d, e, f], so a position (x, y) in metres is at pixel (a*x + b*y + c, d*x + e*y + f) of the floor images. cuts: the heights (z, metres) between one floor and the next, bottom floor first. Made with tools/calibrate.py.",
+  "maps": {
+    "bank": {"world": [13.2, 0, 1318, 0, -13.2, 513], "cuts": [-2.2, 2.4], "from": "a 5-round Y11S4 match"}
+  }
+}
