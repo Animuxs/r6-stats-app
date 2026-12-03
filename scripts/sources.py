@@ -181,6 +181,29 @@ def parse(state: dict[str, Any], name: str):
     return state["parsed"][name]
 
 
+POSITIONS_KEPT = 12  # matches' positions a session holds (each is a few hundred KB to a few MB)
+
+
+def read_positions(state: dict[str, Any], name: str):
+    """(viewer data, warnings) for one match of the source: where every player was, for the replay
+    viewer (parser.parse_positions); or its ReplayParseError. Kept in the session (the last
+    POSITIONS_KEPT matches) and, for a folder on this PC, on disk (parse_cache.positions)."""
+    kept = state.setdefault("positions", {})
+    if name not in kept:
+        try:
+            if state["sig"][0] == "path" and not app_info.is_public_host():
+                kept[name] = parse_cache.positions(state["groups"][name])
+            else:
+                kept[name] = replay_parser.parse_positions(state["groups"][name])
+        except ReplayParseError as e:
+            kept[name] = e
+        except Exception as e:  # shown like any unreadable replay, not as a crash
+            kept[name] = ReplayParseError(f"couldn't be read: {e}")
+        while len(kept) > POSITIONS_KEPT:
+            kept.pop(next(iter(kept)))  # the one read longest ago
+    return kept[name]
+
+
 def match_time(name: str) -> str | None:
     """When a match folder's match was played, from its name: "YYYY-MM-DD HH:MM:SS"."""
     return played_at_from_folder(name)
@@ -311,6 +334,11 @@ class ReplaySource(ABC):
     def open(self, name: str) -> tuple[dict, dict, list[str]] | ReplayParseError:
         """(MatchData, raw JSON, warnings) for match `name`, or why it couldn't be read."""
 
+    def positions(self, name: str) -> tuple[dict, list[str]] | ReplayParseError | None:
+        """Where every player was in match `name`, for the replay viewer: (data, warnings), or why it
+        couldn't be read; None when this kind of source has no replays to read positions from."""
+        return None
+
     def has(self, name: str) -> bool:
         return name in self.matches()
 
@@ -338,6 +366,7 @@ class ReplaySource(ABC):
 
     # what the Dashboard shows for this kind of source
     adds_to_stats = True  # its matches can be confirmed into your stats
+    has_positions = False  # its matches can be played back on the Replays pages (positions())
 
     def picker_label(self, count: int) -> str:
         return f"{count} matches"
@@ -355,6 +384,8 @@ class LoadedSource(ReplaySource):
     """Replays found on disk or uploaded, as load_source keeps them in the session: the state
     dict stays the source of truth, so a rerun or a page reload finds it unchanged."""
 
+    has_positions = True
+
     def __init__(self, state: dict[str, Any]):
         self.state = state
 
@@ -363,6 +394,9 @@ class LoadedSource(ReplaySource):
 
     def open(self, name: str):
         return parse(self.state, name)
+
+    def positions(self, name: str):
+        return read_positions(self.state, name)
 
     def round_files(self, name: str) -> int:
         return len((self.state.get("groups") or {}).get(name, []))

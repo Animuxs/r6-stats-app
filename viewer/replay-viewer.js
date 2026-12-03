@@ -46,12 +46,13 @@
     return k;
   }
 
-  /** [x, y, z, yaw] at time t, null before the player's first sample. */
-  function posAt(samples, t) {
+  /** [x, y, z, yaw] at time t, null before the player's first sample. Samples further apart than
+   *  `hold` seconds: the player stood still in between. */
+  function posAt(samples, t, hold = HOLD) {
     const i = lastAt(samples, t);
     if (i < 0) return null;
     const a = samples[i], b = samples[i + 1];
-    if (!b || b[0] - a[0] > HOLD) return [a[1], a[2], a[3], a[4]];
+    if (!b || b[0] - a[0] > hold) return [a[1], a[2], a[3], a[4]];
     const f = (t - a[0]) / (b[0] - a[0]);
     let turn = b[4] - a[4];
     if (turn > 180) turn -= 360; else if (turn < -180) turn += 360;
@@ -99,12 +100,14 @@
     const ops = Object.fromEntries((r.players || []).map((p) => [p.username, p.operator?.name || ""]));
     const events = (pos.events || []).slice().sort((a, b) => a.t - b.t);
     const deaths = {};
+    // data thinned to fewer samples a second (positions.hz) still glides between them
+    const hold = Math.max(HOLD, 1.5 / (pos.hz || 5));
     for (const e of events) if (e.type === "Kill" && e.target && !(e.target in deaths)) deaths[e.target] = e.t;
     const players = (pos.players || []).filter((p) => p.teamIndex === 0 || p.teamIndex === 1).map((p) => {
       const slot = Math.max(0, match.roster[p.teamIndex].indexOf(p.username));
       const own = p.teamIndex === match.ours;
       return { name: p.username, team: p.teamIndex, slot, own, color: (own ? OURS : THEIRS)[slot % 5], op: ops[p.username] || "",
-        samples: p.samples || [], death: deaths[p.username] ?? null };
+        samples: p.samples || [], hold, death: deaths[p.username] ?? null };
     }).sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || a.slot - b.slot);
     const clock = pos.clock || [];
     const jumps = [];
@@ -473,7 +476,7 @@
       if (this.s.view === "replay") {
         for (const p of this.round.players) {
           if (p.death != null && p.death <= this.s.t) continue;
-          const q = posAt(p.samples, this.s.t);
+          const q = posAt(p.samples, this.s.t, p.hold);
           if (q) counts[levelOf(geo.cuts, q[2])]++;
         }
       }
@@ -532,7 +535,7 @@
           let where = "";
           if (dead) where = `✕ ${this.clockAt(p.death)}`;
           else {
-            const q = posAt(p.samples, s.t);
+            const q = posAt(p.samples, s.t, p.hold);
             if (!q) where = s.view === "replay" ? "not out yet" : "";
             else {
               const lvl = levelOf(geo.cuts, q[2]);
@@ -970,7 +973,7 @@
       for (const e of r.events) {
         if (e.t > t || !e.type.startsWith("Defuser") || !e.username) continue;
         const p = r.players.find((x) => x.name === e.username);
-        const q = p && posAt(p.samples, e.t);
+        const q = p && posAt(p.samples, e.t, p.hold);
         if (!q || levelOf(geo.cuts, q[2]) !== fi) continue;
         const [x, y] = S(q[0], q[1]);
         if (e.type === "DefuserPlantComplete" || e.type === "DefuserDisableComplete") this.defuser(x, y, e.type === "DefuserPlantComplete" ? "#ff5a3c" : "#3ddc84", e.type === "DefuserPlantComplete" ? "Planted" : "Disabled");
@@ -980,7 +983,7 @@
       for (const e of r.events) {
         if (e.type !== "Kill" || e.t > t || t - e.t > 1.5) continue;
         const a = r.players.find((x) => x.name === e.username), b = r.players.find((x) => x.name === e.target);
-        const qa = a && posAt(a.samples, e.t), qb = b && posAt(b.samples, e.t);
+        const qa = a && posAt(a.samples, e.t, a.hold), qb = b && posAt(b.samples, e.t, b.hold);
         if (!qa || !qb || (levelOf(geo.cuts, qa[2]) !== fi && levelOf(geo.cuts, qb[2]) !== fi)) continue;
         const [x1, y1] = S(qa[0], qa[1]), [x2, y2] = S(qb[0], qb[1]);
         ctx.save();
@@ -993,7 +996,7 @@
       const marks = [];
       for (const p of r.players) {
         const dead = p.death != null && p.death <= t;
-        const q = dead ? posAt(p.samples, p.death) : posAt(p.samples, t);
+        const q = dead ? posAt(p.samples, p.death, p.hold) : posAt(p.samples, t, p.hold);
         if (!q) continue;
         const lvl = levelOf(geo.cuts, q[2]);
         const [x, y] = S(q[0], q[1]);

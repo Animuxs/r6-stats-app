@@ -4,6 +4,7 @@ app.py
 Entry point of the R6 Match Stats website and Windows app (Streamlit).
 Pages: report.py (Dashboard: one match's scoreboards), ask.py (plain-English questions about
 every match), charts.py (any chart of any stat), players.py (a player's profile, or two compared), history.py (every match), teams.py (build a team; season teams), operators.py,
+replay.py and heatmaps.py (the Replays section: rounds played back on the map, trails and heat maps),
 league.py (your league or tournament: Liquipedia events, NECC divisions, or your own; NECC's school
 directory), appearance.py (team colors and logo) and download.py (get the Windows app). The assistant
 (assistant_ui.py) floats in the corner of every page. The sidebar's
@@ -76,6 +77,8 @@ page = st.navigation({
               st.Page("history.py", title="Match History", icon=":material/history:"),
               st.Page("teams.py", title="Team Analytics", icon=":material/groups:"),
               st.Page("operators.py", title="Operator Analytics", icon=":material/target:")],
+    "Replays": [st.Page("replay.py", title="Round replay", icon=":material/play_circle:"),
+                st.Page("heatmaps.py", title="Heat maps", icon=":material/blur_on:")],
     "Team": [st.Page("matchday.py", title="Match day", icon=":material/event:"),
              st.Page("team_hub.py", title="Team hub", icon=":material/badge:"),
              st.Page("league.py", title="League & Team", icon=":material/emoji_events:"),

@@ -1,0 +1,274 @@
+"""The Replays pages (Round replay, Heat maps): reading where every player was from a match's
+replays (parser.parse_positions), keeping it (parse_cache, sources), and putting it in the replay
+viewer's page (replay_view) so that nothing in a replay can break out of it."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from streamlit.testing.v1 import AppTest
+
+import app_info
+import parse_cache
+import parser as replay_parser
+import replay_view
+import season_stats
+import sources
+from parser import ReplayParseError
+
+SCRIPTS = Path(__file__).parent
+SNEAKY = "</script><img src=x onerror=alert(1)> &amp;"
+
+
+def positions_round(n: int = 0, map_name: str = "BankY10", names=("Ace", "Bolt", SNEAKY, "Dash")) -> dict:
+    """One round as r6-dissect --positions writes it, cut down: four players, a kill and a plant."""
+    players = [{"username": u, "teamIndex": i // 2, "samples": [[t / 5, i + t / 10, -i, 0.5, 90.0 + t] for t in range(60)]}
+               for i, u in enumerate(names)]
+    return {"roundNumber": n, "map": {"name": map_name, "id": 18446744073709551615}, "site": "2F Executive",
+            "teams": [{"name": "FBRD", "role": "Defense", "won": True}, {"name": "Them", "role": "Attack", "won": False}],
+            "recordingPlayerID": 7, "players": [{"username": u, "teamIndex": i // 2, "id": 7 if u == "Bolt" else i,
+                                                 "operator": {"name": "Mira"}} for i, u in enumerate(names)],
+            "positions": {"hz": 5, "clock": [[0, 45], [45, 180], [50, 175]], "players": players,
+                          "events": [{"t": 6, "type": "Kill", "username": "Ace", "target": "Dash"},
+                                     {"t": 9, "type": "DefuserPlantComplete", "username": "Dash"}]}}
+
+
+def viewer_data(rounds: int = 2, map_name: str = "BankY10") -> dict:
+    return replay_parser.viewer_rounds({"rounds": [positions_round(n, map_name) for n in range(rounds)]})
+
+
+class TestViewerData(unittest.TestCase):
+    """What the parser hands the viewer: only what it draws, and which team is yours."""
+
+    def test_only_what_the_viewer_draws_and_the_recorders_team(self):
+        data = viewer_data()
+        self.assertEqual(data["ours"], 0, "Bolt recorded it, on team 0")
+        r = data["rounds"][0]
+        self.assertEqual(set(r), {"map", "site", "roundNumber", "teams", "positions", "players"})
+        self.assertEqual(r["map"], {"name": "BankY10"}, "the map's 64-bit id is left out: JavaScript can't hold it")
+        self.assertEqual(r["players"][0], {"username": "Ace", "teamIndex": 0, "operator": {"name": "Mira"}})
+
+    def test_rounds_without_positions_are_left_out_and_a_single_round_is_read(self):
+        old = positions_round()
+        del old["positions"]
+        self.assertEqual(replay_parser.viewer_rounds({"rounds": [old]})["rounds"], [])
+        one = replay_parser.viewer_rounds(positions_round())
+        self.assertEqual(len(one["rounds"]), 1)
+        nobody = positions_round()
+        nobody["recordingPlayerID"] = 99
+        self.assertIsNone(replay_parser.viewer_rounds(nobody)["ours"])
+
+
+class TestParsePositions(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        match = self.folder / "Match-2026-10-01_20-00-00-1"
+        match.mkdir()
+        self.paths = []
+        for i in (1, 2, 3):
+            (match / f"Match-2026-10-01_20-00-00-1-R{i:02d}.rec").write_bytes(b"round")
+            self.paths.append(str(match / f"Match-2026-10-01_20-00-00-1-R{i:02d}.rec"))
+
+    def test_the_whole_match_at_once_with_positions(self):
+        calls = []
+
+        def dissect(path, num_rounds=1, positions=False):
+            calls.append((num_rounds, positions))
+            return {"rounds": [positions_round(n) for n in range(num_rounds)]}
+        with mock.patch.object(replay_parser, "_run_r6_dissect", side_effect=dissect):
+            data, warnings = replay_parser.parse_positions(self.paths)
+        self.assertEqual((calls, len(data["rounds"]), warnings), ([(3, True)], 3, []))
+
+    def test_round_by_round_when_the_match_wont_read_skipping_bad_rounds(self):
+        def dissect(path, num_rounds=1, positions=False):
+            self.assertTrue(positions)
+            if num_rounds > 1 or path.name.endswith("R02.rec"):
+                raise ReplayParseError("corrupt")
+            return positions_round(int(path.stem[-2:]))
+        with mock.patch.object(replay_parser, "_run_r6_dissect", side_effect=dissect):
+            data, warnings = replay_parser.parse_positions(self.paths)
+        self.assertEqual([r["roundNumber"] for r in data["rounds"]], [1, 3])
+        self.assertIn("Whole-match parse failed", warnings[0])
+        self.assertTrue(any("R02" in w for w in warnings))
+
+    def test_nothing_to_read(self):
+        with mock.patch.object(replay_parser, "_run_r6_dissect", side_effect=ReplayParseError("corrupt")):
+            with self.assertRaisesRegex(ReplayParseError, "Every round failed"):
+                replay_parser.parse_positions(self.paths)
+        for paths in ([], [str(self.folder / "gone-R01.rec")]):
+            with self.assertRaises(ReplayParseError):
+                replay_parser.parse_positions(paths)
+
+    def test_an_r6_dissect_too_old_for_positions_says_so_once(self):
+        old = mock.Mock(returncode=2, stderr="unknown flag: --positions\nUsage of r6-dissect: ...")
+        with mock.patch.object(replay_parser, "r6_dissect_available", return_value=True), \
+                mock.patch.object(replay_parser.subprocess, "run", return_value=old) as run:
+            with self.assertRaisesRegex(replay_parser.PositionsUnsupported, "older than the replay viewer"):
+                replay_parser.parse_positions(self.paths)
+        self.assertEqual(run.call_count, 1, "not tried again round by round")
+        self.assertIn("--positions", run.call_args.args[0])
+
+    def test_kept_on_disk_apart_from_the_parsed_matches(self):
+        cache = self.folder / "positions"
+        reads = []
+
+        def parse(paths):
+            reads.append(paths)
+            return viewer_data(), ["a warning"]
+        first = parse_cache.positions(self.paths, parse, where=cache)
+        again = parse_cache.positions(list(reversed(self.paths)), parse, where=cache)
+        self.assertEqual((len(reads), first, again), (1, (viewer_data(), ["a warning"]), first))
+        self.assertEqual(parse_cache.positions_folder().name, parse_cache.POSITIONS_FOLDER)
+
+
+class TestSources(unittest.TestCase):
+    """A session keeps the positions it read, the last few matches' only; a folder on this PC
+    keeps them on disk too; a replay that won't read is said, not raised."""
+
+    def state(self, kind: str = "upload") -> dict:
+        return {"sig": (kind, "x"), "groups": {f"m{i}": [f"m{i}-R01.rec"] for i in range(20)}, "parsed": {}}
+
+    def test_read_once_and_only_the_last_few_kept(self):
+        state = self.state()
+        with mock.patch.object(sources.replay_parser, "parse_positions", return_value=(viewer_data(), [])) as parse:
+            for i in range(sources.POSITIONS_KEPT + 2):
+                sources.read_positions(state, f"m{i}")
+            sources.read_positions(state, f"m{sources.POSITIONS_KEPT + 1}")
+        self.assertEqual(parse.call_count, sources.POSITIONS_KEPT + 2)
+        self.assertEqual(len(state["positions"]), sources.POSITIONS_KEPT)
+        self.assertNotIn("m0", state["positions"])
+
+    def test_a_folder_on_this_pc_goes_through_the_cache(self):
+        with mock.patch.object(sources.parse_cache, "positions", return_value=(viewer_data(), [])) as cached, \
+                mock.patch.object(sources.app_info, "is_public_host", return_value=False):
+            sources.read_positions(self.state("path"), "m1")
+        cached.assert_called_once()
+
+    def test_errors_are_kept_as_errors(self):
+        for error in (ReplayParseError("corrupt"), RuntimeError("boom")):
+            with mock.patch.object(sources.replay_parser, "parse_positions", side_effect=error):
+                found = sources.LoadedSource(self.state()).positions("m1")
+            self.assertIsInstance(found, ReplayParseError)
+        self.assertTrue(sources.LoadedSource(self.state()).has_positions)
+        self.assertIsNone(sources.DemoSource.positions(object.__new__(sources.DemoSource), "x"))
+
+
+class TestViewerPage(unittest.TestCase):
+    """The viewer's page: everything it needs inside it, and nothing from a replay able to leave the
+    data it's in."""
+
+    def page(self, **kw) -> str:
+        return replay_view.page([replay_view.viewer_match("Match-2026-10-01_20-00-00-1", viewer_data())], **kw)
+
+    def test_names_from_a_replay_cant_end_the_script(self):
+        html = self.page()
+        self.assertEqual(len(re.findall(r"</script", html, re.IGNORECASE)), 2, "only the two script tags close")
+        self.assertNotIn(" ", html)
+        self.assertNotIn("&amp;", html.rsplit("R6Replay.mount(", 1)[1], "& is escaped too")
+        self.assertEqual(json.loads(replay_view.script_json(SNEAKY)), SNEAKY, "escaped, not changed")
+
+    def test_it_holds_the_viewer_and_the_images_of_its_maps_only(self):
+        html = self.page(view="heat", accent="#52d5f2")
+        self.assertIn("R6Replay.mount(", html)
+        self.assertIn('"view":"heat"', html)
+        self.assertIn("data:image/webp;base64,", html)
+        self.assertIn("--accent:#52d5f2", html)
+        grid = replay_view.page([replay_view.viewer_match("m", viewer_data(map_name="ChaletY10"))], view="nonsense",
+                                accent="red;}</style>")
+        self.assertNotIn("data:image", grid, "a map that isn't lined up has no images to send")
+        self.assertIn('"view":"replay"', grid)
+        self.assertNotIn("red;}", grid)
+
+    def test_your_team_comes_from_your_stats_first(self):
+        data = viewer_data()
+        self.assertEqual(replay_view.viewer_match("m", data)["ours"], 0)
+        self.assertEqual(replay_view.viewer_match("m", data, {"team": 1, "played_at": "2026-10-01 20:00:00"})["ours"], 1)
+        self.assertEqual(replay_view.viewer_match("m", {**data, "ours": None}, {"team": None})["ours"], None)
+
+    def test_thinned_for_heat_maps(self):
+        thin = replay_view.thin(viewer_data(), hz=2)
+        track = thin["rounds"][0]["positions"]["players"][0]["samples"]
+        full = viewer_data()["rounds"][0]["positions"]["players"][0]["samples"]
+        self.assertEqual(thin["rounds"][0]["positions"]["hz"], 2)
+        self.assertTrue(all(b[0] - a[0] >= 0.5 - 1e-6 for a, b in zip(track, track[1:-1])))
+        self.assertEqual(track[-1][:4], full[-1][:4], "the track still ends where it ended")
+        self.assertTrue(all(isinstance(s[4], int) for s in track))
+        self.assertLess(len(json.dumps(thin)), len(json.dumps(viewer_data())) * 0.6)
+
+    def test_notes_and_names(self):
+        self.assertEqual(replay_view.map_key("BankY10"), replay_view.map_key("bank"))
+        bank = replay_view.viewer_match("m", viewer_data())
+        chalet = replay_view.viewer_match("m", viewer_data(map_name="ChaletY10"))
+        self.assertIsNone(replay_view.map_note([bank]))
+        self.assertIn("Chalet isn't lined up", replay_view.map_note([bank, chalet]))
+        self.assertIsNone(replay_view.warnings_note([]))
+        self.assertTrue(replay_view.warnings_note(["x" * 400]).endswith("…"))
+        names = ["Match-2026-10-02_20-00-00-1", "Match-2026-10-01_20-00-00-1"]
+        self.assertEqual(replay_view.open_match_name(names, {"played_at": "2026-10-01 20:00:00"}), names[1])
+        self.assertIsNone(replay_view.open_match_name(names, None))
+        self.assertIsNone(replay_view.image_url("not-there.webp"))
+
+
+class TestReplayPages(unittest.TestCase):
+    """The two pages with a match's replays opened: the viewer is on them."""
+
+    def start(self, page: str, parse=None) -> AppTest:
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        for patch in (mock.patch.object(season_stats, "DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch("branding.DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch.object(app_info, "is_loopback", return_value=True),
+                      mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
+                      mock.patch.object(replay_parser, "parse_positions", side_effect=parse or (lambda paths: (viewer_data(), ["odd"]))),
+                      mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)})):
+            patch.start()
+            self.addCleanup(patch.stop)
+        at = AppTest.from_file(str(SCRIPTS / page), default_timeout=30)
+        names = [f"Match-2026-10-0{i}_20-00-00-1" for i in range(1, 6)]
+        at.session_state["source"] = {"sig": ("upload", "x"), "workdir": str(folder), "parsed": {}, "skipped": None,
+                                      "groups": {n: [str(folder / f"{n}-R01.rec")] for n in names}}
+        return at.run()
+
+    def viewers(self, at: AppTest) -> list[str]:
+        return [str(e.proto) for e in at.get("iframe")]
+
+    def test_round_replay(self):
+        at = self.start("replay.py")
+        self.assertFalse(at.exception)
+        self.assertEqual(len(self.viewers(at)), 1)
+        self.assertIn('\\"view\\":\\"replay\\"', self.viewers(at)[0])
+        self.assertIn("odd", " ".join(c.value for c in at.caption))
+
+    def test_heat_maps_of_several_matches_leaving_out_those_that_wont_read(self):
+        def parse(paths):
+            if "10-04" in paths[0]:  # one of the newest three, picked to begin with
+                raise ReplayParseError("corrupt")
+            return viewer_data(), []
+        at = self.start("heatmaps.py", parse)
+        self.assertFalse(at.exception)
+        self.assertEqual(len(self.viewers(at)), 1)
+        self.assertIn("corrupt", at.warning[0].value)
+        at.multiselect(key="heat_matches").set_value([]).run()
+        self.assertEqual(self.viewers(at), [])
+
+    def test_a_match_that_wont_read(self):
+        at = self.start("replay.py", lambda paths: (_ for _ in ()).throw(ReplayParseError("corrupt")))
+        self.assertFalse(at.exception)
+        self.assertIn("corrupt", at.warning[0].value)
+        self.assertEqual(self.viewers(at), [])
+
+    def test_without_the_viewers_files(self):
+        with mock.patch.object(replay_view, "VIEWER_DIR", Path(tempfile.gettempdir()) / "no-viewer-here"):
+            self.assertFalse(replay_view.available())
+
+
+if __name__ == "__main__":
+    unittest.main()

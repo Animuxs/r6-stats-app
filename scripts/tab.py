@@ -25,7 +25,7 @@ from team_accounts import AccountError
 # each tab's page file, for links between tabs
 PAGES = {"dashboard": "report.py", "ask": "ask.py", "charts": "charts.py", "players": "players.py", "history": "history.py", "teams": "teams.py",
          "operators": "operators.py", "matchday": "matchday.py", "team": "team_hub.py", "league": "league.py", "theme": "appearance.py", "download": "download.py",
-         "dock": "dock.py"}
+         "dock": "dock.py", "replay": "replay.py", "heatmaps": "heatmaps.py"}
 
 
 def switch_to(tab: str) -> None:
