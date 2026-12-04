@@ -480,8 +480,8 @@ def without_positions(raw: dict[str, Any]) -> dict[str, Any]:
 
 def parse_match_and_positions(rec_paths: list[str]) -> tuple[tuple[dict[str, Any], dict[str, Any], list[str]],
                                                              tuple[dict[str, Any], list[str]] | ReplayParseError]:
-    """parse_match and parse_positions from one r6-dissect run, which takes about a tenth longer than
-    the match alone instead of twice as long. With an r6-dissect too old for positions the match is
+    """parse_match and parse_positions from one r6-dissect run, which takes about half again as long
+    as the match alone instead of twice as long. With an r6-dissect too old for positions the match is
     still read, and the positions are its PositionsUnsupported error."""
     try:
         raw, warnings = _read_match(rec_paths, positions=True)
