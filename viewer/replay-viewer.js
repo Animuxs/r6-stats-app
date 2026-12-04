@@ -672,10 +672,10 @@
       const c = this.el.controls, s = this.s;
       const scrub = c.querySelector("[data-act=scrub]");
       if (scrub && this.root.ownerDocument.activeElement !== scrub) scrub.value = s.t;
-      const time = c.querySelector(".r6r-time");
-      if (time) time.textContent = this.clockLabel();
-      const alive = c.querySelector(".r6r-alive b");
-      if (alive) { const text = this.aliveLabel(); if (alive.textContent !== text) alive.textContent = text; }
+      // written only when they change: the clock ticks once a second, not once a frame
+      const put = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
+      put(c.querySelector(".r6r-time"), this.clockLabel());
+      put(c.querySelector(".r6r-alive b"), this.aliveLabel());
       const play = c.querySelector("[data-act=play]");
       if (play && play.dataset.on !== String(s.playing)) {
         play.dataset.on = String(s.playing);
