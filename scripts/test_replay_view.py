@@ -231,6 +231,17 @@ class TestSources(unittest.TestCase):
         self.assertEqual(len(state["positions"]), sources.POSITIONS_KEPT)
         self.assertNotIn("m0", state["positions"])
 
+    def test_the_matches_looked_at_lately_are_kept(self):
+        state, runs = self.state(), self.reads()
+        for i in range(sources.POSITIONS_KEPT):
+            sources.read_positions(state, f"m{i}")
+        sources.read_positions(state, "m0")  # still on the heat maps, say
+        sources.read_positions(state, "m19")
+        kept = list(state["positions"])
+        self.assertIn("m0", kept)
+        self.assertNotIn("m1", kept)
+        self.assertEqual(len(runs), sources.POSITIONS_KEPT + 1)
+
     def test_replays_first_the_dashboard_gets_the_match_from_the_same_read(self):
         state, runs = self.state(), self.reads()
         sources.read_positions(state, "m1")

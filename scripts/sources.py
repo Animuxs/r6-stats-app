@@ -205,10 +205,12 @@ POSITIONS_KEPT = 12  # matches' positions a session holds (each is a few hundred
 def read_positions(state: dict[str, Any], name: str):
     """(viewer data, warnings) for one match of the source: where every player was, for the replay
     viewer (parser.parse_positions); or its ReplayParseError. Kept in the session (the last
-    POSITIONS_KEPT matches) and, for a folder on this PC, on disk (parse_cache.positions). A match
-    not read yet is read in the same r6-dissect run, so the Dashboard has it too."""
+    POSITIONS_KEPT matches looked at) and, for a folder on this PC, on disk (parse_cache.positions). A
+    match not read yet is read in the same r6-dissect run, so the Dashboard has it too."""
     kept = state.setdefault("positions", {})
-    if name not in kept:
+    if name in kept:
+        kept[name] = kept.pop(name)  # looked at again: the last to go
+    else:
         paths = state["groups"][name]
 
         def read():
@@ -224,7 +226,7 @@ def read_positions(state: dict[str, Any], name: str):
             return found
         kept[name] = _readable(read)
         while len(kept) > POSITIONS_KEPT:
-            kept.pop(next(iter(kept)))  # the one read longest ago
+            kept.pop(next(iter(kept)))  # the one looked at longest ago
     return kept[name]
 
 
