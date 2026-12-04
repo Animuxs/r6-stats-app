@@ -10,7 +10,9 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -118,6 +120,51 @@ class TestParsePositions(unittest.TestCase):
         self.assertEqual(run.call_count, 1, "not tried again round by round")
         self.assertIn("--positions", run.call_args.args[0])
 
+    def test_the_match_and_its_positions_from_one_run(self):
+        calls = []
+
+        def dissect(path, num_rounds=1, positions=False):
+            calls.append((num_rounds, positions))
+            return {"rounds": [positions_round(n) for n in range(num_rounds)], "stats": []}
+        with mock.patch.object(replay_parser, "_run_r6_dissect", side_effect=dissect):
+            (match, raw, warnings), (data, also) = replay_parser.parse_match_and_positions(self.paths)
+            alone = replay_parser.parse_match(self.paths)
+        self.assertEqual(calls, [(3, True), (3, False)])
+        self.assertTrue(all("positions" not in r for r in raw["rounds"]), "the match keeps no positions")
+        self.assertEqual(raw["stats"], [])
+        self.assertEqual(len(data["rounds"]), 3)
+        self.assertEqual((match, warnings, also), (alone[0], [], []), "the same match as read on its own")
+        self.assertEqual(replay_parser.without_positions(positions_round()).keys() & {"positions"}, set())
+
+    def test_an_r6_dissect_too_old_for_positions_still_reads_the_match(self):
+        def dissect(path, num_rounds=1, positions=False):
+            if positions:
+                raise replay_parser.PositionsUnsupported("too old")
+            return {"rounds": [positions_round(n) for n in range(num_rounds)]}
+        with mock.patch.object(replay_parser, "_run_r6_dissect", side_effect=dissect):
+            (match, _raw, _warnings), found = replay_parser.parse_match_and_positions(self.paths)
+        self.assertEqual(len(match["rounds"]), 3)
+        self.assertIsInstance(found, replay_parser.PositionsUnsupported)
+
+    def test_both_kept_on_disk_from_one_run(self):
+        stats, places = self.folder / "parsed", self.folder / "positions"
+        matched = ({"rounds": []}, {"rounds": []}, ["w"])
+
+        def read(paths):
+            return matched, (viewer_data(), ["w"])
+        self.assertFalse(parse_cache.kept(self.paths, stats))
+        parse_cache.parse_and_positions(self.paths, read, where=stats, positions_where=places)
+        self.assertTrue(parse_cache.kept(self.paths, stats) and parse_cache.kept(self.paths, places))
+        self.assertEqual(parse_cache.load(self.paths, stats), matched)
+        self.assertEqual(parse_cache.positions(self.paths, None, where=places), (viewer_data(), ["w"]))
+        self.assertFalse(parse_cache.kept(["not-there.rec"], stats))
+
+        def old(paths):
+            return matched, replay_parser.PositionsUnsupported("too old")
+        shutil.rmtree(places)
+        parse_cache.parse_and_positions(self.paths, old, where=stats, positions_where=places)
+        self.assertFalse(parse_cache.kept(self.paths, places), "an error isn't kept: it's tried again next time")
+
     def test_kept_on_disk_apart_from_the_parsed_matches(self):
         cache = self.folder / "positions"
         reads = []
@@ -133,30 +180,135 @@ class TestParsePositions(unittest.TestCase):
 
 class TestSources(unittest.TestCase):
     """A session keeps the positions it read, the last few matches' only; a folder on this PC
-    keeps them on disk too; a replay that won't read is said, not raised."""
+    keeps them on disk too; a replay that won't read is said, not raised; and a match is read from
+    its replays once, whether the Dashboard or the Replays pages ask first."""
 
     def state(self, kind: str = "upload") -> dict:
         return {"sig": (kind, "x"), "groups": {f"m{i}": [f"m{i}-R01.rec"] for i in range(20)}, "parsed": {}}
 
+    def reads(self):
+        """r6-dissect runs, faked and counted: (what, match) for each."""
+        runs = []
+        match = ({"rounds": []}, {"rounds": []}, [])
+
+        def both(paths):
+            runs.append(("both", paths[0]))
+            return match, (viewer_data(), [])
+
+        def stats(paths):
+            runs.append(("stats", paths[0]))
+            return match
+
+        def places(paths):
+            runs.append(("positions", paths[0]))
+            return viewer_data(), []
+        patches = [mock.patch.object(sources.replay_parser, "parse_match_and_positions", side_effect=both),
+                   mock.patch.object(sources, "parse_match", side_effect=stats),
+                   mock.patch.object(sources.replay_parser, "parse_positions", side_effect=places)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return runs
+
+    def on_this_pc(self) -> dict:
+        """A folder on this PC with one match, and parse_cache's folders in a temporary one."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        rec = tmp / "m-R01.rec"
+        rec.write_bytes(b"round")
+        for patch in (mock.patch.object(parse_cache, "folder", return_value=tmp / "parsed"),
+                      mock.patch.object(parse_cache, "positions_folder", return_value=tmp / "positions"),
+                      mock.patch.object(sources.app_info, "is_public_host", return_value=False)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return {"sig": ("path", str(tmp)), "groups": {"m": [str(rec)]}, "parsed": {}}
+
     def test_read_once_and_only_the_last_few_kept(self):
-        state = self.state()
-        with mock.patch.object(sources.replay_parser, "parse_positions", return_value=(viewer_data(), [])) as parse:
-            for i in range(sources.POSITIONS_KEPT + 2):
-                sources.read_positions(state, f"m{i}")
-            sources.read_positions(state, f"m{sources.POSITIONS_KEPT + 1}")
-        self.assertEqual(parse.call_count, sources.POSITIONS_KEPT + 2)
+        state, runs = self.state(), self.reads()
+        for i in range(sources.POSITIONS_KEPT + 2):
+            sources.read_positions(state, f"m{i}")
+        sources.read_positions(state, f"m{sources.POSITIONS_KEPT + 1}")
+        self.assertEqual(len(runs), sources.POSITIONS_KEPT + 2)
         self.assertEqual(len(state["positions"]), sources.POSITIONS_KEPT)
         self.assertNotIn("m0", state["positions"])
 
-    def test_a_folder_on_this_pc_goes_through_the_cache(self):
-        with mock.patch.object(sources.parse_cache, "positions", return_value=(viewer_data(), [])) as cached, \
-                mock.patch.object(sources.app_info, "is_public_host", return_value=False):
-            sources.read_positions(self.state("path"), "m1")
-        cached.assert_called_once()
+    def test_the_matches_looked_at_lately_are_kept(self):
+        state, runs = self.state(), self.reads()
+        for i in range(sources.POSITIONS_KEPT):
+            sources.read_positions(state, f"m{i}")
+        sources.read_positions(state, "m0")  # still on the heat maps, say
+        sources.read_positions(state, "m19")
+        kept = list(state["positions"])
+        self.assertIn("m0", kept)
+        self.assertNotIn("m1", kept)
+        self.assertEqual(len(runs), sources.POSITIONS_KEPT + 1)
+
+    def test_the_heat_maps_read_a_few_matches_at_once_and_get_them_in_order(self):
+        state, runs = self.state(), self.reads()
+        sources.read_positions(state, "m3")  # looked at already: not read again
+        both = sources.replay_parser.parse_match_and_positions.side_effect
+        together = threading.Barrier(2, timeout=10)  # passed only by two reads at the same time
+
+        def read(paths):
+            if paths[0] in ("m1-R01.rec", "m2-R01.rec"):
+                together.wait()
+            if paths[0] == "m4-R01.rec":
+                raise ReplayParseError("corrupt")
+            return both(paths)
+        names = ["m1", "m2", "m3", "m4", "m5"]
+        with mock.patch.object(sources.replay_parser, "parse_match_and_positions", side_effect=read), \
+                mock.patch.object(sources.os, "cpu_count", return_value=4):
+            found = list(sources.LoadedSource(state).all_positions(names))
+        self.assertEqual([type(f).__name__ for f in found], ["tuple", "tuple", "tuple", "ReplayParseError", "tuple"])
+        self.assertEqual(sorted(match for _, match in runs), [f"m{i}-R01.rec" for i in (1, 2, 3, 5)])
+        self.assertEqual(set(state["positions"]), set(names))
+
+        with mock.patch.object(sources.os, "cpu_count", return_value=1):  # one processor: one at a time
+            self.assertEqual(list(sources.LoadedSource(state).all_positions(["m1", "m2"])), found[:2])
+        self.assertEqual(len(runs), 4, "all kept: none read again")
+        self.assertEqual(list(sources.DemoSource.all_positions(object.__new__(sources.DemoSource), ["x"])), [None])
+
+    def test_replays_first_the_dashboard_gets_the_match_from_the_same_read(self):
+        state, runs = self.state(), self.reads()
+        sources.read_positions(state, "m1")
+        self.assertEqual(sources.LoadedSource.of(state).view("m1"), state["parsed"]["m1"])
+        sources.read_positions(state, "m2")
+        state["positions"].pop("m2")
+        sources.read_positions(state, "m2")
+        self.assertEqual([what for what, _ in runs], ["both", "both", "positions"],
+                         "a match already read needs only its positions")
+
+    def test_the_dashboard_on_this_pc_readies_the_replay_on_disk_not_in_the_session(self):
+        state, runs = self.on_this_pc(), self.reads()
+        source = sources.LoadedSource.of(state)
+        source.view("m")
+        self.assertNotIn("positions", state, "a few MB a match: only read back if it's played")
+        found = source.positions("m")
+        self.assertEqual(found, (viewer_data(), []))
+        state["parsed"].clear()
+        source.view("m")
+        self.assertEqual([what for what, _ in runs], ["both"], "read once: everything after comes from disk")
+
+    def test_on_this_pc_only_what_isnt_kept_is_read(self):
+        state, runs = self.on_this_pc(), self.reads()
+        source = sources.LoadedSource.of(state)
+        source.open("m")  # Team Analytics and the like: the match only
+        source.positions("m")
+        self.assertEqual([what for what, _ in runs], ["stats", "positions"])
+        state.pop("positions")
+        source.positions("m")
+        self.assertEqual(len(runs), 2, "loaded from disk")
+
+        state, runs = self.on_this_pc(), self.reads()
+        source = sources.LoadedSource.of(state)
+        source.positions("m")
+        state["parsed"].clear()
+        source.view("m")
+        self.assertEqual([what for what, _ in runs], ["both"])
 
     def test_errors_are_kept_as_errors(self):
         for error in (ReplayParseError("corrupt"), RuntimeError("boom")):
-            with mock.patch.object(sources.replay_parser, "parse_positions", side_effect=error):
+            with mock.patch.object(sources.replay_parser, "parse_match_and_positions", side_effect=error):
                 found = sources.LoadedSource(self.state()).positions("m1")
             self.assertIsInstance(found, ReplayParseError)
         self.assertTrue(sources.LoadedSource(self.state()).has_positions)
@@ -204,6 +356,8 @@ class TestViewerPage(unittest.TestCase):
         self.assertEqual(track[-1][:4], full[-1][:4], "the track still ends where it ended")
         self.assertTrue(all(isinstance(s[4], int) for s in track))
         self.assertLess(len(json.dumps(thin)), len(json.dumps(viewer_data())) * 0.6)
+        old = {"rounds": [{"roundNumber": 0}]}  # a replay from before Year 11: no positions to thin
+        self.assertEqual(replay_view.thin(old), old)
 
     def test_notes_and_names(self):
         self.assertEqual(replay_view.map_key("BankY10"), replay_view.map_key("bank"))
@@ -217,6 +371,14 @@ class TestViewerPage(unittest.TestCase):
         self.assertEqual(replay_view.open_match_name(names, {"played_at": "2026-10-01 20:00:00"}), names[1])
         self.assertIsNone(replay_view.open_match_name(names, None))
         self.assertIsNone(replay_view.image_url("not-there.webp"))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_viewers_own_checks(self):
+        """viewer/test_replay_viewer.cjs: where players are, which team is yours, the round's timeline
+        and what the heat maps count, run in Node without a page."""
+        test = SCRIPTS.parent / "viewer" / "test_replay_viewer.cjs"
+        done = subprocess.run([shutil.which("node"), str(test)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
 
 
 class TestReplayPages(unittest.TestCase):
@@ -232,6 +394,8 @@ class TestReplayPages(unittest.TestCase):
                       mock.patch.object(app_info, "is_loopback", return_value=True),
                       mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
                       mock.patch.object(replay_parser, "parse_positions", side_effect=parse),
+                      mock.patch.object(replay_parser, "parse_match_and_positions",
+                                        side_effect=lambda paths: (({"rounds": []}, {}, []), parse(paths))),
                       mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)})):
             patch.start()
             self.addCleanup(patch.stop)

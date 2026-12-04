@@ -4,7 +4,12 @@ your stats are missing is found, summed up for a person to recognise, and added 
 from __future__ import annotations
 
 import copy
+import os
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import team_finder
 from sample_data import SAMPLE_MATCH, TEAM0, TEAM1
@@ -159,9 +164,19 @@ def _pick_page():
 class TestPickPopUp(unittest.TestCase):
     """"Tick all" ticks or unticks every match, and stays ticked only while every match is."""
 
+    def setUp(self):
+        # the page opens the stats database: a throwaway one, never this PC's real one
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        for patch in (mock.patch("season_stats.DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch("branding.DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def test_tick_all_follows_the_matches(self):
         from streamlit.testing.v1 import AppTest
-        at = AppTest.from_function(_pick_page).run()
+        at = AppTest.from_function(_pick_page, default_timeout=30).run()  # the first run imports the app
         boxes = lambda: [c.value for c in at.checkbox]
         self.assertEqual(boxes(), [True] * 4)
         self.assertEqual(at.button(key="team_pick_add").label, "Add 3 matches")

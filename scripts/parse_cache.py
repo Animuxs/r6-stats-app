@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -30,6 +31,7 @@ POSITIONS_FOLDER = "parsed-positions"
 FORMAT = 1           # change when what's stored changes
 MAX_ENTRIES = 2000   # matches kept, about 6 KB each
 MAX_POSITIONS = 150  # matches' positions kept, about 700 KB each
+LEFTOVER_AGE = 600   # seconds after which a .tmp file is an interrupted save, not one being written
 
 
 def folder() -> Path:
@@ -71,6 +73,12 @@ def key(rec_paths: Iterable[str]) -> str | None:
     return h.hexdigest()
 
 
+def kept(rec_paths: Iterable[str], where: Path | None = None) -> bool:
+    """Whether these files' entry is kept, without reading it."""
+    k = key(rec_paths)
+    return k is not None and ((where or folder()) / f"{k}.json.gz").is_file()
+
+
 def load(rec_paths: Iterable[str], where: Path | None = None) -> tuple[dict, dict, list[str]] | None:
     """The match parsed earlier from these files, or None if it isn't kept (or the entry is damaged)."""
     k = key(rec_paths)
@@ -109,11 +117,13 @@ def save(rec_paths: Iterable[str], result: tuple[dict, dict, list[str]], where: 
 
 
 def prune(where: Path | None = None, keep: int = MAX_ENTRIES) -> int:
-    """Delete the least recently used entries past `keep`, and leftovers of interrupted saves; how many went."""
+    """Delete the least recently used entries past `keep`, and leftovers of interrupted saves; how many went.
+    A save still being written (on another thread: matches are read a few at once) is left alone."""
     target = where or folder()
     try:
         entries = sorted(target.glob("*.json.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
-        leftovers = list(target.glob("*.tmp"))
+        abandoned = time.time() - LEFTOVER_AGE
+        leftovers = [p for p in target.glob("*.tmp") if p.stat().st_mtime < abandoned]
     except OSError:
         return 0
     gone = 0
@@ -125,12 +135,18 @@ def prune(where: Path | None = None, keep: int = MAX_ENTRIES) -> int:
 
 
 def parse(rec_paths: list[str], parse_match: Callable[[list[str]], Any] = replay_parser.parse_match,
-          where: Path | None = None) -> tuple[dict, dict, list[str]]:
+          where: Path | None = None, read_both: Callable[[list[str]], Any] | None = None) -> tuple[dict, dict, list[str]]:
     """parse_match, from the cache when this match was read before. Errors aren't kept: a replay that
-    couldn't be read is tried again next time (the game may still have been writing it)."""
+    couldn't be read is tried again next time (the game may still have been writing it).
+
+    `read_both` (parser.parse_match_and_positions): a match that has to be read is read with its
+    positions in the same r6-dissect run, and both are kept (see parse_and_positions), unless its
+    positions are kept already or can't be."""
     found = load(rec_paths, where)
     if found is not None:
         return found
+    if read_both is not None and key(rec_paths) is not None and not kept(rec_paths, positions_folder()):
+        return parse_and_positions(rec_paths, read_both, where)[0]
     result = parse_match(rec_paths)
     save(rec_paths, result, where)
     return result
@@ -147,3 +163,15 @@ def positions(rec_paths: list[str], parse_positions: Callable[[list[str]], Any] 
     data, warnings = parse_positions(rec_paths)
     save(rec_paths, ({}, data, warnings), target, keep=MAX_POSITIONS)
     return data, warnings
+
+
+def parse_and_positions(rec_paths: list[str],
+                        read: Callable[[list[str]], Any] = replay_parser.parse_match_and_positions,
+                        where: Path | None = None, positions_where: Path | None = None):
+    """parser.parse_match_and_positions, keeping both: the match and where everyone was from one
+    r6-dissect run. -> (parse_match's result, parse_positions' result or why positions couldn't be read)."""
+    result, found = read(rec_paths)
+    save(rec_paths, result, where)
+    if not isinstance(found, replay_parser.ReplayParseError):
+        save(rec_paths, ({}, found[0], found[1]), positions_where or positions_folder(), keep=MAX_POSITIONS)
+    return result, found

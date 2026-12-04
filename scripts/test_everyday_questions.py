@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import tempfile
 import unittest
 from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
 
 import assistant_knowledge as kb
 import demo_season
@@ -251,6 +256,16 @@ class TestOpponents(unittest.TestCase):
 
 class TestTheHelpsExamples(unittest.TestCase):
     """Every question the assistant's "what can you do?" quotes as an example is one it answers."""
+
+    def setUp(self):
+        # importing the Charts page opens the stats database: a throwaway one, never this PC's real one
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        for patch in (mock.patch("season_stats.DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch("branding.DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)})):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def test_each_example_is_answered(self):
         db = StatsDB(":memory:")

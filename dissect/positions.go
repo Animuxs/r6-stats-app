@@ -212,11 +212,19 @@ func (r *Reader) readPositions() *RoundPositions {
 	}
 	sort.SliceStable(out.Events, func(i, j int) bool { return out.Events[i].T < out.Events[j].T })
 
-	// a killed player's body slides a few metres as it falls: their track ends where they died
+	// a dead player's body slides a few metres as it falls: their track ends where they died, killed
+	// (the kill's target) or not (a death's username: a fall, their own explosive)
 	died := map[string]float64{}
 	for _, e := range out.Events {
-		if _, ok := died[e.Target]; e.Type == Kill.String() && e.Target != "" && !ok {
-			died[e.Target] = e.T
+		who := ""
+		switch e.Type {
+		case Kill.String():
+			who = e.Target
+		case Death.String():
+			who = e.Username
+		}
+		if _, ok := died[who]; who != "" && !ok {
+			died[who] = e.T
 		}
 	}
 	for i, pl := range out.Players {

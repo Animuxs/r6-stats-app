@@ -20,6 +20,38 @@ Your team is drawn in cool colours as circles and the other team in warm colours
 Each player keeps one colour and one number (1-5) for the whole match, so the shape and number
 still tell players apart when the colours are hard to tell apart.
 
+**Round replay.** The timeline under the scrubber marks the start of the action phase, every kill
+(yours and theirs) and every plant and defuse; click a mark to go to it. Beside the clock, how
+many are alive on each side ("4 v 3", your team first); in the list, each player's kills so far. Click a player, on the
+map or in the list, to follow them: the map changes floor with them and, zoomed in, keeps them in
+the middle until you drag it. Zoom with the wheel or the buttons on the map, or with two fingers on
+a phone; drag to move around and double-click to see the whole map again. With the viewer focused:
+
+| Key | Does |
+|---|---|
+| Space | play / pause |
+| ← → | back / forward 5 s |
+| , . | back / forward one frame (0.2 s) |
+| Home End | the start / the end of the round |
+| [ ] | the round before / after (Full trails too) |
+| + - 0 | zoom in / out / the whole map (every view) |
+
+The speed, the trail length and whether callout names show are kept in the browser for the next
+time you open a replay (for the page only when the browser blocks site storage).
+
+**Heat maps** list the time spent at each callout and in how many of the rounds someone was there
+(2 s or more, so walking through doesn't count): "CEO 4/5" is a spot they hold most rounds. They
+can also mark where the players picked got kills, died and planted, keeping to the same filters,
+or only each round's first kill (where they won or lost the opening fight). Click a mark to watch
+that moment in the round replay. Teamkills show in the kill feed but don't count as kills.
+
+## Tests
+
+`node viewer/test_replay_viewer.cjs` checks the viewer's reading of r6-dissect's JSON without a
+page: positions between samples, which team is yours, the score and how each round was won, the
+timeline, and what the heat maps count with each filter. `scripts/test_replay_view.py` runs it
+when Node.js is installed.
+
 ## Maps
 
 `maps/maps.json` lists every map with its floors and callouts, taken from the callout drill app.

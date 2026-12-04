@@ -34,8 +34,7 @@ class HeatmapsTab(Tab):
             return
         matches, problems, warnings = [], [], []
         progress = st.progress(0.0, text="Reading where everyone went...") if len(chosen) > 1 else None
-        for i, name in enumerate(chosen):
-            found = source.positions(name)
+        for i, (name, found) in enumerate(zip(chosen, source.all_positions(chosen))):
             if progress:
                 progress.progress((i + 1) / len(chosen), text=f"Reading where everyone went... {i + 1} of {len(chosen)}")
             if isinstance(found, Exception):

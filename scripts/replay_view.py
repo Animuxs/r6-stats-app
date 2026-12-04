@@ -99,7 +99,10 @@ def thin(data: dict, hz: int = HEAT_HZ) -> dict:
     gap = 1 / hz - 1e-6
     rounds = []
     for r in data.get("rounds", []):
-        pos = r.get("positions") or {}
+        pos = r.get("positions")
+        if not pos:  # a round with nothing to thin stays without positions, so the viewer can say so
+            rounds.append(r)
+            continue
         players = []
         for p in pos.get("players") or []:
             samples, kept, last = p.get("samples") or [], [], None
