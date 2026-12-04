@@ -354,7 +354,7 @@
 .r6r-views button[aria-selected="true"] { border-bottom-color: var(--r6r-accent); }
 .r6r-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; max-width: 100%; }
 .r6r-pick label { display: flex; gap: 6px; align-items: center; color: var(--r6r-dim); font-size: .8rem; min-width: 0; max-width: 100%; }
-.r6r-pick select { min-width: 0; flex: 0 1 auto; max-width: 340px; }
+.r6r-pick select { min-width: 0; flex: 0 1 auto; max-width: 440px; }
 .r6r-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .r6r-more { margin-top: 6px; min-height: 26px !important; padding: 2px 10px !important; font-size: .8rem !important; }
 .r6r-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
@@ -699,7 +699,7 @@
         }
         const rounds = this.match.rounds, step = (d, label, on) =>
           `<button class="r6r-step" data-act="round" data-v="${d}" aria-label="${label}" title="${label} (${d < 0 ? "[" : "]"})"${on ? "" : " disabled"}>${d < 0 ? "‹" : "›"}</button>`;
-        html += `<label>Round <select data-set="ri">${rounds.map((r, i) => opt(i, this.roundLabel(this.match, r), i === s.ri)).join("")}</select></label>`
+        html += `<label>Round <select data-set="ri" title="${esc(this.roundLabel(this.match, this.round))}">${rounds.map((r, i) => opt(i, this.roundLabel(this.match, r), i === s.ri)).join("")}</select></label>`
           + `<span class="r6r-steps">${step(-1, "Previous round", s.ri > 0)}${step(1, "Next round", s.ri < rounds.length - 1)}</span>`;
       } else {
         const h = s.heat, maps = [...this.geos.keys()];
@@ -714,7 +714,11 @@
         html += `<label>Side <select data-set="h.side">${opt("all", "Both sides", h.side === "all")}${sideOpt("Attack")}${sideOpt("Defense")}</select></label>`;
         html += `<label>Phase <select data-set="h.phase">${opt("all", "Whole round", h.phase === "all")}${opt("prep", "Preparation", h.phase === "prep")}${opt("action", "Action", h.phase === "action")}</select></label>`;
         const chosen = this.heatMatches();
-        if (chosen.length === 1) html += `<label>Round <select data-set="h.round">${opt("all", "All rounds", h.round === "all")}${chosen[0].rounds.map((r) => opt(r.n, this.roundLabel(chosen[0], r), String(r.n) === String(h.round))).join("")}</select></label>`;
+        if (chosen.length === 1) {
+          const labels = chosen[0].rounds.map((r) => [r.n, this.roundLabel(chosen[0], r)]);
+          const cur = labels.find(([n]) => String(n) === String(h.round));
+          html += `<label>Round <select data-set="h.round" title="${esc(cur ? cur[1] : "All rounds")}">${opt("all", "All rounds", !cur)}${labels.map(([n, label]) => opt(n, label, n === cur?.[0])).join("")}</select></label>`;
+        }
         const names = [...new Set(chosen.flatMap((m) => m.rounds.flatMap((r) => r.players.filter((p) => this.heatTeam(m, p.team)).map((p) => p.name))))].sort((a, b) => a.localeCompare(b));
         html += `<label>Player <select data-set="h.player">${opt("all", "Everyone", h.player === "all")}${names.map((n) => opt(n, n, n === h.player)).join("")}</select></label>`;
       }
