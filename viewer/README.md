@@ -33,9 +33,11 @@ the middle until you drag it. With the viewer focused:
 | Home End | the start / the end of the round |
 | [ ] | the round before / after (Full trails too) |
 
-**Heat maps** can also mark where the players picked got kills, died and planted, keeping to the
-same filters, or only each round's first kill (where they won or lost the opening fight). Click
-a mark to watch that moment in the round replay.
+**Heat maps** list the time spent at each callout and in how many of the rounds someone was there
+(2 s or more, so walking through doesn't count): "CEO 4/5" is a spot they hold most rounds. They
+can also mark where the players picked got kills, died and planted, keeping to the same filters,
+or only each round's first kill (where they won or lost the opening fight). Click a mark to watch
+that moment in the round replay. Teamkills show in the kill feed but don't count as kills.
 
 ## Tests
 

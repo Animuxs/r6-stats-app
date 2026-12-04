@@ -123,6 +123,8 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
   // Bolt: ATM until killed at 20 s; Ace: 60 s somewhere else, each round
   const atm = ours.rows.find((r) => r.name === "ATM");
   assert.ok(atm && Math.abs(atm.sec - 2 * 20) < 1e-6, `20 s at ATM a round, got ${atm && atm.sec}`);
+  assert.equal(atm.rounds, 2, "someone was at ATM in both rounds");
+  assert.equal(T.heatCount(geo, [m], { ...all, round: 2 }, us).rows.find((r) => r.name === "ATM").rounds, 1);
   assert.ok(Math.abs(ours.total - 2 * 80) < 1e-6);
   assert.deepEqual(ours.perFloor.map(Math.round), [0, 160, 0]);
   assert.equal(ours.grids.length, 3);
@@ -140,6 +142,9 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
 
   const theirs = T.heatCount(geo, [m], all, them);
   assert.deepEqual(theirs.perFloor.map((v) => v > 0), [false, true, true], "Cole's 2F time is on 2F");
+  const passed = theirs.rows.find((r) => r.name === "Open");
+  assert.ok(passed && passed.sec > 0 && passed.rounds === 0, "walking through a callout isn't being there");
+  assert.equal(theirs.rows.find((r) => r.name === "Tellers").rounds, 2);
   const kinds = (h) => h.marks.map((x) => `${x.kind}:${x.who}`).sort();
   assert.deepEqual(kinds(theirs), ["death:Dash", "death:Dash", "kill:Cole", "kill:Cole", "plant:Dash", "plant:Dash"]);
   const kill = theirs.marks.find((x) => x.kind === "kill");

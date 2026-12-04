@@ -30,6 +30,7 @@
   const LEAD = 3;                   // seconds before an event that clicking it seeks to
   const HOLD = 0.3;                 // samples further apart than this: the player stood still in between
   const STEP = 0.5;                 // seconds between the positions a heat map counts
+  const PRESENT = 2;                // seconds at a callout in a round to count as there that round, not passing through
   const LEVELS = ["Basement", "1F", "2F", "3F"], DEFAULT_CUTS = [-2, 2, 6];
   const ROLE = { Attack: "A", Defense: "D" };
   // how a round was won (r6-dissect's winCondition)
@@ -153,12 +154,13 @@
 
   /** Where the chosen players spent their time over the matches: seconds per grid cell of each floor
    *  (grids, gw by gh cells of `cell` image pixels) and per callout (rows, elsewhere: outside any),
-   *  and where they got kills, died and planted (marks). `f` holds the filters (round, side, phase,
+   *  with the rounds someone was there (rows[].rounds), and where they got kills, died and planted (marks). `f` holds the filters (round, side, phase,
    *  player); pick(match, team) says whether a team's players count. */
   function heatCount(geo, matches, f, pick) {
     const cell = Math.max(geo.w, geo.h) / 260, gw = Math.ceil(geo.w / cell), gh = Math.ceil(geo.h / cell);
     const grids = geo.floors.map(() => new Float32Array(gw * gh));
     const time = new Map(); // "floor|callout" -> seconds
+    const present = new Map(); // "floor|callout" -> rounds someone was there
     const marks = [], people = new Set();
     let rounds = 0, total = 0;
     const [wa, wb, wc, wd, we, wf] = geo.world, at = (x, y) => [wa * x + wb * y + wc, wd * x + we * y + wf];
@@ -174,6 +176,7 @@
         marks.push({ kind, floor: lvl, u, v, t, who: p.name, other: other || "", where: named(lvl, u, v) || "", first, match: m, round: r });
       };
       let counted = false;
+      const here = new Map(); // this round's seconds per callout
       for (const p of r.players) {
         if (!counts(p)) continue;
         let t0 = p.samples[0][0], t1 = p.death ?? r.end;
@@ -196,8 +199,10 @@
           total += STEP;
           const k = lvl + "|" + (named(lvl, u, v) || "");
           time.set(k, (time.get(k) || 0) + STEP);
+          here.set(k, (here.get(k) || 0) + STEP);
         }
       }
+      for (const [k, sec] of here) if (sec >= PRESENT) present.set(k, (present.get(k) || 0) + 1);
       for (const e of r.events) {
         const p = r.players.find((x) => x.name === e.username);
         if (!counts(p)) continue;
@@ -211,7 +216,7 @@
     for (const [k, sec] of time) {
       const [lvl, name] = k.split("|");
       perFloor[+lvl] += sec;
-      if (name) rows.push({ floor: +lvl, name, sec }); else elsewhere += sec;
+      if (name) rows.push({ floor: +lvl, name, sec, rounds: present.get(k) || 0 }); else elsewhere += sec;
     }
     rows.sort((x, y) => y.sec - x.sec);
     return { cell, gw, gh, grids, rows, elsewhere, perFloor, total, rounds, players: people.size, marks };
@@ -827,13 +832,14 @@
         return `<tr ${r.name ? `data-act="hl" data-floor="${r.floor}" data-name="${esc(r.name)}" tabindex="0"` : ""} class="${on ? "r6r-on" : ""}">
           <td>${r.name ? `${esc(r.name)} <small>${esc(geo.floors[r.floor].name)}</small>` : "<small>Outside or between callouts</small>"}</td>
           <td class="r6r-num">${per < 10 ? per.toFixed(1) : Math.round(per)}s</td>
-          <td style="width:30%"><div class="r6r-bar" style="width:${(100 * r.sec / top).toFixed(1)}%;background:${r.name ? color : "var(--r6r-dim)"}"></div></td>
+          <td class="r6r-num"${r.name ? ` title="Someone was there for ${PRESENT} s or more in ${r.rounds} of ${h.rounds} rounds"` : ""}>${r.name ? `${r.rounds}/${h.rounds}` : ""}</td>
+          <td style="width:24%"><div class="r6r-bar" style="width:${(100 * r.sec / top).toFixed(1)}%;background:${r.name ? color : "var(--r6r-dim)"}"></div></td>
           <td class="r6r-num">${Math.round(100 * r.sec / h.total)}%</td></tr>`;
       };
       const rows = list.map(row).join("") + (h.elsewhere ? row({ name: "", sec: h.elsewhere }) : "");
       const more = h.rows.length > LIMIT ? `<button class="r6r-more" data-act="more">${this.s.heat.all ? "Show the top " + LIMIT : `Show all ${h.rows.length} callouts`}</button>` : "";
       return `<div class="r6r-card"><h4>Time per callout<small>per round, players added up</small></h4>
-        <table class="r6r-table"><thead><tr><th scope="col">Callout</th><th scope="col">Time</th><th scope="col"><span class="r6r-sr">Share bar</span></th><th scope="col">Share</th></tr></thead><tbody>${rows}</tbody></table>${more}
+        <table class="r6r-table"><thead><tr><th scope="col">Callout</th><th scope="col">Time</th><th scope="col" title="Rounds someone was there">Rounds</th><th scope="col"><span class="r6r-sr">Share bar</span></th><th scope="col">Share</th></tr></thead><tbody>${rows}</tbody></table>${more}
         <p class="r6r-hint">Click a callout to outline it on the map.</p></div>`;
     }
 
