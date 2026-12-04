@@ -3,7 +3,7 @@
 The browser edition is R6 Match Stats as one HTML page: open it in any browser, drop a match's
 `.rec` files, its folder or a `.zip`, and get the same Pro League-style scoreboards and
 round-by-round breakdown as the Windows app. It also has the League & Team picker (Liquipedia's
-S- to D-Tier events, NECC's divisions, or a league of your own) a separate twelve-match demo season, saved Match History, Ask, Team Analytics, Operator Analytics, Season Tracker, and Team Theme.
+S- to D-Tier events, NECC's divisions, or a league of your own) a separate twelve-match demo season, saved Match History, Ask, Team Analytics, Operator Analytics, Replays, Season Tracker, and Team Theme.
 
 Nothing is uploaded anywhere. The replay is read inside the browser tab by
 [r6-dissect](../dissect) compiled to WebAssembly (`wasm/main.go`), and the stats come from the
@@ -45,6 +45,17 @@ NECC's divisions, since the page carries a copy of both.
 - Confirmed matches and selected players are saved in IndexedDB on this device. Export/import a workspace JSON backup to move them between browsers. Demo matches never enter your saved workspace.
 - Native window docking and automatic replay-folder discovery remain desktop integrations; browser uploads provide the same analysis.
 - Seasons can include the same confirmed match independently without double counting.
+
+## Replays
+
+Opening a match on the Dashboard also reads where every player went (Year 11 replays and newer),
+and **Replays** plays its rounds back on the map with the same viewer as the Windows app
+(`viewer/replay-viewer.js`, built into the page with the maps): every player a dot leaving a
+dotted trail, with kills, deaths and the plant; each round's full trails; and heat maps by side,
+round and player with the time spent at each callout. It holds the matches opened this visit
+(the last 10), so heat maps can cover several; they aren't saved, so open a match again after
+reloading the page. Only Bank is lined up with its floor plans so far; other maps are drawn on a
+5 m grid until they are (see [viewer/README.md](../viewer/README.md)).
 
 ## Match-day planning
 

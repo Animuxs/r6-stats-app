@@ -157,7 +157,11 @@ td.eps { color:var(--accent); font-weight:700; }
 
 .workspace-bar {display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 0;border-bottom:1px solid var(--border);}
 .workspace-bar>span {margin-right:auto;color:var(--dim);font:12px var(--mono);}
-.workspace-panel h2 {font-size:2rem;margin-bottom:18px;}
+.workspace-panel h2, #replays h2 {font-size:2rem;margin-bottom:18px;}
+#replays {grid-template-columns:minmax(0,1fr);}  /* the viewer's pickers mustn't widen the page on a phone */
+#replays .replays-intro, #replays .replays-note {margin:0;font-size:.88rem;}
+#replay-link {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;}
+#replay-link[hidden] {display:none;}
 .workspace-panel form,.workspace-form {display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-bottom:18px;}
 .workspace-form label, .workspace-panel form label {display:grid;gap:5px;font-size:12px;color:var(--dim);flex:1;min-width:160px;}
 .workspace-panel input,.workspace-panel select,.workspace-panel textarea {width:100%;background:var(--row);border:1px solid var(--border);color:var(--text);padding:9px;font:inherit;}
@@ -209,6 +213,7 @@ body.matchday-off #matchday-panel {display:none;}
     <button class="tab" role="tab" id="tab-history" aria-selected="false" aria-controls="history">Match History</button>
     <button class="tab" role="tab" id="tab-teams" aria-selected="false" aria-controls="teams">Team Analytics</button>
     <button class="tab" role="tab" id="tab-operators" aria-selected="false" aria-controls="operators">Operator Analytics</button>
+    <button class="tab" role="tab" id="tab-replays" aria-selected="false" aria-controls="replays">Replays</button>
     <button class="tab" role="tab" id="tab-season" aria-selected="false" aria-controls="season">Season Tracker</button>
     <button class="tab" role="tab" id="tab-matchday" aria-selected="false" aria-controls="matchday">Match day</button>
     <button class="tab" role="tab" id="tab-theme" aria-selected="false" aria-controls="theme">Team Theme</button>
@@ -247,13 +252,15 @@ body.matchday-off #matchday-panel {display:none;}
           <ol id="steps">
             <li data-step="python">Load the app's stats code (Python, once per visit)</li>
             <li data-step="parser">Load the replay parser (r6-dissect)</li>
-            <li data-step="read">Read each round file</li>
+            <li data-step="read">Read each round file, and where every player went</li>
             <li data-step="stats">Work out the 12 Pro League stats</li>
           </ol>
           <p class="privacy" style="margin:0">Your files never leave this computer: they're read in this browser tab, by the same r6-dissect parser and stats code as the Windows app.</p>
         </div>
       </div>
       <div id="message" hidden></div>
+      <p class="notice" id="replay-link" hidden><span>Where everyone went in this match is on <b>Replays</b>: each round played back on the map, full trails and heat maps.</span>
+        <button class="btn small" type="button" id="open-replays">Open Replays</button></p>
       <div id="result" class="panel" style="padding-top:0"></div>
     </section>
 
@@ -291,6 +298,7 @@ body.matchday-off #matchday-panel {display:none;}
 <section class="panel workspace-panel" id="history" role="tabpanel" aria-labelledby="tab-history" hidden><h2>Match History</h2><div id="history-content"></div></section>
 <section class="panel workspace-panel" id="teams" role="tabpanel" aria-labelledby="tab-teams" hidden><h2>Team Analytics</h2><div id="teams-content"></div></section>
 <section class="panel workspace-panel" id="operators" role="tabpanel" aria-labelledby="tab-operators" hidden><h2>Operator Analytics</h2><div id="operators-content"></div></section>
+<section class="panel" id="replays" role="tabpanel" aria-labelledby="tab-replays" hidden><h2>Replays</h2><div id="replays-content"></div></section>
 <section class="panel workspace-panel" id="season" role="tabpanel" aria-labelledby="tab-season" hidden><h2>Season Tracker</h2><div id="season-content"></div></section>
 <section class="panel workspace-panel" id="theme" role="tabpanel" aria-labelledby="tab-theme" hidden><h2>Team Theme</h2><div id="theme-content"></div></section>
 <section class="panel workspace-panel" id="team-hub" role="tabpanel" aria-labelledby="tab-team-hub" hidden><h2>Team hub</h2><div id="team-hub-content"></div></section>
@@ -306,7 +314,7 @@ body.matchday-off #matchday-panel {display:none;}
           <li>Drop the whole match folder, its round files, or a zip of them on <b>Match report</b>.</li>
         </ul>
         <h2>Your complete workspace</h2>
-        <p>History, Ask, team and operator analytics, season tracking and themes are included here. Your browser saves confirmed matches on this device; export a workspace backup to move them. The Windows app also provides native docking and automatic replay-folder discovery. Download it from the project's <a id="releases-link" href="https://github.com/julio208920/r6-dissect/releases/latest" target="_blank" rel="noopener">releases page</a>.</p>
+        <p>History, Ask, team and operator analytics, round replays and heat maps, season tracking and themes are included here. Your browser saves confirmed matches on this device; export a workspace backup to move them. The Windows app also provides native docking and automatic replay-folder discovery. Download it from the project's <a id="releases-link" href="https://github.com/julio208920/r6-dissect/releases/latest" target="_blank" rel="noopener">releases page</a>.</p>
         <p class="dim">R6 Match Stats is an unofficial fan project, free to use. It isn't made, endorsed or supported by Ubisoft. Rainbow Six and Ubisoft are trademarks of Ubisoft Entertainment. It only reads replay files the game has already saved.</p>
       </div>
     </section>
@@ -336,7 +344,7 @@ body.matchday-off #matchday-panel {display:none;}
   if (R6.releasesUrl) $("releases-link").href = R6.releasesUrl;
 
   // ------------------------------------------------------------ tabs ----
-  const tabs = ["team-hub", "report", "ask", "history", "teams", "operators", "season", "matchday", "league", "theme", "about"];
+  const tabs = ["team-hub", "report", "ask", "history", "teams", "operators", "replays", "season", "matchday", "league", "theme", "about"];
   function showTab(name) {
     for (const t of tabs) {
       $(`tab-${t}`).setAttribute("aria-selected", String(t === name));
@@ -442,10 +450,12 @@ body.matchday-off #matchday-panel {display:none;}
     }
     return out;
   }
-  function matchLabel(key, files) {
+  function matchWhen(key) {
     const m = key.match(/Match-(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})/);
-    const when = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : key;
-    return `${when} · ${files.length} round${files.length === 1 ? "" : "s"}`;
+    return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : key;
+  }
+  function matchLabel(key, files) {
+    return `${matchWhen(key)} · ${files.length} round${files.length === 1 ? "" : "s"}`;
   }
   async function handleEntries(entries) {
     if (busy) { showMessage("Wait for the match being read to finish, then try again."); return; }
@@ -477,7 +487,9 @@ body.matchday-off #matchday-panel {display:none;}
       const rounds = [];
       for (const f of files) rounds.push(new Uint8Array(await f.file.arrayBuffer()));
       await new Promise((r) => setTimeout(r, 30)); // let the page paint before the parser takes over
-      const parsed = window.r6dissect.parseMatch(rounds);
+      let parsed = window.r6dissect.parseMatch(rounds, { positions: true });
+      // where everyone went is extra: a match it trips up on still gets its stats
+      if (parsed.error) parsed = window.r6dissect.parseMatch(rounds);
       if (parsed.error) {
         const why = parsed.warnings?.[0] ? ` (${parsed.warnings[0]})` : "";
         throw new Error(`None of its round files could be read${why}. A file may be incomplete, or from a game update newer than this version of the parser.`);
@@ -488,6 +500,7 @@ body.matchday-off #matchday-panel {display:none;}
       step("stats", "done");
       // the rounds actually read: a round that couldn't be is listed in the report's warnings
       renderReport(report, { label: matchLabel(key, { length: report.match.rounds }), demo: false });
+      handOver(key, report.match, parsed.json);
     } catch (e) {
       const doing = Object.keys(steps).find((s) => steps[s].classList.contains("doing"));
       if (doing) step(doing, "fail");
@@ -495,6 +508,19 @@ body.matchday-off #matchday-panel {display:none;}
     } finally {
       setBusy(false);
     }
+  }
+  // the match's positions, for the Replays section (browser/replays.js)
+  function handOver(key, match, json) {
+    let rounds = [];
+    try {
+      const raw = JSON.parse(json);
+      rounds = Array.isArray(raw.rounds) ? raw.rounds : [raw];
+    } catch { return; }  // the stats are shown all the same
+    if (!rounds.some((r) => r?.positions?.players?.length)) return;
+    const [a, b] = match.team_names || [], [x, y] = match.final_score || [];
+    const label = [matchWhen(key), match.map, a && b ? `${a} ${x}–${y} ${b}` : ""].filter(Boolean).join(" · ");
+    document.dispatchEvent(new CustomEvent("r6replay", { detail: { key, label, rounds } }));
+    $("replay-link").hidden = false;
   }
   function showMessage(text, error = false) {
     const el = $("message");
@@ -507,6 +533,7 @@ body.matchday-off #matchday-panel {display:none;}
   $("folder-input").addEventListener("change", (e) => handleEntries([...e.target.files].map((file) => ({ path: file.webkitRelativePath || file.name, file }))).then(() => { e.target.value = ""; }));
   $("open-match").addEventListener("click", () => openMatch($("match-select").value));
   $("load-demo").addEventListener("click", () => { showMessage(""); renderReport(R6.demo, { label: "Demo match", demo: true }); });
+  $("open-replays").addEventListener("click", () => showTab("replays"));
 
   const drop = $("drop");
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
@@ -553,6 +580,7 @@ body.matchday-off #matchday-panel {display:none;}
   let current = null;
   function renderReport(report, { label, demo }) {
     current = report;
+    $("replay-link").hidden = true;  // shown again by handOver for a match just read with its positions
     window.R6ReportMeta = {label, demo};
     const m = report.match, [s0, s1] = m.final_score, [t0, t1] = m.team_names;
     const warn = [

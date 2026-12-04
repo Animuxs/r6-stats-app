@@ -35,6 +35,7 @@ type MatchUpdate struct {
 	TimeInSeconds float64         `json:"timeInSeconds"`
 	Message       string          `json:"message,omitempty"`
 	Operator      Operator        `json:"operator,omitempty"`
+	offset        int             // where the packet is in the replay, 0 if unknown
 }
 
 func (i MatchUpdateType) MarshalJSON() (text []byte, err error) {

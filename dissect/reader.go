@@ -35,9 +35,14 @@ type Reader struct {
 	playersRead            int
 	scoreboardEntities     map[string]*scoreboardEntity
 	scoreboardKills        []string      // killer usernames, one per scoreboard kill increment
+	timerMarks             []timerMark   // round timer packets, kept when TrackPositions is set
 	Header                 Header        `json:"header"`
 	MatchFeedback          []MatchUpdate `json:"matchFeedback"`
 	Scoreboard             Scoreboard
+	// TrackPositions makes Read also decode where every player was during the round
+	// (Y11 replays). It is off by default: it makes the output much larger.
+	TrackPositions bool
+	Positions      *RoundPositions `json:"positions,omitempty"`
 }
 
 // NewReader decompresses in using zstd and
@@ -216,13 +221,20 @@ func (r *Reader) Read() (err error) {
 	for _, entry := range matches {
 		for _, listener := range r.listeners[entry.listenerIndex] {
 			r.offset = entry.offset + 1
+			before := len(r.MatchFeedback)
 			if err = listener(r); err != nil {
 				return
+			}
+			for i := before; i < len(r.MatchFeedback); i++ {
+				r.MatchFeedback[i].offset = entry.offset
 			}
 		}
 	}
 	if !r.readPartial {
 		r.roundEnd()
+		if r.TrackPositions {
+			r.Positions = r.readPositions()
+		}
 	}
 	r.b = nil
 	return err

@@ -5,7 +5,10 @@ folder, loads each match in about a millisecond instead of running r6-dissect (m
 A match is stored under a key made of its .rec files (path, size and modified time) and of the
 parser itself (this app's parser.py and the r6-dissect program), so a replay that changes, or a
 new version of the app, reads it again. Entries are gzipped JSON, never pickle: a file planted in
-the folder can't run code. The least recently used are deleted past MAX_ENTRIES."""
+the folder can't run code. The least recently used are deleted past MAX_ENTRIES.
+
+Where every player was in each round (the replay viewer's positions, about 200 KB a round) is kept
+the same way in a folder of its own, read only when the Replays pages ask for it."""
 
 from __future__ import annotations
 
@@ -23,13 +26,20 @@ import parser as replay_parser
 from stats_db import default_path
 
 FOLDER_NAME = "parsed-replays"
+POSITIONS_FOLDER = "parsed-positions"
 FORMAT = 1           # change when what's stored changes
 MAX_ENTRIES = 2000   # matches kept, about 6 KB each
+MAX_POSITIONS = 150  # matches' positions kept, about 700 KB each
 
 
 def folder() -> Path:
     """Where the parsed matches are kept: next to the stats database on this PC."""
     return default_path().parent / FOLDER_NAME
+
+
+def positions_folder() -> Path:
+    """Where the matches' positions are kept, next to the parsed matches."""
+    return default_path().parent / POSITIONS_FOLDER
 
 
 @lru_cache(maxsize=1)
@@ -77,7 +87,8 @@ def load(rec_paths: Iterable[str], where: Path | None = None) -> tuple[dict, dic
     return match, raw, list(warnings)
 
 
-def save(rec_paths: Iterable[str], result: tuple[dict, dict, list[str]], where: Path | None = None) -> None:
+def save(rec_paths: Iterable[str], result: tuple[dict, dict, list[str]], where: Path | None = None,
+         keep: int = MAX_ENTRIES) -> None:
     """Keep a parsed match. Never fails the caller: a match that can't be kept is just parsed again."""
     k = key(rec_paths)
     if k is None:
@@ -94,7 +105,7 @@ def save(rec_paths: Iterable[str], result: tuple[dict, dict, list[str]], where: 
         with contextlib.suppress(OSError, UnboundLocalError):
             os.remove(tmp)
         return
-    prune(target)
+    prune(target, keep)
 
 
 def prune(where: Path | None = None, keep: int = MAX_ENTRIES) -> int:
@@ -123,3 +134,16 @@ def parse(rec_paths: list[str], parse_match: Callable[[list[str]], Any] = replay
     result = parse_match(rec_paths)
     save(rec_paths, result, where)
     return result
+
+
+def positions(rec_paths: list[str], parse_positions: Callable[[list[str]], Any] = replay_parser.parse_positions,
+              where: Path | None = None) -> tuple[dict, list[str]]:
+    """parse_positions (where every player was, for the replay viewer), from the cache when this
+    match's positions were read before."""
+    target = where or positions_folder()
+    found = load(rec_paths, target)
+    if found is not None:
+        return found[1], found[2]
+    data, warnings = parse_positions(rec_paths)
+    save(rec_paths, ({}, data, warnings), target, keep=MAX_POSITIONS)
+    return data, warnings

@@ -392,8 +392,7 @@ class TeamsTab(Tab):
                 # each team over the matches counted for it, not every match in the season
                 summaries = {name: team_summary(db, t.players, 1, sorted(counted_by[name]))
                              for name, t in season_teams.items()}
-                in_db = db.query(f"SELECT COUNT(*) AS n FROM matches WHERE match_id IN ({', '.join('?' * len(season_ids))})",
-                                 season_ids)[0]["n"] if season_ids else 0
+                in_db = db.count_in_stats(season_ids)
             team = season_teams.get(selected)
             if team is None:
                 st.info(f"No matches count for {md(selected)} in {md(season)} yet: tick them above.")

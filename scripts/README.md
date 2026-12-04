@@ -52,10 +52,10 @@ On macOS/Linux, use `go build` (it produces `r6-dissect`), `source
 
 ## Using the dashboard
 
-The top navigation has **Dashboard**, **Ask** and **Charts**, then three menus:
-**Stats** (Players, Match History, Team Analytics, Operator Analytics), **Team** (Match day,
-Team hub, League & Team, Team Theme) and **App** (Get the Windows app). Dashboard
-takes a **Replay source**:
+The top navigation has **Dashboard**, **Ask** and **Charts**, then four menus:
+**Stats** (Players, Match History, Team Analytics, Operator Analytics), **Replays** (Round
+replay, Heat maps), **Team** (Match day, Team hub, League & Team, Team Theme) and **App** (Get
+the Windows app). Dashboard takes a **Replay source**:
 
 - **Folder or zip on this computer**: a path to one match folder, a `.zip`, or
   your whole `MatchReplay` folder. It's filled in automatically when Siege is
@@ -172,6 +172,18 @@ Dashboard:
   headshot rate over **All matches** (for any player), or picks and site win
   rates for every player in **This match** (the Dashboard's match, or your
   newest one).
+- **Replays > Round replay**: a match's rounds played back on the map, from
+  Year 11 replays and newer. Every player is a dot with a number (1-5) and a
+  dotted trail: your team in cool colours as circles, the other team in warm
+  colours as diamonds. Players on another floor are hollow, with ↑ or ↓. Play,
+  pause, 1-8× speed and a scrubber; the last 15 s of trail or the whole round;
+  kills, plants and defuses on the map and in the feed. **Full trails** shows
+  everywhere each player went in the round.
+- **Replays > Heat maps**: where players spent their time over up to 10
+  matches, by map, team, side, phase, round and player, with the time spent at
+  each callout. Pick the matches against one opponent to scout them.
+  Bank is lined up with its floor plans; other maps are drawn on a 5 m grid
+  until one of their replays lines them up (see `viewer/README.md`).
 
 ### Your stats database and Ask
 
@@ -502,7 +514,7 @@ metrics_engine.compute_match_metrics  →  PlayerStats per player
    │                │  ask_engine.ask  (plain English → SQL → answer)
    ▼                ▼
 app.py → report.py (Dashboard), ask.py, history.py, teams.py, operators.py,
-  (Streamlit)  league.py, download.py      /  match_stats.py (CLI)
+  (Streamlit)  replay.py, heatmaps.py, league.py, download.py      /  match_stats.py (CLI)
 ```
 
 `app.py` is the entry point: it sets up the page's styling, header and
@@ -522,7 +534,10 @@ The tabs are one program on one shared session:
   `UploadSource` and `DemoSource` answer the same questions (`matches()`,
   `open()`, `has()`, how the Dashboard names them, whether they can be added
   to your stats). The Dashboard, Match History, Operator Analytics, Team
-  Analytics and League & Team use any of them the same way.
+  Analytics and League & Team use any of them the same way. `positions()`
+  is where every player was, for the Replays pages (`parser.parse_positions`,
+  kept on this PC by `parse_cache.positions`); `replay_view.py` puts it in
+  the replay viewer (`viewer/replay-viewer.js`) on those pages.
 - **`tab.Tab`** is each tab's base class. A tab overrides `render()` (and
   `heading()` if it needs to) and gets the session, the stats database, the
   "no matches yet" state, the season tracker's on/off note, notes across a

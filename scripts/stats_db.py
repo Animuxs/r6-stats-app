@@ -397,13 +397,15 @@ class StatsDB:
             self._conn.executemany(_INSERT_TEAM_ROUND, [(match_id, *row) for row in team_rounds(match)])
         return match_id
 
-    def remove_match(self, match_id: str) -> None:
-        """Take a match out of your stats (or out of the ones waiting to be checked), and its note."""
+    def remove_match(self, *match_ids: str) -> None:
+        """Take matches out of your stats (or out of the ones waiting to be checked), and their
+        notes, all at once."""
+        ids = [(match_id,) for match_id in match_ids]
         with self._conn:
             for prefix in ("", "review_"):
                 for table in MATCH_TABLES:
-                    self._conn.execute(f"DELETE FROM {prefix}{table} WHERE match_id = ?", (match_id,))
-            self._conn.execute("DELETE FROM match_notes WHERE match_id = ?", (match_id,))
+                    self._conn.executemany(f"DELETE FROM {prefix}{table} WHERE match_id = ?", ids)
+            self._conn.executemany("DELETE FROM match_notes WHERE match_id = ?", ids)
 
     # -------------------------------------------------------------- notes ----
 
@@ -542,8 +544,8 @@ class StatsDB:
             row["players"] = players.get(row["match_id"], [])
         return rows
 
-    def confirm_checked(self, match_id: str, players: Iterable[str]) -> None:
-        """Count a match that was waiting to be checked, with only `players`' stats kept."""
+    def _checked_keep(self, match_id: str, players: Iterable[str]) -> set[str]:
+        """`players` casefolded, if any of them played in a match waiting to be checked; else NotAdded."""
         keep = {p.strip().casefold() for p in players if p.strip()}
         if not keep:
             raise NotAdded("Pick at least one player to keep.")
@@ -552,8 +554,28 @@ class StatsDB:
             f"({', '.join('?' * len(keep))})", (match_id, *sorted(keep))).fetchone()[0]
         if not found:
             raise NotAdded("None of those players played in this match.")
+        return keep
+
+    def confirm_checked(self, match_id: str, players: Iterable[str]) -> None:
+        """Count a match that was waiting to be checked, with only `players`' stats kept."""
+        keep = self._checked_keep(match_id, players)
         with self._conn:
             self._move(match_id, to_review=False, players=keep)
+
+    def keep_recorders(self) -> tuple[int, int]:
+        """Count every match waiting to be checked with just the player who recorded it (you), all
+        at once; returns (kept, left), left being the ones you weren't in, still waiting."""
+        kept = left = 0
+        with self._conn:
+            for row in self._conn.execute("SELECT match_id, recorder FROM review_matches").fetchall():
+                try:
+                    keep = self._checked_keep(row["match_id"], [row["recorder"] or ""])
+                except NotAdded:
+                    left += 1
+                    continue
+                self._move(row["match_id"], to_review=False, players=keep)
+                kept += 1
+        return kept, left
 
     # ------------------------------------------------------------ rosters ----
 
@@ -614,6 +636,46 @@ class StatsDB:
                  "operator": "round_players", "site": "round_players"}[column]
         rows = self._conn.execute(f"SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL ORDER BY 1")
         return [r[0] for r in rows]
+
+    def most_played(self, column: str, limit: int = 8) -> list[str]:
+        """The values of matches.map / round_players.operator / .site seen most often, most first."""
+        table = {"map": "matches", "operator": "round_players", "site": "round_players"}[column]
+        rows = self._conn.execute(f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL GROUP BY {column} "
+                                  "ORDER BY COUNT(*) DESC LIMIT ?", (limit,))
+        return [r[0] for r in rows]
+
+    def count_in_stats(self, match_ids: list[str]) -> int:
+        """How many of `match_ids` are in your stats."""
+        if not match_ids:
+            return 0
+        return self._conn.execute(f"SELECT COUNT(*) FROM matches WHERE match_id IN ({', '.join('?' * len(match_ids))})",
+                                  match_ids).fetchone()[0]
+
+    def round_results(self, match_id: str, player: str | None = None) -> list[dict[str, Any]]:
+        """Each round of a match in order: "round", "side" and "won" (1, 0, or None), for `player`
+        (any case) or, without one, for the team of whoever recorded it (team 0)."""
+        if player is None:
+            return self.query("SELECT round, side, won FROM team_rounds WHERE match_id = ? AND team = 0 "
+                              "ORDER BY round", (match_id,))
+        return self.query("SELECT round, side, won FROM round_players WHERE match_id = ? AND player_key = ? "
+                          "ORDER BY round", (match_id, player.casefold()))
+
+    def player_line(self, match_id: str, player: str) -> dict[str, Any] | None:
+        """`player`'s kills, deaths, assists, rounds, kost_rounds and rating in a match (None if they
+        weren't in it)."""
+        rows = self.query("SELECT kills, deaths, assists, rounds, kost_rounds, rating FROM match_players "
+                          "WHERE match_id = ? AND player_key = ?", (match_id, player.casefold()))
+        return rows[0] if rows else None
+
+    def operator_picks(self, player: str, match_id: str | None = None) -> list[dict[str, Any]]:
+        """How many rounds `player` (any case) picked each operator on each side ("operator", "side",
+        "n"), most first: in one match, or in all of them."""
+        where, params = "player_key = ?", [player.casefold()]
+        if match_id is not None:
+            where += " AND match_id = ?"
+            params.append(match_id)
+        return self.query(f"SELECT operator, side, COUNT(*) AS n FROM round_players WHERE {where} "
+                          "AND operator IS NOT NULL GROUP BY operator, side ORDER BY n DESC, operator", params)
 
     def teammates(self, player: str, limit: int = 4) -> list[tuple[str, int]]:
         """The players who were on `player`'s team most often: [(username, matches together)]."""

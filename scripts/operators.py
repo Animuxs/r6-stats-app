@@ -29,10 +29,9 @@ def this_match(match: dict) -> None:
 def operator_sides(db, player_key: str) -> dict[str, str]:
     """Each operator's side ("⚔ Attack" or "♜ Defense"), from the rounds this player picked it in."""
     sides: dict[str, str] = {}
-    for r in db.query("SELECT operator, side, COUNT(*) AS n FROM round_players WHERE player_key = ? "
-                      "AND operator IS NOT NULL AND side IS NOT NULL GROUP BY operator, side ORDER BY n DESC",
-                      (player_key,)):
-        sides.setdefault(r["operator"], side_label(r["side"]))  # the side it was picked on most
+    for r in db.operator_picks(player_key):
+        if r["side"]:
+            sides.setdefault(r["operator"], side_label(r["side"]))  # the side it was picked on most
     return sides
 
 

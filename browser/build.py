@@ -10,7 +10,8 @@ It writes two versions to browser/dist/:
 
 - R6MatchStats.html: one file to open in any browser by double-clicking it, nothing to install.
   Everything is inside it (the replay parser, the app's stats code, the Liquipedia and NECC event
-  lists, the demo match) except Python itself (Pyodide), which it loads from jsDelivr the first time.
+  lists, the demo match, the replay viewer and its maps) except Python itself (Pyodide), which it
+  loads from jsDelivr the first time.
 - share/: the same page for hosts that only allow a page's own files (no fetching from other sites),
   with the parser and Pyodide as files next to it. Point --pyodide at a folder holding Pyodide's
   core files (pyodide.js, pyodide.asm.js, pyodide.asm.wasm, python_stdlib.zip, pyodide-lock.json)
@@ -33,6 +34,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SCRIPTS = ROOT / "scripts"
+VIEWER = ROOT / "viewer"
+IMAGE_TYPES = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg"}
 sys.path[:0] = [str(SCRIPTS), str(HERE)]
 
 import events  # noqa: E402
@@ -49,6 +52,18 @@ PYTHON = {name: SCRIPTS / name for name in ("parser.py", "file_guard.py", "metri
 PYTHON["bridge.py"] = HERE / "bridge.py"
 LIGHT_EVENT_KEYS = ("id", "name", "source", "tier", "kind", "organizer", "location", "region", "mode", "start", "end",
                     "prize_usd", "team_count", "teams", "url", "website")
+
+
+def replay_viewer() -> dict:
+    """The Replays section's maps (viewer/maps: every map's floors and callouts, and the floor
+    images of the maps lined up so far, as data: URLs) and how the app names operators."""
+    from parser import _OPERATOR_DISPLAY
+
+    folder = VIEWER / "maps"
+    images = {path.name: f"data:{IMAGE_TYPES[path.suffix]};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+              for path in sorted(folder.iterdir()) if path.suffix in IMAGE_TYPES}
+    return {"maps": json.loads((folder / "maps.json").read_text(encoding="utf-8")), "images": images,
+            "operatorNames": _OPERATOR_DISPLAY}
 
 
 def config(share: bool, wasm: bytes, stdlib: bytes = b"", version: str = APP_VERSION) -> dict:
@@ -82,6 +97,7 @@ def config(share: bool, wasm: bytes, stdlib: bytes = b"", version: str = APP_VER
         "matchdayDemo": demo_workspace().to_dict(),
         "demoTeam": {demo_season.TEAM: demo_season.ROSTER},
         "rosters": json.loads((SCRIPTS / "necc_rosters.json").read_text(encoding="utf-8"))["teams"],
+        "replayViewer": replay_viewer(),
     }
 
 
@@ -94,7 +110,8 @@ def page(share: bool, wasm: bytes, stdlib: bytes = b"", version: str = APP_VERSI
             .replace("/*@@WASM_EXEC@@*/", goroot_exec.replace("</", "<\\/"))
             .replace("/*@@THEME@@*/", TOKENS_CSS + MATCHDAY_CSS)
             .replace("/*@@WORKSPACE@@*/", "\n".join((HERE / name).read_text(encoding="utf-8") for name in ("team_profiles.js", "workspace.js")).replace("</", "<\\/")))
-    html += "<script>" + (HERE / "matchday.js").read_text(encoding="utf-8").replace("</", "<\\/") + "</script>"
+    for script in (HERE / "matchday.js", VIEWER / "replay-viewer.js", HERE / "replays.js"):
+        html += "<script>" + script.read_text(encoding="utf-8").replace("</", "<\\/") + "</script>"
     if share:  # the host wraps the page in its own document
         return html
     head, body = html.split("</style>", 1)

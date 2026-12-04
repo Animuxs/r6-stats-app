@@ -20,8 +20,13 @@ APP_FILES = ["app.py", "report.py", "dock.py", "ask.py", "history.py", "operator
              "parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py", "demo_season.py", "session.py", "tab.py", "matchday.py", "matchday_data.py", "matchday_hub.py",
              "desktop_settings.py", "team_accounts.py", "team_runtime.py", "team_hub.py", "map_pool.py", "scoreboard_image.py",
              "assistant.py", "assistant_knowledge.py", "assistant_ui.py", "question_reports.py",
-             "charts.py", "chart_engine.py", "chart_view.py", "players.py", "player_profile.py", "recap.py", "scouting.py", "team_finder.py", "parse_cache.py", "icon.png"]
+             "charts.py", "chart_engine.py", "chart_view.py", "players.py", "player_profile.py", "recap.py", "scouting.py", "team_finder.py", "parse_cache.py",
+             "replay.py", "heatmaps.py", "replay_view.py", "icon.png"]
 datas = [(str(ROOT / "scripts" / name), "scripts") for name in APP_FILES]
+# the replay viewer (the Replays pages): its script, and the maps' floor images and callouts
+datas.append((str(ROOT / "viewer" / "replay-viewer.js"), "viewer"))
+datas += [(str(path), "viewer/maps") for path in sorted((ROOT / "viewer" / "maps").iterdir())
+          if path.suffix in (".json", ".webp")]
 for stamp in ("repo.txt", "version.txt"):
     if (ROOT / "build" / stamp).is_file():
         datas.append((str(ROOT / "build" / stamp), "scripts"))

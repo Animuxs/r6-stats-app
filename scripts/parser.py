@@ -136,9 +136,10 @@ def r6_dissect_available() -> bool:
     return R6_DISSECT_BIN is not None
 
 
-def _run_r6_dissect(rec_path: Path, num_rounds: int = 1) -> dict[str, Any]:
+def _run_r6_dissect(rec_path: Path, num_rounds: int = 1, positions: bool = False) -> dict[str, Any]:
     """Shell out to the r6-dissect CLI and return its parsed JSON. `rec_path`
-    may be a single .rec file or a folder of them (a whole match)."""
+    may be a single .rec file or a folder of them (a whole match). With
+    `positions`, each round also says where every player was (--positions)."""
     if not r6_dissect_available():
         raise ReplayParseError(
             "r6-dissect executable not found. Build it at the repo root with "
@@ -147,7 +148,7 @@ def _run_r6_dissect(rec_path: Path, num_rounds: int = 1) -> dict[str, Any]:
         )
     with tempfile.TemporaryDirectory() as td:
         out_path = Path(td) / "out.json"
-        cmd = [R6_DISSECT_BIN, str(rec_path), "-o", str(out_path)]
+        cmd = [R6_DISSECT_BIN, str(rec_path), "-o", str(out_path)] + (["--positions"] if positions else [])
         timeout = 60 + _SECONDS_PER_ROUND * num_rounds
         try:
             proc = subprocess.run(
@@ -159,6 +160,10 @@ def _run_r6_dissect(rec_path: Path, num_rounds: int = 1) -> dict[str, Any]:
         except OSError as e:  # e.g. the exe was deleted or quarantined by antivirus
             raise ReplayParseError(f"Couldn't run r6-dissect ({R6_DISSECT_BIN}): {e}") from e
         if proc.returncode != 0:
+            if positions and "--positions" in proc.stderr:
+                raise PositionsUnsupported(
+                    "This r6-dissect is older than the replay viewer, so it can't read where players went. "
+                    "Build it again at the repo root with `go build`, or update the app.")
             label = rec_path.name if rec_path.is_file() else "the match folder"
             raise ReplayParseError(f"r6-dissect failed on {label}: {_ANSI.sub('', proc.stderr).strip()}")
         if not out_path.exists():
@@ -423,6 +428,66 @@ def parse_match(rec_paths: list[str]) -> tuple[dict[str, Any], dict[str, Any], l
         raise ReplayParseError("Every round failed to parse:\n" + "\n".join(warnings))
     raw = {"rounds": rounds}
     return normalize_from_r6_dissect(raw), raw, warnings
+
+
+def viewer_rounds(raw: dict[str, Any]) -> dict[str, Any]:
+    """r6-dissect's JSON with positions, cut down to what the replay viewer (viewer/replay-viewer.js)
+    draws: each round's map, site, number, teams, players (name, team, operator) and positions; and
+    `ours`, the team of the player who recorded the replay (0 or 1; None if the replay doesn't say)."""
+    rounds = raw.get("rounds") if isinstance(raw.get("rounds"), list) else [raw]
+    rounds = [r for r in rounds if isinstance(r, dict) and isinstance(r.get("positions"), dict)]
+    recorder = _recording_player(rounds)
+    ours = None
+    out = []
+    for r in rounds:
+        players = [p for p in r.get("players") or [] if isinstance(p, dict)]
+        for p in players:
+            if recorder and p.get("username") == recorder and p.get("teamIndex") in (0, 1):
+                ours = p["teamIndex"]
+        game_map = r.get("map")
+        out.append({"map": {"name": game_map.get("name")} if isinstance(game_map, dict) else game_map,
+                    "site": r.get("site"), "roundNumber": r.get("roundNumber"),
+                    "teams": r.get("teams"), "positions": r["positions"],
+                    "players": [{"username": p.get("username"), "teamIndex": p.get("teamIndex"),
+                                 "operator": {"name": _operator_name(p)}} for p in players]})
+    return {"rounds": out, "ours": ours}
+
+
+class PositionsUnsupported(ReplayParseError):
+    """The r6-dissect program here was built before it could read positions (--positions)."""
+
+
+def parse_positions(rec_paths: list[str]) -> tuple[dict[str, Any], list[str]]:
+    """Where every player was in each round of a match (r6-dissect --positions; Year 11 replays and
+    newer), for the replay viewer: (viewer_rounds JSON, warnings). Like parse_match, the rounds are
+    read as one folder, or one by one when that fails, leaving out any that can't be read."""
+    paths = sorted((Path(p) for p in rec_paths), key=lambda p: p.name)
+    if not paths:
+        raise ReplayParseError("No .rec files to parse.")
+    missing = [str(p) for p in paths if not p.exists()]
+    if missing:
+        raise ReplayParseError(f"File(s) not found: {', '.join(missing)}")
+    warnings: list[str] = []
+    if len(paths) > 1:
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                folder = _stage_match_folder(paths, Path(td))
+                return viewer_rounds(_run_r6_dissect(folder, len(paths), positions=True)), warnings
+            except PositionsUnsupported:
+                raise
+            except (ReplayParseError, json.JSONDecodeError) as e:
+                warnings.append(f"Whole-match parse failed, parsing rounds individually. ({e})")
+    rounds = []
+    for p in paths:
+        try:
+            rounds.append(_run_r6_dissect(p, positions=True))
+        except PositionsUnsupported:
+            raise
+        except (ReplayParseError, json.JSONDecodeError) as e:
+            warnings.append(f"Skipped {p.name}: {e}")
+    if not rounds:
+        raise ReplayParseError("Every round failed to parse:\n" + "\n".join(warnings))
+    return viewer_rounds({"rounds": rounds}), warnings
 
 
 # ------------------------------------------------------ replay file input --
