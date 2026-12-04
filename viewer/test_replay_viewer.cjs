@@ -203,6 +203,14 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
   assert.equal(p.death, null, "alive");
 }
 
+// --- the settings kept from last time: only ones the viewer still has
+{
+  assert.deepEqual(T.readPrefs({ speed: 4, trail: "full", labels: true }), { speed: 4, trail: "full", labels: true });
+  assert.deepEqual(T.readPrefs({ speed: 3, trail: "30", labels: "yes", other: 1 }), {});
+  assert.deepEqual(T.readPrefs(null), {});
+  assert.deepEqual(T.readPrefs("4"), {});
+}
+
 // --- a map that isn't lined up: a grid around where everyone went, only the floors they were on
 {
   const r = round(0);

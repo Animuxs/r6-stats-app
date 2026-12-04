@@ -25,6 +25,8 @@
   const INK = "#0b1118";
   const TRAIL = 15;                 // seconds of trail behind each player
   const SPEEDS = [0.5, 1, 2, 4, 8];
+  const TRAILS = ["15", "full", "off"];
+  const PREFS = "r6r-prefs";        // the speed, trails and callout names picked, kept on this browser for next time
   const FRAME = 0.2;                // seconds a step (, and .) moves: one sample at 5 a second
   const JUMP = 5;                   // seconds the arrow keys move
   const LEAD = 3;                   // seconds before an event that clicking it seeks to
@@ -419,6 +421,25 @@
     return `<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">${shape}<text x="11" y="15" text-anchor="middle" font-size="11" font-weight="700" font-family="system-ui,sans-serif" fill="${INK}">${p.slot + 1}</text></svg>`;
   }
 
+  /** The settings kept from last time that are still ones the viewer has. */
+  function readPrefs(stored) {
+    const p = stored && typeof stored === "object" ? stored : {}, out = {};
+    if (SPEEDS.includes(p.speed)) out.speed = p.speed;
+    if (TRAILS.includes(p.trail)) out.trail = p.trail;
+    if (typeof p.labels === "boolean") out.labels = p.labels;
+    return out;
+  }
+
+  // the browser's storage can be missing or refuse (a private window, blocked site data): then
+  // the settings last for the page only
+  function loadPrefs() {
+    try { return readPrefs(JSON.parse(window.localStorage.getItem(PREFS))); } catch { return {}; }
+  }
+
+  function savePrefs(s) {
+    try { window.localStorage.setItem(PREFS, JSON.stringify({ speed: s.speed, trail: s.trail, labels: s.labels })); } catch { /* kept for this page */ }
+  }
+
   // -------------------------------------------------------------- viewer --
   class Viewer {
     constructor(root, opts) {
@@ -437,6 +458,7 @@
         speed: 1, trail: "15", labels: false, focus: new Set(), follow: true, zoom: 1, panX: 0, panY: 0,
         heat: { map: first ? first.mapKey : "", match: "all", team: "them", side: "all", phase: "all", round: "all", player: "all", floor: null, hl: null, all: false,
           show: { kill: false, death: false, plant: false }, first: false } };
+      Object.assign(this.s, loadPrefs());
       this.hits = [];
       this.build();
       if (first) this.selectRound(0, 0);
@@ -722,7 +744,7 @@
         <span class="r6r-alive" title="Players alive: your team v the opponent"><b>${this.aliveLabel()}</b> <small>alive</small></span>
         ${r.action != null ? `<button data-act="to-action" title="Jump to the end of the preparation phase">Action ⏭</button>` : ""}
         <span><span class="r6r-seg-label">Speed</span>${seg("speed", SPEEDS.map((v) => [v, v + "×"]), s.speed)}</span>
-        <span><span class="r6r-seg-label">Trails</span>${seg("trail", [["15", "15 s"], ["full", "Full round"], ["off", "Off"]], s.trail)}</span>
+        <span><span class="r6r-seg-label">Trails</span>${seg("trail", TRAILS.map((v) => [v, { 15: "15 s", full: "Full round", off: "Off" }[v]]), s.trail)}</span>
         <button data-act="labels" aria-pressed="${s.labels}">Callout names</button>`;
     }
 
@@ -887,9 +909,9 @@
         case "first": s.heat.first = !s.heat.first; this.renderControls(); this.draw(); break;
         case "play": s.playing ? this.pause() : this.play(); break;
         case "to-action": this.pause(); this.seek((this.round.action ?? 0) - 1); break;
-        case "speed": s.speed = +b.dataset.v; this.renderControls(); break;
-        case "trail": s.trail = b.dataset.v; this.renderControls(); this.draw(); break;
-        case "labels": s.labels = !s.labels; this.renderControls(); this.draw(); break;
+        case "speed": s.speed = +b.dataset.v; savePrefs(s); this.renderControls(); break;
+        case "trail": s.trail = b.dataset.v; savePrefs(s); this.renderControls(); this.draw(); break;
+        case "labels": s.labels = !s.labels; savePrefs(s); this.renderControls(); this.draw(); break;
         case "seek": this.pause(); if (s.view === "trails") { s.view = "replay"; this.render(); } this.seek(+b.dataset.t - LEAD); break;
         case "round": this.stepRound(+b.dataset.v); break;
         case "focus": {
@@ -1330,6 +1352,6 @@
 
   window.R6Replay = {
     mount(element, opts) { return new Viewer(element, opts || {}); },
-    _test: { posAt, lastAt, findMap, levelOf, inZone, calloutAt, readMatch, geometry, timeline, heatCount, inPhase, key },
+    _test: { posAt, lastAt, findMap, levelOf, inZone, calloutAt, readMatch, geometry, timeline, heatCount, inPhase, key, readPrefs },
   };
 })();
