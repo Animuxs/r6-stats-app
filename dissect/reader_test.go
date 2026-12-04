@@ -2,11 +2,13 @@ package dissect
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
@@ -113,6 +115,61 @@ func FuzzDecodedSize(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		if got := decodedSize(b); got < 0 || got > len(b)*maxDecodedRatio {
 			t.Fatalf("%d bytes: %d", len(b), got)
+		}
+	})
+}
+
+// one query at a time from the start, as findAll should agree with
+func findEach(b []byte, queries [][]byte, start, end int) []match {
+	var out []match
+	for j, q := range queries {
+		if len(q) == 0 {
+			continue
+		}
+		for i := start; ; {
+			k := bytes.Index(b[i:end], q)
+			if k < 0 {
+				break
+			}
+			i += k + len(q)
+			out = append(out, match{i - 1, j})
+		}
+	}
+	slices.SortFunc(out, func(a, b match) int {
+		return cmp.Or(cmp.Compare(a.offset, b.offset), cmp.Compare(a.listenerIndex, b.listenerIndex))
+	})
+	return out
+}
+
+func TestFindAll(t *testing.T) {
+	rng := rand.New(rand.NewSource(2))
+	// few letters, so queries turn up often, across blocks and over themselves ("aa" in "aaa")
+	b := make([]byte, 5000)
+	for i := range b {
+		b[i] = "abc"[rng.Intn(3)]
+	}
+	queries := [][]byte{[]byte("ab"), []byte("aa"), {}, []byte("abab"), []byte("cab"), []byte("c"), []byte("bcabca")}
+	for _, block := range []int{1, 2, 3, 7, 64, 4999, 5000, 1 << 18} {
+		for _, span := range [][2]int{{0, len(b)}, {13, len(b)}, {0, 1666}, {100, 101}} {
+			got := findAll(b, queries, span[0], span[1], block)
+			if want := findEach(b, queries, span[0], span[1]); !slices.Equal(got, want) {
+				t.Fatalf("blocks of %d in %v: %d matches, want %d", block, span, len(got), len(want))
+			}
+		}
+	}
+	if got := findAll(b, queries, 10, 10, 64); got != nil {
+		t.Errorf("nothing to search: %v", got)
+	}
+}
+
+// whatever the bytes, queries and block size, the same as searching for each query in turn
+func FuzzFindAll(f *testing.F) {
+	f.Add([]byte("abcabcaab"), []byte("ab"), []byte("aa"), uint8(2))
+	f.Fuzz(func(t *testing.T, b, q1, q2 []byte, block uint8) {
+		queries := [][]byte{q1, q2}
+		got := findAll(b, queries, 0, len(b), int(block)+1)
+		if want := findEach(b, queries, 0, len(b)); !slices.Equal(got, want) {
+			t.Fatalf("%q in %q, blocks of %d: %v, want %v", queries, b, int(block)+1, got, want)
 		}
 	})
 }

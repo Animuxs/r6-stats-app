@@ -165,8 +165,8 @@ func (r *Reader) readChunkedData(genericReader io.Reader, size int) error {
 	memoryReader := bytes.NewReader(nil)
 	patternIndex := 0
 	sections := 0
-	var data bytes.Buffer
-	data.Grow(decodedSize(r.b[r.offset:]))
+	// made rather than grown: memory fresh from the system is not cleared a second time
+	data := bytes.NewBuffer(make([]byte, 0, decodedSize(r.b[r.offset:])))
 	for !errors.Is(err, io.EOF) {
 		for patternIndex != 4 {
 			b, scanErr := r.Bytes(1)
@@ -194,7 +194,7 @@ func (r *Reader) readChunkedData(genericReader io.Reader, size int) error {
 			return err
 		}
 		// decode straight onto the end of data, rather than into a new buffer per section
-		n, err := zstdReader.WriteTo(&data)
+		n, err := zstdReader.WriteTo(data)
 		if err != nil && !(n > 0 && errors.Is(err, zstd.ErrMagicMismatch)) {
 			return err
 		}
@@ -229,39 +229,73 @@ type match struct {
 	listenerIndex int
 }
 
+// searchBlock is how much of a replay findQueries searches at a time for every query: small
+// enough to stay in the processor's cache between queries, so each byte comes from memory once.
+const searchBlock = 1 << 18
+
 // findQueries returns every occurrence of every query in r.b[start:end], in replay order.
-// Each query is searched for on its own goroutine with bytes.Index, which is many times
-// faster than comparing every byte against every query.
 func (r *Reader) findQueries(start, end int) []match {
+	return findAll(r.b, r.queries, start, end, searchBlock)
+}
+
+// findAll returns where each query occurs in b[start:end], in order of where it ends, as a
+// search from the start for each query would find them: when two of one query's occurrences
+// overlap, only the first. The bytes are shared out in blocks of the given size among a
+// goroutine per processor, each searching its blocks for every query with bytes.Index.
+func findAll(b []byte, queries [][]byte, start, end, block int) []match {
 	if start < 0 || start >= end {
 		return nil
 	}
-	b := r.b[start:end]
-	found := make([][]match, len(r.queries))
+	longest := 0
+	for _, q := range queries {
+		longest = max(longest, len(q))
+	}
+	blocks := (end - start + block - 1) / block
+	workers := min(runtime.GOMAXPROCS(0), blocks)
+	found := make([][]match, workers)
 	var wg sync.WaitGroup
-	for j, query := range r.queries {
-		if len(query) == 0 {
-			continue
-		}
+	for w := range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for i := 0; ; {
-				k := bytes.Index(b[i:], query)
-				if k < 0 {
-					return
+			for n := w; n < blocks; n += workers {
+				lo := start + n*block
+				hi := min(lo+block, end)
+				// an occurrence starting in this block may end in the next
+				in := b[lo:min(hi+longest-1, end)]
+				for j, q := range queries {
+					if len(q) == 0 {
+						continue
+					}
+					for i := 0; ; i++ {
+						k := bytes.Index(in[i:], q)
+						if k < 0 || lo+i+k >= hi {
+							break
+						}
+						i += k
+						found[w] = append(found[w], match{lo + i + len(q) - 1, j})
+					}
 				}
-				i += k + len(query)
-				found[j] = append(found[j], match{start + i - 1, j})
 			}
 		}()
 	}
 	wg.Wait()
-	matches := slices.Concat(found...)
-	slices.SortFunc(matches, func(a, b match) int {
+	all := slices.Concat(found...)
+	slices.SortFunc(all, func(a, b match) int {
 		return cmp.Or(cmp.Compare(a.offset, b.offset), cmp.Compare(a.listenerIndex, b.listenerIndex))
 	})
-	return matches
+	last := make([]int, len(queries)) // where each query's last occurrence kept ends
+	for j := range last {
+		last[j] = -1
+	}
+	kept := all[:0]
+	for _, m := range all {
+		if m.offset-len(queries[m.listenerIndex]) >= last[m.listenerIndex] {
+			last[m.listenerIndex] = m.offset
+			kept = append(kept, m)
+		}
+	}
+	return kept
 }
 
 // Read continues reading the replay past the header until the EOF.
