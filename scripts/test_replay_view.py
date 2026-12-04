@@ -319,6 +319,8 @@ class TestViewerPage(unittest.TestCase):
         self.assertEqual(track[-1][:4], full[-1][:4], "the track still ends where it ended")
         self.assertTrue(all(isinstance(s[4], int) for s in track))
         self.assertLess(len(json.dumps(thin)), len(json.dumps(viewer_data())) * 0.6)
+        old = {"rounds": [{"roundNumber": 0}]}  # a replay from before Year 11: no positions to thin
+        self.assertEqual(replay_view.thin(old), old)
 
     def test_notes_and_names(self):
         self.assertEqual(replay_view.map_key("BankY10"), replay_view.map_key("bank"))
