@@ -24,7 +24,8 @@ still tell players apart when the colours are hard to tell apart.
 (yours and theirs) and every plant and defuse; click a mark to go to it. Beside the clock, how
 many are alive on each side ("4 v 3", your team first); in the list, each player's kills so far. Click a player, on the
 map or in the list, to follow them: the map changes floor with them and, zoomed in, keeps them in
-the middle until you drag it. With the viewer focused:
+the middle until you drag it. Zoom with the wheel or the buttons on the map, or with two fingers on
+a phone; drag to move around and double-click to see the whole map again. With the viewer focused:
 
 | Key | Does |
 |---|---|
@@ -33,6 +34,7 @@ the middle until you drag it. With the viewer focused:
 | , . | back / forward one frame (0.2 s) |
 | Home End | the start / the end of the round |
 | [ ] | the round before / after (Full trails too) |
+| + - 0 | zoom in / out / the whole map (every view) |
 
 The speed, the trail length and whether callout names show are kept in the browser for the next
 time you open a replay (for the page only when the browser blocks site storage).

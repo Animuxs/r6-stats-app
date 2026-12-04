@@ -30,6 +30,7 @@
   const FRAME = 0.2;                // seconds a step (, and .) moves: one sample at 5 a second
   const JUMP = 5;                   // seconds the arrow keys move
   const LEAD = 3;                   // seconds before an event that clicking it seeks to
+  const ZOOM = 1.4;                 // how much the zoom buttons and keys (+ -) zoom a press
   const HOLD = 0.3;                 // samples further apart than this: the player stood still in between
   const STEP = 0.5;                 // seconds between the positions a heat map counts
   const PRESENT = 2;                // seconds at a callout in a round to count as there that round, not passing through
@@ -615,7 +616,7 @@
         <div class="r6r-body"><div class="r6r-main">
           <div class="r6r-floors" role="tablist" aria-label="Floors"></div>
           <div class="r6r-stage"><canvas role="img"></canvas>
-            <div class="r6r-zoom"><button data-act="zoom-in" title="Zoom in" aria-label="Zoom in">+</button><button data-act="zoom-out" title="Zoom out" aria-label="Zoom out">−</button><button data-act="zoom-fit" title="Fit the map" aria-label="Fit the map">⤢</button></div>
+            <div class="r6r-zoom"><button data-act="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button><button data-act="zoom-out" title="Zoom out (-)" aria-label="Zoom out">−</button><button data-act="zoom-fit" title="Fit the map (0)" aria-label="Fit the map">⤢</button></div>
             <div class="r6r-note"></div><div class="r6r-tip" hidden></div></div>
           <div class="r6r-controls"></div>
         </div><aside class="r6r-side"></aside></div>`;
@@ -950,8 +951,8 @@
           this.render();
           break;
         }
-        case "zoom-in": this.zoomBy(1.4); break;
-        case "zoom-out": this.zoomBy(1 / 1.4); break;
+        case "zoom-in": this.zoomBy(ZOOM); break;
+        case "zoom-out": this.zoomBy(1 / ZOOM); break;
         case "zoom-fit": this.fit(); this.draw(); break;
       }
     }
@@ -977,10 +978,12 @@
       const t = e.target;
       if ((e.key === "Enter" || e.key === " ") && t.matches("li[data-act], tr[data-act]")) { e.preventDefault(); t.click(); return; }
       // keys a focused control uses itself, and shortcuts of the browser's, are left to them
-      if (this.s.view === "heat" || e.ctrlKey || e.metaKey || e.altKey || t.closest("select, input")
+      if (e.ctrlKey || e.metaKey || e.altKey || t.closest("select, input")
         || (t.closest("button") && (e.key === " " || e.key === "Enter"))) return;
       const step = (d) => { this.pause(); this.seek(this.s.t + d); };
-      const act = { "[": () => this.stepRound(-1), "]": () => this.stepRound(1) };
+      const act = { "+": () => this.zoomBy(ZOOM), "=": () => this.zoomBy(ZOOM), "-": () => this.zoomBy(1 / ZOOM),
+        0: () => { this.fit(); this.draw(); } };
+      if (this.s.view !== "heat") Object.assign(act, { "[": () => this.stepRound(-1), "]": () => this.stepRound(1) });
       if (this.s.view === "replay") {
         Object.assign(act, { " ": () => (this.s.playing ? this.pause() : this.play()), ArrowRight: () => this.seek(this.s.t + JUMP),
           ArrowLeft: () => this.seek(this.s.t - JUMP), ".": () => step(FRAME), ",": () => step(-FRAME),
@@ -1009,18 +1012,31 @@
 
     bindPointer() {
       const cv = this.el.canvas;
-      let drag = null;
+      const down = new Map(); // pointer id -> where it is: two at once (fingers) pinch to zoom
+      let drag = null, pinch = null;
+      const at = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+      const spread = () => { const [a, b] = [...down.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
       cv.addEventListener("wheel", (e) => {
         e.preventDefault();
         const r = cv.getBoundingClientRect();
         this.zoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
       }, { passive: false });
       cv.addEventListener("pointerdown", (e) => {
-        drag = { x: e.clientX, y: e.clientY, panX: this.s.panX, panY: this.s.panY, moved: false };
+        down.set(e.pointerId, at(e));
         cv.setPointerCapture(e.pointerId);
+        if (down.size > 1) { pinch = spread(); drag = null; return; }
+        drag = { x: e.clientX, y: e.clientY, panX: this.s.panX, panY: this.s.panY, moved: false };
       });
       cv.addEventListener("pointermove", (e) => {
-        const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+        const [mx, my] = at(e);
+        if (down.has(e.pointerId)) down.set(e.pointerId, [mx, my]);
+        if (pinch) {
+          const d = spread(), [a, b] = [...down.values()];
+          this.s.follow = false;
+          this.zoomBy(d / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+          pinch = d;
+          return;
+        }
         if (drag) {
           const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
           if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
@@ -1034,8 +1050,19 @@
         }
         this.hover(mx, my);
       });
+      const lift = (e) => {
+        down.delete(e.pointerId);
+        if (!pinch) return false;
+        if (down.size > 1) { pinch = spread(); return true; }
+        // the pinch is over: a finger still down drags from here, and lifting it doesn't click
+        pinch = null;
+        const [rest] = down.values();
+        if (rest) { const r = cv.getBoundingClientRect(); drag = { x: rest[0] + r.left, y: rest[1] + r.top, panX: this.s.panX, panY: this.s.panY, moved: true }; }
+        return true;
+      };
       const up = (e) => {
         cv.classList.remove("r6r-drag");
+        if (lift(e)) return;
         if (drag && !drag.moved) {
           const r = cv.getBoundingClientRect(), hit = this.hitAt(e.clientX - r.left, e.clientY - r.top);
           if (hit?.mark) this.watch(hit.mark);
@@ -1046,7 +1073,7 @@
         drag = null;
       };
       cv.addEventListener("pointerup", up);
-      cv.addEventListener("pointercancel", () => { drag = null; cv.classList.remove("r6r-drag"); });
+      cv.addEventListener("pointercancel", (e) => { lift(e); drag = null; cv.classList.remove("r6r-drag"); });
       cv.addEventListener("pointerleave", () => { this.el.tip.hidden = true; });
       cv.addEventListener("dblclick", () => { this.fit(); this.draw(); });
     }
