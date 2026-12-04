@@ -86,7 +86,8 @@ func TestPlayerSamples(t *testing.T) {
 	if s := got[0]; s.Tick != -1 || s.Pawn != pawn || !s.HasPos || s.HasAim || s.Pos != [3]float32{} {
 		t.Errorf("prelude sample: %+v", s)
 	}
-	if s := got[1]; s.Tick != 50 || !s.HasPos || s.Pos != [3]float32{1, 2, 3} || !s.HasAim || math.Abs(s.Pitch-45) > 0.01 || math.Abs(s.Yaw-90) > 0.01 {
+	if s := got[1]; s.Tick != 50 || !s.HasPos || s.Pos != [3]float32{1, 2, 3} ||
+		!s.HasAim || math.Abs(s.Pitch-45) > 0.01 || math.Abs(s.Yaw-90) > 0.01 {
 		t.Errorf("full sample: %+v", s)
 	}
 	if s := got[2]; !s.HasPos || s.HasAim {

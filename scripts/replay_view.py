@@ -69,7 +69,8 @@ def image_url(file: str) -> str | None:
         data = path.read_bytes()
     except OSError:
         return None
-    kind = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg"}.get(path.suffix.lower(), "application/octet-stream")
+    types = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg"}
+    kind = types.get(path.suffix.lower(), "application/octet-stream")
     return f"data:{kind};base64," + base64.b64encode(data).decode("ascii")
 
 

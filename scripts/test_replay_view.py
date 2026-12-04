@@ -222,21 +222,25 @@ class TestViewerPage(unittest.TestCase):
 class TestReplayPages(unittest.TestCase):
     """The two pages with a match's replays opened: the viewer is on them."""
 
-    def start(self, page: str, parse=None) -> AppTest:
+    def start(self, page: str, parse=None, state: dict | None = None) -> AppTest:
+        """`page` with five matches' replays opened, or with `state` in the session instead."""
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder, True)
+        parse = parse or (lambda paths: (viewer_data(), ["odd"]))
         for patch in (mock.patch.object(season_stats, "DEFAULT_DB_PATH", folder / "stats.db"),
                       mock.patch("branding.DEFAULT_DB_PATH", folder / "stats.db"),
                       mock.patch.object(app_info, "is_loopback", return_value=True),
                       mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
-                      mock.patch.object(replay_parser, "parse_positions", side_effect=parse or (lambda paths: (viewer_data(), ["odd"]))),
+                      mock.patch.object(replay_parser, "parse_positions", side_effect=parse),
                       mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)})):
             patch.start()
             self.addCleanup(patch.stop)
         at = AppTest.from_file(str(SCRIPTS / page), default_timeout=30)
         names = [f"Match-2026-10-0{i}_20-00-00-1" for i in range(1, 6)]
-        at.session_state["source"] = {"sig": ("upload", "x"), "workdir": str(folder), "parsed": {}, "skipped": None,
-                                      "groups": {n: [str(folder / f"{n}-R01.rec")] for n in names}}
+        source = {"sig": ("upload", "x"), "workdir": str(folder), "parsed": {}, "skipped": None,
+                  "groups": {n: [str(folder / f"{n}-R01.rec")] for n in names}}
+        for key, value in ({"source": source} if state is None else state).items():
+            at.session_state[key] = value
         return at.run()
 
     def viewers(self, at: AppTest) -> list[str]:
@@ -270,6 +274,38 @@ class TestReplayPages(unittest.TestCase):
     def test_without_the_viewers_files(self):
         with mock.patch.object(replay_view, "VIEWER_DIR", Path(tempfile.gettempdir()) / "no-viewer-here"):
             self.assertFalse(replay_view.available())
+            for page in ("replay.py", "heatmaps.py"):
+                at = self.start(page)
+                self.assertFalse(at.exception)
+                self.assertIn("Reinstall", at.warning[0].value)
+                self.assertEqual(self.viewers(at), [])
+
+    def test_what_the_pages_say_with_nothing_to_play_back(self):
+        """No replays opened, a source that couldn't be read, one with no matches, and the demo
+        season (made-up matches, no positions): each says why, and neither page shows the viewer."""
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        empty = {"sig": ("upload", "x"), "workdir": str(folder), "parsed": {}, "skipped": None, "groups": {}}
+        cases = [("Open your replays", {}, True),  # what it says, the session, and a link to the Dashboard
+                 ("not a replay zip", {"source": {**empty, "error": "not a replay zip"}}, True),
+                 ("No matches in your replays", {"source": empty}, False),
+                 ("demo season", {sources.DEMO_KEY: str(folder / "demo")}, False)]
+        for said, state, links in cases:
+            for page in ("replay.py", "heatmaps.py"):
+                # a page run on its own has no navigation to link to (test_structure checks the link)
+                with self.subTest(said, page=page), mock.patch("streamlit.page_link") as link:
+                    at = self.start(page, state=state)
+                    self.assertFalse(at.exception)
+                    shown = " ".join(e.value for e in [*at.info, *at.caption])
+                    self.assertIn(said, shown)
+                    self.assertEqual(self.viewers(at), [])
+                    self.assertEqual(link.called, links)
+
+    def test_the_viewer_keeps_its_own_colours_without_a_theme(self):
+        with mock.patch("branding.current_theme", side_effect=RuntimeError("no theme")):
+            self.assertIsNone(replay_view.accent())
+        self.assertIn(":root{--accent:#12ab34;}", replay_view.page([], accent="#12ab34"))
+        self.assertNotIn("display: none", replay_view.page([], accent="red; } body { display: none"))
 
 
 class TestBrowserEdition(unittest.TestCase):

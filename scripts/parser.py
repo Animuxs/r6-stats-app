@@ -445,7 +445,8 @@ def viewer_rounds(raw: dict[str, Any]) -> dict[str, Any]:
             if recorder and p.get("username") == recorder and p.get("teamIndex") in (0, 1):
                 ours = p["teamIndex"]
         game_map = r.get("map")
-        out.append({"map": {"name": game_map.get("name")} if isinstance(game_map, dict) else game_map, "site": r.get("site"), "roundNumber": r.get("roundNumber"),
+        out.append({"map": {"name": game_map.get("name")} if isinstance(game_map, dict) else game_map,
+                    "site": r.get("site"), "roundNumber": r.get("roundNumber"),
                     "teams": r.get("teams"), "positions": r["positions"],
                     "players": [{"username": p.get("username"), "teamIndex": p.get("teamIndex"),
                                  "operator": {"name": _operator_name(p)}} for p in players]})
@@ -470,7 +471,8 @@ def parse_positions(rec_paths: list[str]) -> tuple[dict[str, Any], list[str]]:
     if len(paths) > 1:
         with tempfile.TemporaryDirectory() as td:
             try:
-                return viewer_rounds(_run_r6_dissect(_stage_match_folder(paths, Path(td)), len(paths), positions=True)), warnings
+                folder = _stage_match_folder(paths, Path(td))
+                return viewer_rounds(_run_r6_dissect(folder, len(paths), positions=True)), warnings
             except PositionsUnsupported:
                 raise
             except (ReplayParseError, json.JSONDecodeError) as e:
