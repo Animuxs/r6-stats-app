@@ -720,6 +720,10 @@
       const s = this.s, side = this.el.side;
       if (s.view === "heat") { side.innerHTML = this.calloutTable(); return; }
       const m = this.match, r = this.round, geo = m.geo;
+      const kills = (name) => {
+        const n = r.events.filter((e) => e.type === "Kill" && e.username === name && e.t <= s.t).length;
+        return n ? ` · ${n} kill${n === 1 ? "" : "s"}` : "";
+      };
       const teams = [m.ours, 1 - m.ours].map((t) => {
         const role = r.roles[t];
         const rows = r.players.filter((p) => p.team === t).map((p) => {
@@ -738,7 +742,7 @@
           }
           const faded = s.focus.size && !s.focus.has(p.name);
           return `<li tabindex="0" data-act="focus" data-name="${esc(p.name)}" class="${faded ? "r6r-faded" : ""} ${dead ? "r6r-dead" : ""}" title="${esc(p.name)}">${swatch(p)}
-            <span class="r6r-name">${esc(p.name)} <small>${esc(p.op)}</small></span><span class="r6r-where">${esc(where)}</span></li>`;
+            <span class="r6r-name">${esc(p.name)} <small>${esc(p.op)}${kills(p.name)}</small></span><span class="r6r-where">${esc(where)}</span></li>`;
         }).join("");
         return `<div class="r6r-card"><h4>${role ? `<span class="r6r-role ${ROLE[role]}" title="${esc(role)}">${ROLE[role]}</span>` : ""}${esc(m.teams[t])}<small>${t === m.ours ? "your team" : "opponent"}${r.winner === t ? ` · won the round${r.wonBy ? ` (${esc(r.wonBy)})` : ""}` : ""}</small></h4><ul class="r6r-players">${rows}</ul></div>`;
       }).join("");
