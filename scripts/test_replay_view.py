@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -241,6 +242,31 @@ class TestSources(unittest.TestCase):
         self.assertIn("m0", kept)
         self.assertNotIn("m1", kept)
         self.assertEqual(len(runs), sources.POSITIONS_KEPT + 1)
+
+    def test_the_heat_maps_read_a_few_matches_at_once_and_get_them_in_order(self):
+        state, runs = self.state(), self.reads()
+        sources.read_positions(state, "m3")  # looked at already: not read again
+        both = sources.replay_parser.parse_match_and_positions.side_effect
+        together = threading.Barrier(2, timeout=10)  # passed only by two reads at the same time
+
+        def read(paths):
+            if paths[0] in ("m1-R01.rec", "m2-R01.rec"):
+                together.wait()
+            if paths[0] == "m4-R01.rec":
+                raise ReplayParseError("corrupt")
+            return both(paths)
+        names = ["m1", "m2", "m3", "m4", "m5"]
+        with mock.patch.object(sources.replay_parser, "parse_match_and_positions", side_effect=read), \
+                mock.patch.object(sources.os, "cpu_count", return_value=4):
+            found = list(sources.LoadedSource(state).all_positions(names))
+        self.assertEqual([type(f).__name__ for f in found], ["tuple", "tuple", "tuple", "ReplayParseError", "tuple"])
+        self.assertEqual(sorted(match for _, match in runs), [f"m{i}-R01.rec" for i in (1, 2, 3, 5)])
+        self.assertEqual(set(state["positions"]), set(names))
+
+        with mock.patch.object(sources.os, "cpu_count", return_value=1):  # one processor: one at a time
+            self.assertEqual(list(sources.LoadedSource(state).all_positions(["m1", "m2"])), found[:2])
+        self.assertEqual(len(runs), 4, "all kept: none read again")
+        self.assertEqual(list(sources.DemoSource.all_positions(object.__new__(sources.DemoSource), ["x"])), [None])
 
     def test_replays_first_the_dashboard_gets_the_match_from_the_same_read(self):
         state, runs = self.state(), self.reads()

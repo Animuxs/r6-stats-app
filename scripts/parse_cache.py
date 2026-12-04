@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -30,6 +31,7 @@ POSITIONS_FOLDER = "parsed-positions"
 FORMAT = 1           # change when what's stored changes
 MAX_ENTRIES = 2000   # matches kept, about 6 KB each
 MAX_POSITIONS = 150  # matches' positions kept, about 700 KB each
+LEFTOVER_AGE = 600   # seconds after which a .tmp file is an interrupted save, not one being written
 
 
 def folder() -> Path:
@@ -115,11 +117,13 @@ def save(rec_paths: Iterable[str], result: tuple[dict, dict, list[str]], where: 
 
 
 def prune(where: Path | None = None, keep: int = MAX_ENTRIES) -> int:
-    """Delete the least recently used entries past `keep`, and leftovers of interrupted saves; how many went."""
+    """Delete the least recently used entries past `keep`, and leftovers of interrupted saves; how many went.
+    A save still being written (on another thread: matches are read a few at once) is left alone."""
     target = where or folder()
     try:
         entries = sorted(target.glob("*.json.gz"), key=lambda p: p.stat().st_mtime, reverse=True)
-        leftovers = list(target.glob("*.tmp"))
+        abandoned = time.time() - LEFTOVER_AGE
+        leftovers = [p for p in target.glob("*.tmp") if p.stat().st_mtime < abandoned]
     except OSError:
         return 0
     gone = 0

@@ -110,9 +110,12 @@ class TestParseCache(unittest.TestCase):
             entry = self.cache / f"{i}.json.gz"
             entry.write_bytes(b"x")
             os.utime(entry, (now - 100 * i, now - 100 * i))  # 0 is the newest
-        (self.cache / "half-written.tmp").write_bytes(b"x")
+        left = self.cache / "left-half-written.tmp"
+        left.write_bytes(b"x")
+        os.utime(left, (now - parse_cache.LEFTOVER_AGE - 1,) * 2)  # an interrupted save
+        (self.cache / "being-written.tmp").write_bytes(b"x")  # another thread's save, still going
         self.assertEqual(parse_cache.prune(self.cache, keep=3), 3)
-        self.assertEqual(sorted(p.name for p in self.cache.iterdir()), ["0.json.gz", "1.json.gz", "2.json.gz"])
+        self.assertEqual(sorted(p.name for p in self.cache.iterdir()), ["0.json.gz", "1.json.gz", "2.json.gz", "being-written.tmp"])
 
     def test_loading_a_match_marks_it_recently_used(self):
         self.parse()

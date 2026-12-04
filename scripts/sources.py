@@ -26,8 +26,9 @@ import shutil
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import streamlit as st
 
@@ -200,34 +201,51 @@ def parse(state: dict[str, Any], name: str, keep_positions: bool = False):
 
 
 POSITIONS_KEPT = 12  # matches' positions a session holds (each is a few hundred KB to a few MB)
+PARALLEL_READS = 4   # matches read at once for the heat maps: each r6-dissect run is its own process
+_positions_lock = threading.Lock()  # read_positions runs on a few threads at once (read_all_positions)
 
 
 def read_positions(state: dict[str, Any], name: str):
     """(viewer data, warnings) for one match of the source: where every player was, for the replay
     viewer (parser.parse_positions); or its ReplayParseError. Kept in the session (the last
     POSITIONS_KEPT matches looked at) and, for a folder on this PC, on disk (parse_cache.positions). A
-    match not read yet is read in the same r6-dissect run, so the Dashboard has it too."""
-    kept = state.setdefault("positions", {})
-    if name in kept:
-        kept[name] = kept.pop(name)  # looked at again: the last to go
-    else:
-        paths = state["groups"][name]
-
-        def read():
-            if _on_this_pc(state):
-                if parse_cache.kept(paths) or parse_cache.kept(paths, parse_cache.positions_folder()):
-                    return parse_cache.positions(paths, replay_parser.parse_positions)
-                result, found = parse_cache.parse_and_positions(paths, replay_parser.parse_match_and_positions)
-            elif name in state["parsed"]:
-                return replay_parser.parse_positions(paths)
-            else:
-                result, found = replay_parser.parse_match_and_positions(paths)
-            state["parsed"].setdefault(name, result)
+    match not read yet is read in the same r6-dissect run, so the Dashboard has it too. Safe to call
+    from several threads for different matches."""
+    with _positions_lock:
+        kept = state.setdefault("positions", {})
+        if name in kept:
+            kept[name] = found = kept.pop(name)  # looked at again: the last to go
             return found
-        kept[name] = _readable(read)
+    paths = state["groups"][name]
+
+    def read():
+        if _on_this_pc(state):
+            if parse_cache.kept(paths) or parse_cache.kept(paths, parse_cache.positions_folder()):
+                return parse_cache.positions(paths, replay_parser.parse_positions)
+            result, found = parse_cache.parse_and_positions(paths, replay_parser.parse_match_and_positions)
+        elif name in state["parsed"]:
+            return replay_parser.parse_positions(paths)
+        else:
+            result, found = replay_parser.parse_match_and_positions(paths)
+        state["parsed"].setdefault(name, result)
+        return found
+    found = _readable(read)
+    with _positions_lock:
+        kept[name] = found
         while len(kept) > POSITIONS_KEPT:
             kept.pop(next(iter(kept)))  # the one looked at longest ago
-    return kept[name]
+    return found
+
+
+def read_all_positions(state: dict[str, Any], names: list[str]):
+    """read_positions for each of `names`, in order, as each is ready: those not kept yet are
+    read a few at once (PARALLEL_READS), each r6-dissect run on a processor of its own."""
+    workers = min(PARALLEL_READS, os.cpu_count() or 1, len(names))
+    if workers < 2:
+        yield from (read_positions(state, n) for n in names)
+        return
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        yield from pool.map(lambda n: read_positions(state, n), names)
 
 
 def match_time(name: str) -> str | None:
@@ -370,6 +388,10 @@ class ReplaySource(ABC):
         couldn't be read; None when this kind of source has no replays to read positions from."""
         return None
 
+    def all_positions(self, names: list[str]) -> Iterator[tuple[dict, list[str]] | ReplayParseError | None]:
+        """positions() of each of `names`, in order, as each is ready."""
+        return (self.positions(name) for name in names)
+
     def has(self, name: str) -> bool:
         return name in self.matches()
 
@@ -431,6 +453,9 @@ class LoadedSource(ReplaySource):
 
     def positions(self, name: str):
         return read_positions(self.state, name)
+
+    def all_positions(self, names: list[str]):
+        return read_all_positions(self.state, names)
 
     def round_files(self, name: str) -> int:
         return len((self.state.get("groups") or {}).get(name, []))
