@@ -104,7 +104,10 @@
   function readRound(r, i, match) {
     const pos = r.positions;
     const ops = Object.fromEntries((r.players || []).map((p) => [p.username, p.operator?.name || ""]));
-    const events = (pos.events || []).slice().sort((a, b) => a.t - b.t);
+    // a kill of someone on the killer's own team (or themselves) is marked: it isn't a kill of theirs
+    const team = new Map((pos.players || []).map((p) => [p.username, p.teamIndex]));
+    const events = (pos.events || []).map((e) => (e.type === "Kill" && team.has(e.username) && team.get(e.username) === team.get(e.target) ? { ...e, teamkill: true } : e))
+      .sort((a, b) => a.t - b.t);
     const deaths = {};
     // data thinned to fewer samples a second (positions.hz) still glides between them
     const hold = Math.max(HOLD, 1.5 / (pos.hz || 5));
@@ -136,8 +139,8 @@
       if (e.type === "Kill") {
         const killer = r.players.find((p) => p.name === e.username), victim = r.players.find((p) => p.name === e.target);
         const team = killer ? killer.team : victim ? 1 - victim.team : -1;
-        out.push({ t: e.t, f: e.t / span, kind: team === ours ? "kill-ours" : team >= 0 ? "kill-theirs" : "kill",
-          label: `${e.username || "Someone"} ✕ ${e.target || "someone"}` });
+        out.push({ t: e.t, f: e.t / span, kind: e.teamkill || team < 0 ? "kill" : team === ours ? "kill-ours" : "kill-theirs",
+          label: `${e.username || "Someone"} ✕ ${e.target || "someone"}${e.teamkill ? " (teamkill)" : ""}` });
       } else if (e.type === "DefuserPlantComplete" || e.type === "DefuserDisableComplete") {
         out.push({ t: e.t, f: e.t / span, kind: e.type === "DefuserPlantComplete" ? "plant" : "disable",
           label: `${e.username || "Someone"} ${e.type === "DefuserPlantComplete" ? "planted the defuser" : "disabled the defuser"}` });
@@ -163,7 +166,7 @@
     for (const m of matches) for (const r of m.rounds) {
       if (f.round !== "all" && String(r.n) !== String(f.round)) continue;
       const counts = (p) => p && pick(m, p.team) && (f.player === "all" || p.name === f.player) && (f.side === "all" || r.roles[p.team] === f.side) && p.samples.length;
-      const opening = r.events.find((e) => e.type === "Kill");  // the round's first fight
+      const opening = r.events.find((e) => e.type === "Kill" && !e.teamkill);  // the round's first fight
       const mark = (kind, p, t, other, first = false) => {
         const q = posAt(p.samples, t, p.hold);
         if (!q || !inPhase(f.phase, r, t)) return;
@@ -198,7 +201,7 @@
       for (const e of r.events) {
         const p = r.players.find((x) => x.name === e.username);
         if (!counts(p)) continue;
-        if (e.type === "Kill") mark("kill", p, e.t, e.target, e === opening);
+        if (e.type === "Kill" && !e.teamkill) mark("kill", p, e.t, e.target, e === opening);
         else if (e.type === "DefuserPlantComplete") mark("plant", p, e.t);
       }
       if (counted) rounds++;
@@ -721,7 +724,7 @@
       if (s.view === "heat") { side.innerHTML = this.calloutTable(); return; }
       const m = this.match, r = this.round;
       const kills = (name) => {
-        const n = r.events.filter((e) => e.type === "Kill" && e.username === name && e.t <= s.t).length;
+        const n = r.events.filter((e) => e.type === "Kill" && !e.teamkill && e.username === name && e.t <= s.t).length;
         return n ? ` · ${n} kill${n === 1 ? "" : "s"}` : "";
       };
       const teams = [m.ours, 1 - m.ours].map((t) => {
@@ -740,7 +743,7 @@
       shown = s.view === "trails" ? shown : shown.filter((e) => e.t <= s.t).slice(-8).reverse();
       const feed = shown.map((e) => {
         const who = (n) => { const p = r.players.find((x) => x.name === n); return p ? `<b style="color:${p.color}">${esc(n)}</b>` : esc(n || "someone"); };
-        const what = e.type === "Kill" ? `${who(e.username)} ✕ ${who(e.target)}${e.headshot ? " <small>(headshot)</small>" : ""}`
+        const what = e.type === "Kill" ? `${who(e.username)} ✕ ${who(e.target)}${e.teamkill ? " <small>(teamkill)</small>" : e.headshot ? " <small>(headshot)</small>" : ""}`
           : `${who(e.username)} ${{ DefuserPlantStart: "started planting", DefuserPlantComplete: "planted the defuser", DefuserDisableStart: "started disabling", DefuserDisableComplete: "disabled the defuser" }[e.type] || esc(e.type)}`;
         const defuse = r.planted != null && e.t > r.planted;
         return `<li tabindex="0" data-act="seek" data-t="${e.t}"><time${defuse ? ` class="r6r-defuse" title="Defuser timer"` : ""}>${this.clockAt(e.t)}</time><span>${what}</span></li>`;

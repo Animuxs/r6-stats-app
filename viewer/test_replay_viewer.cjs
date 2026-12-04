@@ -156,6 +156,25 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
   assert.equal(ours.marks.find((x) => x.kind === "death").other, "Cole", "a death says who killed them");
 }
 
+// --- a teamkill: shown as one, but not a kill of theirs, nor the round's first fight
+{
+  const events = [
+    { t: 10, type: "Kill", username: "Ace", target: "Bolt" },   // Ace's own teammate
+    { t: 30, type: "Kill", username: "Ace", target: "Cole" },
+  ];
+  const m = T.readMatch({ data: { rounds: [round(0, { events })] } }, 0, maps, []);
+  const r = m.rounds[0];
+  assert.deepEqual(r.events.map((e) => !!e.teamkill), [true, false]);
+  assert.equal(r.players.find((p) => p.name === "Bolt").death, 10, "still dead");
+  const tk = T.timeline(r, m.ours).find((x) => x.t === 10);
+  assert.equal(tk.kind, "kill", "neither team's kill");
+  assert.equal(tk.label, "Ace ✕ Bolt (teamkill)");
+  const h = T.heatCount(T.geometry([m]), [m], { round: "all", side: "all", phase: "all", player: "all" }, (mm, team) => team === mm.ours);
+  assert.deepEqual(h.marks.map((x) => `${x.kind}:${x.who}:${x.first}`).sort(), ["death:Bolt:false", "kill:Ace:true"]);
+  const self = T.readMatch({ data: round(0, { events: [{ t: 5, type: "Kill", username: "Cole", target: "Cole" }] }) }, 0, maps, []);
+  assert.ok(self.rounds[0].events[0].teamkill, "killing themselves isn't a kill either");
+}
+
 // --- a map that isn't lined up: a grid around where everyone went, only the floors they were on
 {
   const r = round(0);
