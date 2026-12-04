@@ -889,7 +889,7 @@
       if (!geo.calibrated) return `<div class="r6r-card"><h4>Time per callout</h4><p class="r6r-hint">${esc(this.geoName())} isn't lined up with its map yet, so positions can't be named. Send a match on it to have it added.</p></div>`;
       const color = (this.s.heat.team === "us" ? OURS : THEIRS)[0];
       const LIMIT = 12, list = this.s.heat.all ? h.rows : h.rows.slice(0, LIMIT);
-      const top = Math.max(h.rows[0]?.sec || 0, h.elsewhere);
+      const top = h.rows[0]?.sec || 1;  // the bars compare callouts: the time outside them has its share alone
       const row = (r) => {
         const on = r.name && hl && hl.floor === r.floor && hl.name === r.name;
         const per = r.sec / Math.max(1, h.rounds);
@@ -897,7 +897,7 @@
           <td>${r.name ? `${esc(r.name)} <small>${esc(geo.floors[r.floor].name)}</small>` : "<small>Outside or between callouts</small>"}</td>
           <td class="r6r-num">${per < 10 ? per.toFixed(1) : Math.round(per)}s</td>
           <td class="r6r-num"${r.name ? ` title="Someone was there for ${PRESENT} s or more in ${r.rounds} of ${h.rounds} rounds"` : ""}>${r.name ? `${r.rounds}/${h.rounds}` : ""}</td>
-          <td style="width:24%"><div class="r6r-bar" style="width:${(100 * r.sec / top).toFixed(1)}%;background:${r.name ? color : "var(--r6r-dim)"}"></div></td>
+          <td style="width:24%">${r.name ? `<div class="r6r-bar" style="width:${(100 * r.sec / top).toFixed(1)}%;background:${color}"></div>` : ""}</td>
           <td class="r6r-num">${Math.round(100 * r.sec / h.total)}%</td></tr>`;
       };
       const rows = list.map(row).join("") + (h.elsewhere ? row({ name: "", sec: h.elsewhere }) : "");
