@@ -921,7 +921,7 @@
         this.pause();
         if (s.view === "trails") s.t = this.round.end;
         else if (prev === "trails") s.t = 0;
-        s.zoom = 1; s.panX = s.panY = 0;
+        this.fit();
         this.sideHtml = this.floorsHtml = null;
         this.render();
         return;
@@ -952,7 +952,7 @@
         }
         case "zoom-in": this.zoomBy(1.4); break;
         case "zoom-out": this.zoomBy(1 / 1.4); break;
-        case "zoom-fit": s.zoom = 1; s.panX = s.panY = 0; this.draw(); break;
+        case "zoom-fit": this.fit(); this.draw(); break;
       }
     }
 
@@ -960,12 +960,12 @@
       const k = e.target.dataset.set;
       if (!k) return;
       const v = e.target.value, s = this.s;
-      if (k === "mi") { this.selectRound(+v, 0); s.zoom = 1; s.panX = s.panY = 0; }
+      if (k === "mi") { this.selectRound(+v, 0); this.fit(); }
       else if (k === "ri") { this.selectRound(s.mi, +v); }
       else if (k.startsWith("h.")) {
         const f = k.slice(2);
         s.heat[f] = v;
-        if (f === "map") { s.heat.match = "all"; s.heat.round = "all"; s.heat.player = "all"; s.heat.hl = null; s.zoom = 1; s.panX = s.panY = 0; }
+        if (f === "map") { s.heat.match = "all"; s.heat.round = "all"; s.heat.player = "all"; s.heat.hl = null; this.fit(); }
         if (f === "match" || f === "team") { s.heat.round = "all"; s.heat.player = "all"; }
         if (f !== "floor") { s.heat.floor = null; s.heat.all = false; }
       }
@@ -991,6 +991,9 @@
       act[e.key]();
     }
 
+    /** The whole map in view: no zoom, no pan. */
+    fit() { this.s.zoom = 1; this.s.panX = this.s.panY = 0; }
+
     zoomBy(f, mx, my) {
       const s = this.s, W = this.el.canvas.clientWidth, H = this.el.canvas.clientHeight;
       if (mx == null) { mx = W / 2; my = H / 2; }
@@ -1000,7 +1003,7 @@
       const after = this.view(true);
       s.panX = mx - u * after.k - after.cx;
       s.panY = my - v * after.k - after.cy;
-      if (zoom === 1) s.panX = s.panY = 0;
+      if (zoom === 1) this.fit();
       this.draw();
     }
 
@@ -1045,7 +1048,7 @@
       cv.addEventListener("pointerup", up);
       cv.addEventListener("pointercancel", () => { drag = null; cv.classList.remove("r6r-drag"); });
       cv.addEventListener("pointerleave", () => { this.el.tip.hidden = true; });
-      cv.addEventListener("dblclick", () => { this.s.zoom = 1; this.s.panX = this.s.panY = 0; this.draw(); });
+      cv.addEventListener("dblclick", () => { this.fit(); this.draw(); });
     }
 
     hitAt(mx, my) {
@@ -1163,7 +1166,7 @@
       this.selectRound(this.matches.indexOf(m.match), m.match.rounds.indexOf(m.round));
       const q = posAt(m.round.players.find((p) => p.name === m.who)?.samples || [], m.t);
       if (q) s.floor = levelOf(m.match.geo.cuts, q[2]);
-      s.zoom = 1; s.panX = s.panY = 0;
+      this.fit();
       this.sideHtml = this.floorsHtml = null;
       this.render();
       this.seek(m.t - LEAD);
