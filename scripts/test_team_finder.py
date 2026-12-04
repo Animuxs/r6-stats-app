@@ -176,7 +176,7 @@ class TestPickPopUp(unittest.TestCase):
 
     def test_tick_all_follows_the_matches(self):
         from streamlit.testing.v1 import AppTest
-        at = AppTest.from_function(_pick_page).run()
+        at = AppTest.from_function(_pick_page, default_timeout=30).run()  # the first run imports the app
         boxes = lambda: [c.value for c in at.checkbox]
         self.assertEqual(boxes(), [True] * 4)
         self.assertEqual(at.button(key="team_pick_add").label, "Add 3 matches")
