@@ -219,6 +219,16 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
   assert.deepEqual(Array.from(T.heatPixels(g2, W, H, other).slice((10 * W + 10) * 4, (10 * W + 10) * 4 + 3)), [0, 0, 200]);
 }
 
+// --- which way a player looks on the image: yaw 0 along the world's +X; images have y going down
+{
+  const world = [2, 0, 0, 0, -2, 0];
+  const near = (got, want) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-9, `${got} != ${want}`));
+  near(T.facing(world, 0), [1, 0]);
+  near(T.facing(world, 90), [0, -1]);
+  near(T.facing(world, 180), [-1, 0]);
+  near(T.facing([0, 0, 0, 0, 0, 0], 45), [0, 0]);  // a degenerate map: no direction, not NaN
+}
+
 // --- the settings kept from last time: only ones the viewer still has
 {
   assert.deepEqual(T.readPrefs({ speed: 4, trail: "full", labels: true }), { speed: 4, trail: "full", labels: true });

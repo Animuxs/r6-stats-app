@@ -623,6 +623,7 @@
       this.el = { pick: q(".r6r-pick"), floors: q(".r6r-floors"), stage: q(".r6r-stage"), canvas: q("canvas"), note: q(".r6r-note"), tip: q(".r6r-tip"),
         controls: q(".r6r-controls"), side: q(".r6r-side") };
       this.ctx = this.el.canvas.getContext("2d");
+      this.paint = new Painter(this.ctx);
       this.root.addEventListener("click", (e) => this.onClick(e));
       this.root.addEventListener("change", (e) => this.onChange(e));
       this.root.addEventListener("input", (e) => { if (e.target.dataset.act === "scrub") { this.pause(); this.seek(+e.target.value); } });
@@ -1142,9 +1143,9 @@
       for (const m of this.heatData().marks) {
         if (!show[m.kind] || m.floor !== fi || !this.markKept(m)) continue;
         const x = ox + m.u * k, y = oy + m.v * k;
-        if (m.kind === "death") this.cross(x, y, color, 0.95);
-        else if (m.kind === "plant") this.defuser(x, y, "#ff5a3c", "");
-        else this.dot(x, y, { own, color, slot: -1 }, null, 0.95);
+        if (m.kind === "death") this.paint.cross(x, y, color, 0.95);
+        else if (m.kind === "plant") this.paint.defuser(x, y, "#ff5a3c", "");
+        else this.paint.dot(x, y, { own, color, slot: -1 }, null, 0.95);
         const what = m.kind === "kill" ? `${m.who} ✕ ${m.other}` : m.kind === "death" && m.other ? `${m.other} ✕ ${m.who}` : `${m.who} ${verb[m.kind]}`;
         this.hits.push({ x, y, mark: m, tip: `<b>${esc(what)}</b><span>${m.first ? "First kill · " : ""}${esc(m.match.label)} · R${m.round.n} · ${esc(this.clockAt(m.t, m.round))}${m.where ? " · " + esc(m.where) : ""}</span>` });
       }
@@ -1255,8 +1256,8 @@
         const q = p && posAt(p.samples, e.t, p.hold);
         if (!q || levelOf(geo.cuts, q[2]) !== fi) continue;
         const [x, y] = S(q[0], q[1]);
-        if (e.type === "DefuserPlantComplete" || e.type === "DefuserDisableComplete") this.defuser(x, y, e.type === "DefuserPlantComplete" ? "#ff5a3c" : "#3ddc84", e.type === "DefuserPlantComplete" ? "Planted" : "Disabled");
-        else if (t - e.t < 7) this.ring(x, y, e.type === "DefuserPlantStart" ? "#ff5a3c" : "#3ddc84", t);
+        if (e.type === "DefuserPlantComplete" || e.type === "DefuserDisableComplete") this.paint.defuser(x, y, e.type === "DefuserPlantComplete" ? "#ff5a3c" : "#3ddc84", e.type === "DefuserPlantComplete" ? "Planted" : "Disabled");
+        else if (t - e.t < 7) this.paint.ring(x, y, e.type === "DefuserPlantStart" ? "#ff5a3c" : "#3ddc84", t);
       }
       // the shot of each kill, for a moment
       for (const e of r.events) {
@@ -1285,18 +1286,24 @@
       marks.sort((a, b) => order(a) - order(b));
       for (const m of marks) {
         const a = alphaOf(m.p);
-        if (m.dead) { if (m.lvl === fi || s.view === "trails") this.cross(m.x, m.y, m.p.color, (m.lvl === fi ? 1 : 0.35) * a); }
-        else if (m.lvl !== fi) this.dot(m.x, m.y, m.p, null, 0.5 * a, m.lvl > fi ? "↑" : "↓");
-        else this.dot(m.x, m.y, m.p, this.facing(geo, m.q[3]), a);
+        if (m.dead) { if (m.lvl === fi || s.view === "trails") this.paint.cross(m.x, m.y, m.p.color, (m.lvl === fi ? 1 : 0.35) * a); }
+        else if (m.lvl !== fi) this.paint.dot(m.x, m.y, m.p, null, 0.5 * a, m.lvl > fi ? "↑" : "↓");
+        else this.paint.dot(m.x, m.y, m.p, facing(geo.world, m.q[3]), a);
         if (m.lvl === fi || !m.dead) this.hits.push({ x: m.x, y: m.y, p: m.p, q: m.q, dead: m.dead });
       }
     }
+  }
 
-    facing(geo, yaw) {
-      const [a, b, , d, e] = geo.world, rad = yaw * Math.PI / 180;
-      const dx = a * Math.cos(rad) + b * Math.sin(rad), dy = d * Math.cos(rad) + e * Math.sin(rad), n = Math.hypot(dx, dy) || 1;
-      return [dx / n, dy / n];
-    }
+  /** Which way a yaw (degrees, 0 along the world's +X) points on the floor image: a unit vector. */
+  function facing(world, yaw) {
+    const [a, b, , d, e] = world, rad = yaw * Math.PI / 180;
+    const dx = a * Math.cos(rad) + b * Math.sin(rad), dy = d * Math.cos(rad) + e * Math.sin(rad), n = Math.hypot(dx, dy) || 1;
+    return [dx / n, dy / n];
+  }
+
+  /** The marks the map is drawn with, on a 2D canvas context: players, deaths, the defuser, a pulse. */
+  class Painter {
+    constructor(ctx) { this.ctx = ctx; }
 
     shape(x, y, own, r) {
       const ctx = this.ctx;
@@ -1375,6 +1382,6 @@
 
   window.R6Replay = {
     mount(element, opts) { return new Viewer(element, opts || {}); },
-    _test: { posAt, lastAt, findMap, levelOf, inZone, calloutAt, readMatch, geometry, timeline, heatCount, heatPixels, inPhase, key, readPrefs },
+    _test: { posAt, lastAt, findMap, levelOf, inZone, calloutAt, readMatch, geometry, timeline, heatCount, heatPixels, facing, inPhase, key, readPrefs },
   };
 })();
