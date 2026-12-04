@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -217,6 +218,14 @@ class TestViewerPage(unittest.TestCase):
         self.assertEqual(replay_view.open_match_name(names, {"played_at": "2026-10-01 20:00:00"}), names[1])
         self.assertIsNone(replay_view.open_match_name(names, None))
         self.assertIsNone(replay_view.image_url("not-there.webp"))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_viewers_own_checks(self):
+        """viewer/test_replay_viewer.cjs: where players are, which team is yours, the round's timeline
+        and what the heat maps count, run in Node without a page."""
+        test = SCRIPTS.parent / "viewer" / "test_replay_viewer.cjs"
+        done = subprocess.run([shutil.which("node"), str(test)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
 
 
 class TestReplayPages(unittest.TestCase):

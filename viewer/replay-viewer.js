@@ -24,11 +24,17 @@
   const HEAT = { ours: [[18, 56, 118], [48, 132, 228], [196, 230, 255]], theirs: [[112, 34, 8], [238, 110, 34], [255, 228, 172]] };
   const INK = "#0b1118";
   const TRAIL = 15;                 // seconds of trail behind each player
-  const SPEEDS = [1, 2, 4, 8];
+  const SPEEDS = [0.5, 1, 2, 4, 8];
+  const FRAME = 0.2;                // seconds a step (, and .) moves: one sample at 5 a second
+  const JUMP = 5;                   // seconds the arrow keys move
+  const LEAD = 3;                   // seconds before an event that clicking it seeks to
   const HOLD = 0.3;                 // samples further apart than this: the player stood still in between
   const STEP = 0.5;                 // seconds between the positions a heat map counts
   const LEVELS = ["Basement", "1F", "2F", "3F"], DEFAULT_CUTS = [-2, 2, 6];
   const ROLE = { Attack: "A", Defense: "D" };
+  // how a round was won (r6-dissect's winCondition)
+  const WON_BY = { KilledOpponents: "elimination", DisabledDefuser: "defuser disabled", DefusedBomb: "defuser went off",
+    Time: "time ran out", SecuredArea: "area secured", ExtractedHostage: "hostage extracted" };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const key = (s) => String(s ?? "").replace(/Y\d+(S\d+)?$/i, "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -115,8 +121,93 @@
     const end = Math.max(clock.at(-1)?.[0] || 0, ...players.map((p) => p.samples.at(-1)?.[0] || 0), ...events.map((e) => e.t));
     const winner = (r.teams || []).findIndex((t) => t.won);
     const planted = events.find((e) => e.type === "DefuserPlantComplete");
+    const score = [0, 1].map((t) => r.teams?.[t]?.startingScore);
     return { n: (r.roundNumber ?? i) + 1, site: r.site || "", roles: [0, 1].map((t) => r.teams?.[t]?.role || ""), winner,
+      wonBy: winner >= 0 ? WON_BY[r.teams[winner].winCondition] || "" : "", score: score.every(Number.isFinite) ? score : null,
       clock, action: jumps[0] ?? null, planted: planted ? planted.t : null, end, players, events, warnings: pos.warnings || [] };
+  }
+
+  /** What the round's timeline marks: kills (by whose team), the plant and disable, and when the
+   *  action phase starts; f is where along the round (0 to 1). */
+  function timeline(r, ours) {
+    const span = r.end || 1, out = [];
+    if (r.action != null) out.push({ t: r.action, f: r.action / span, kind: "action", label: "Action phase" });
+    for (const e of r.events) {
+      if (e.type === "Kill") {
+        const killer = r.players.find((p) => p.name === e.username), victim = r.players.find((p) => p.name === e.target);
+        const team = killer ? killer.team : victim ? 1 - victim.team : -1;
+        out.push({ t: e.t, f: e.t / span, kind: team === ours ? "kill-ours" : team >= 0 ? "kill-theirs" : "kill",
+          label: `${e.username || "Someone"} ✕ ${e.target || "someone"}` });
+      } else if (e.type === "DefuserPlantComplete" || e.type === "DefuserDisableComplete") {
+        out.push({ t: e.t, f: e.t / span, kind: e.type === "DefuserPlantComplete" ? "plant" : "disable",
+          label: `${e.username || "Someone"} ${e.type === "DefuserPlantComplete" ? "planted the defuser" : "disabled the defuser"}` });
+      }
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+
+  const inPhase = (phase, r, t) => phase === "prep" ? r.action == null || t < r.action : phase === "action" ? r.action != null && t >= r.action : true;
+
+  /** Where the chosen players spent their time over the matches: seconds per grid cell of each floor
+   *  (grids, gw by gh cells of `cell` image pixels) and per callout (rows, elsewhere: outside any),
+   *  and where they got kills, died and planted (marks). `f` holds the filters (round, side, phase,
+   *  player); pick(match, team) says whether a team's players count. */
+  function heatCount(geo, matches, f, pick) {
+    const cell = Math.max(geo.w, geo.h) / 260, gw = Math.ceil(geo.w / cell), gh = Math.ceil(geo.h / cell);
+    const grids = geo.floors.map(() => new Float32Array(gw * gh));
+    const time = new Map(); // "floor|callout" -> seconds
+    const marks = [], people = new Set();
+    let rounds = 0, total = 0;
+    const [wa, wb, wc, wd, we, wf] = geo.world, at = (x, y) => [wa * x + wb * y + wc, wd * x + we * y + wf];
+    const named = (lvl, u, v) => (geo.calibrated ? calloutAt(geo.floors[lvl], u / geo.w, v / geo.h) : null);
+    for (const m of matches) for (const r of m.rounds) {
+      if (f.round !== "all" && String(r.n) !== String(f.round)) continue;
+      const counts = (p) => p && pick(m, p.team) && (f.player === "all" || p.name === f.player) && (f.side === "all" || r.roles[p.team] === f.side) && p.samples.length;
+      const mark = (kind, p, t, other) => {
+        const q = posAt(p.samples, t, p.hold);
+        if (!q || !inPhase(f.phase, r, t)) return;
+        const [u, v] = at(q[0], q[1]), lvl = levelOf(geo.cuts, q[2]);
+        marks.push({ kind, floor: lvl, u, v, t, who: p.name, other: other || "", where: named(lvl, u, v) || "", match: m, round: r });
+      };
+      let counted = false;
+      for (const p of r.players) {
+        if (!counts(p)) continue;
+        let t0 = p.samples[0][0], t1 = p.death ?? r.end;
+        if (f.phase === "prep") t1 = Math.min(t1, r.action ?? t1);
+        if (f.phase === "action") t0 = Math.max(t0, r.action ?? Infinity);
+        if (p.death != null) mark("death", p, p.death);
+        if (t1 <= t0) continue;
+        counted = true;
+        people.add(p.name);
+        let i = 0;
+        for (let t = Math.ceil(t0 / STEP) * STEP; t < t1; t += STEP) {
+          while (i + 1 < p.samples.length && p.samples[i + 1][0] <= t) i++;
+          const q = p.samples[i], lvl = levelOf(geo.cuts, q[3]);
+          const [u, v] = at(q[1], q[2]);
+          const gx = Math.floor(u / cell), gy = Math.floor(v / cell);
+          if (gx >= 0 && gy >= 0 && gx < gw && gy < gh) grids[lvl][gy * gw + gx] += STEP;
+          total += STEP;
+          const k = lvl + "|" + (named(lvl, u, v) || "");
+          time.set(k, (time.get(k) || 0) + STEP);
+        }
+      }
+      for (const e of r.events) {
+        const p = r.players.find((x) => x.name === e.username);
+        if (!counts(p)) continue;
+        if (e.type === "Kill") mark("kill", p, e.t, e.target);
+        else if (e.type === "DefuserPlantComplete") mark("plant", p, e.t);
+      }
+      if (counted) rounds++;
+    }
+    const perFloor = grids.map(() => 0), rows = [];
+    let elsewhere = 0;
+    for (const [k, sec] of time) {
+      const [lvl, name] = k.split("|");
+      perFloor[+lvl] += sec;
+      if (name) rows.push({ floor: +lvl, name, sec }); else elsewhere += sec;
+    }
+    rows.sort((x, y) => y.sec - x.sec);
+    return { cell, gw, gh, grids, rows, elsewhere, perFloor, total, rounds, players: people.size, marks };
   }
 
   function prepCallouts(callouts) {
@@ -230,7 +321,29 @@
 .r6r-tip b { display: block; }
 .r6r-tip span { color: var(--r6r-dim); }
 .r6r-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.r6r-controls input[type=range] { flex: 1 1 220px; accent-color: var(--r6r-accent); min-width: 160px; }
+.r6r-tl { flex: 1 1 100%; min-width: 0; }
+.r6r-tl input[type=range] { display: block; width: 100%; margin: 0; accent-color: var(--r6r-accent); }
+.r6r-marks { position: relative; height: 16px; }
+.r6r .r6r-mark { position: absolute; top: 0; width: 16px; height: 16px; min-height: 0; padding: 0; margin-left: -8px; background: none; border: 0; border-radius: 0; }
+.r6r .r6r-mark::before { content: ""; position: absolute; left: 4px; top: 4px; width: 8px; height: 8px; box-shadow: 0 0 0 1.5px ${INK}; }
+.r6r-mark.r6r-kill-ours::before { background: ${OURS[0]}; border-radius: 50%; }
+.r6r-mark.r6r-kill-theirs::before { background: ${THEIRS[0]}; transform: rotate(45deg) scale(.9); }
+.r6r-mark.r6r-kill::before { background: var(--r6r-dim); border-radius: 50%; }
+.r6r-mark.r6r-plant::before, .r6r-mark.r6r-disable::before { clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); box-shadow: none; width: 10px; height: 10px; left: 3px; top: 3px; }
+.r6r-mark.r6r-plant::before { background: #ff5a3c; } .r6r-mark.r6r-disable::before { background: #3ddc84; }
+.r6r .r6r-mark.r6r-action::before { left: 7px; top: 0; width: 2px; height: 14px; background: var(--r6r-dim); box-shadow: none; }
+.r6r .r6r-mark:hover::before, .r6r .r6r-mark:focus-visible::before { outline: 2px solid var(--r6r-text); outline-offset: 1px; }
+.r6r-steps { display: inline-flex; gap: 2px; }
+.r6r-shows button { display: inline-flex; align-items: center; gap: 6px; }
+.r6r-shows button small { color: var(--r6r-dim); }
+.r6r-key { display: inline-block; width: 10px; height: 10px; box-shadow: 0 0 0 1.5px ${INK}; }
+.r6r-key-kill.ours { background: ${OURS[0]}; border-radius: 50%; } .r6r-key-kill.theirs { background: ${THEIRS[0]}; transform: rotate(45deg) scale(.85); }
+.r6r-key-death { box-shadow: none; background: linear-gradient(45deg, transparent 40%, currentColor 40% 60%, transparent 60%), linear-gradient(-45deg, transparent 40%, currentColor 40% 60%, transparent 60%); }
+.r6r-key-death.ours { color: ${OURS[0]}; } .r6r-key-death.theirs { color: ${THEIRS[0]}; }
+.r6r-key-plant { box-shadow: none; background: #ff5a3c; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.r6r-keys kbd { display: inline-block; min-width: 18px; padding: 0 4px; margin-right: 2px; border: 1px solid var(--r6r-border); border-bottom-width: 2px; border-radius: 3px; font: .7rem var(--mono, monospace); text-align: center; color: var(--r6r-text); }
+.r6r .r6r-step { padding: 2px 10px; font-size: 1.1rem; line-height: 1; }
+.r6r button:disabled { opacity: .4; cursor: default; border-color: var(--r6r-border); }
 .r6r-time { font: 600 1rem var(--mono, 'IBM Plex Mono', Consolas, monospace); min-width: 104px; text-align: center; font-variant-numeric: tabular-nums; }
 .r6r-seg { display: inline-flex; }
 .r6r-seg button { border-radius: 0; margin-left: -1px; padding: 5px 9px; }
@@ -301,8 +414,9 @@
       }
       const first = this.matches[0];
       this.s = { view: ["replay", "trails", "heat"].includes(opts.view) ? opts.view : "replay", mi: 0, ri: 0, floor: 0, t: 0, playing: false,
-        speed: 1, trail: "15", labels: false, focus: new Set(), zoom: 1, panX: 0, panY: 0,
-        heat: { map: first ? first.mapKey : "", match: "all", team: "them", side: "all", phase: "all", round: "all", player: "all", floor: null, hl: null, all: false } };
+        speed: 1, trail: "15", labels: false, focus: new Set(), follow: true, zoom: 1, panX: 0, panY: 0,
+        heat: { map: first ? first.mapKey : "", match: "all", team: "them", side: "all", phase: "all", round: "all", player: "all", floor: null, hl: null, all: false,
+          show: { kill: false, death: false, plant: false } } };
       this.hits = [];
       this.build();
       if (first) this.selectRound(0, 0);
@@ -322,6 +436,7 @@
 
     selectRound(mi, ri) {
       this.pause();
+      if (mi !== this.s.mi) this.s.focus.clear(); // the players picked stay picked from round to round
       this.s.mi = mi; this.s.ri = ri;
       const r = this.round, geo = this.match.geo;
       this.s.t = this.s.view === "trails" ? r.end : 0;
@@ -329,7 +444,8 @@
       const count = geo.floors.map(() => 0);
       for (const p of r.players) for (const s of p.samples) if (r.action == null || s[0] >= r.action) count[levelOf(geo.cuts, s[3])]++;
       this.s.floor = count.indexOf(Math.max(...count));
-      this.s.focus.clear();
+      for (const n of this.s.focus) if (!r.players.some((p) => p.name === n)) this.s.focus.delete(n);
+      this.followLevel = null;
     }
 
     play() {
@@ -347,14 +463,60 @@
         if (this.s.playing) this.raf = requestAnimationFrame(tick);
       };
       this.raf = requestAnimationFrame(tick);
-      this.renderControls();
+      this.syncControls();
     }
 
     pause() {
       if (!this.s.playing) return;
       this.s.playing = false;
       cancelAnimationFrame(this.raf);
-      this.renderControls();
+      this.syncControls();
+    }
+
+    /** Show only these players (or everyone again); one player alone is followed. */
+    toggleFocus(name) {
+      const f = this.s.focus;
+      f.has(name) ? f.delete(name) : f.add(name);
+      this.s.follow = true;
+      this.followLevel = null;
+      this.sideHtml = null;
+      this.renderSide();
+      this.draw();
+    }
+
+    /** The player the replay follows: the one player picked, if just one is. */
+    followed() {
+      if (this.s.view !== "replay" || this.s.focus.size !== 1) return null;
+      const [name] = this.s.focus;
+      return this.round.players.find((p) => p.name === name) || null;
+    }
+
+    /** Keep the followed player in sight: their floor when they change floors (a floor picked by
+     *  hand stays until they do), and the camera on them while zoomed in (until panned by hand). */
+    follow() {
+      const p = this.followed();
+      if (!p) return;
+      const geo = this.geo, t = p.death != null ? Math.min(this.s.t, p.death) : this.s.t, q = posAt(p.samples, t, p.hold);
+      if (!q) return;
+      const lvl = levelOf(geo.cuts, q[2]);
+      if (lvl !== this.followLevel) {
+        this.followLevel = lvl;
+        if (lvl !== this.s.floor) { this.s.floor = lvl; this.sideHtml = null; this.renderFloors(); }
+      }
+      if (this.s.zoom > 1 && this.s.follow) {
+        const [u, v] = this.px(geo, q[0], q[1]), { k, cx, cy } = this.view(true);
+        this.s.panX = this.el.canvas.clientWidth / 2 - u * k - cx;
+        this.s.panY = this.el.canvas.clientHeight / 2 - v * k - cy;
+      }
+    }
+
+    /** The round before (-1) or after (1) this one, if there is one. */
+    stepRound(d) {
+      const ri = this.s.ri + d;
+      if (!this.round || ri < 0 || ri >= this.match.rounds.length) return;
+      this.selectRound(this.s.mi, ri);
+      this.sideHtml = this.floorsHtml = null;
+      this.render();
     }
 
     seek(t) {
@@ -425,14 +587,25 @@
     /** What changes as the round plays: the map, the clock and the lists, at most 4 times a second. */
     live() {
       this.draw();
-      const c = this.el.controls;
-      const scrub = c.querySelector("[data-act=scrub]");
-      if (scrub && document.activeElement !== scrub) scrub.value = this.s.t;
-      const time = c.querySelector(".r6r-time");
-      if (time) time.textContent = this.clockLabel();
+      this.syncControls();
       const beat = Math.floor(this.s.t * 4);
       if (beat !== this.beat) { this.beat = beat; this.renderSide(); this.renderFloors(); }
-      if (!this.s.playing) this.renderControls();
+    }
+
+    /** The scrubber, clock and play button brought up to date in place: rebuilt, the scrubber would
+     *  stop following a drag, and the play button would lose the keyboard's focus. */
+    syncControls() {
+      const c = this.el.controls, s = this.s;
+      const scrub = c.querySelector("[data-act=scrub]");
+      if (scrub && this.root.ownerDocument.activeElement !== scrub) scrub.value = s.t;
+      const time = c.querySelector(".r6r-time");
+      if (time) time.textContent = this.clockLabel();
+      const play = c.querySelector("[data-act=play]");
+      if (play && play.dataset.on !== String(s.playing)) {
+        play.dataset.on = String(s.playing);
+        play.textContent = s.playing ? "❚❚" : "▶";
+        play.setAttribute("aria-label", s.playing ? "Pause" : "Play");
+      }
     }
 
     renderPick() {
@@ -442,7 +615,10 @@
         if (this.matches.length > 1) {
           html += `<label>Match <select data-set="mi">${this.matches.map((m, i) => opt(i, `${m.label} · ${m.mapName}`, i === s.mi)).join("")}</select></label>`;
         }
-        html += `<label>Round <select data-set="ri">${this.match.rounds.map((r, i) => opt(i, this.roundLabel(this.match, r), i === s.ri)).join("")}</select></label>`;
+        const rounds = this.match.rounds, step = (d, label, on) =>
+          `<button class="r6r-step" data-act="round" data-v="${d}" aria-label="${label}" title="${label} (${d < 0 ? "[" : "]"})"${on ? "" : " disabled"}>${d < 0 ? "‹" : "›"}</button>`;
+        html += `<label>Round <select data-set="ri">${rounds.map((r, i) => opt(i, this.roundLabel(this.match, r), i === s.ri)).join("")}</select></label>`
+          + `<span class="r6r-steps">${step(-1, "Previous round", s.ri > 0)}${step(1, "Next round", s.ri < rounds.length - 1)}</span>`;
       } else {
         const h = s.heat, maps = [...this.geos.keys()];
         const onMap = this.matches.filter((m) => m.mapKey === h.map);
@@ -466,7 +642,8 @@
     roundLabel(m, r) {
       const ours = m.ours, role = r.roles[ours] ? ` · ${r.roles[ours] === "Attack" ? "attacking" : "defending"}` : "";
       const result = r.winner === ours ? " · won" : r.winner === 1 - ours ? " · lost" : "";
-      return `R${r.n}${r.site ? " · " + r.site : ""}${role}${result}`;
+      const score = r.score ? ` (${r.score[ours]}–${r.score[1 - ours]})` : "";
+      return `R${r.n}${score}${r.site ? " · " + r.site : ""}${role}${result}`;
     }
 
     renderFloors() {
@@ -495,9 +672,15 @@
         const team = this.s.heat.team === "us" ? "ours" : "theirs";
         const grad = HEAT[team].map((v) => `rgb(${v})`).join(",");
         const h = this.heatData();
+        const counts = { kill: 0, death: 0, plant: 0 };
+        for (const m of h.marks) counts[m.kind]++;
+        const toggle = (kind, label) => `<button data-act="show" data-v="${kind}" aria-pressed="${s.heat.show[kind]}"${counts[kind] ? "" : " disabled"}>
+          <span class="r6r-key r6r-key-${kind} ${team}"></span>${label} <small>${counts[kind]}</small></button>`;
         c.innerHTML = `<div class="r6r-legend"><span>Less time</span><i style="background:linear-gradient(90deg,${grad})"></i><span>More time</span>
           <span>${h.rounds} round${h.rounds === 1 ? "" : "s"}, ${h.players} player${h.players === 1 ? "" : "s"}</span>
-          <button data-act="labels" aria-pressed="${s.labels}">Callout names</button></div>`;
+          <button data-act="labels" aria-pressed="${s.labels}">Callout names</button></div>
+          <div class="r6r-legend r6r-shows"><span>Mark where they</span>${toggle("kill", "got kills")}${toggle("death", "died")}${toggle("plant", "planted")}
+          <span class="r6r-hint">Click a mark to watch it.</span></div>`;
         return;
       }
       if (s.view === "trails") {
@@ -506,8 +689,11 @@
         return;
       }
       const seg = (act, items, on) => `<span class="r6r-seg">${items.map(([v, label]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${String(v) === String(on)}">${label}</button>`).join("")}</span>`;
-      c.innerHTML = `<button data-act="play" aria-label="${s.playing ? "Pause" : "Play"}" style="min-width:44px">${s.playing ? "❚❚" : "▶"}</button>
-        <input type="range" data-act="scrub" min="0" max="${r.end}" step="0.1" value="${s.t}" aria-label="Round time">
+      const marks = timeline(r, this.match.ours).map((m) => `<button class="r6r-mark r6r-${m.kind}" data-act="${m.kind === "action" ? "to-action" : "seek"}" data-t="${m.t}"
+        style="left:calc(8px + (100% - 16px) * ${clamp(m.f, 0, 1).toFixed(4)})" title="${esc(`${this.clockAt(m.t)} · ${m.label}`)}" aria-label="${esc(`${this.clockAt(m.t)}: ${m.label}`)}"></button>`).join("");
+      c.innerHTML = `<div class="r6r-tl"><input type="range" data-act="scrub" min="0" max="${r.end}" step="0.1" value="${s.t}" aria-label="Round time">
+          <div class="r6r-marks">${marks}</div></div>
+        <button data-act="play" data-on="${s.playing}" aria-label="${s.playing ? "Pause" : "Play"}" title="Play or pause (Space)" style="min-width:44px">${s.playing ? "❚❚" : "▶"}</button>
         <span class="r6r-time">${esc(this.clockLabel())}</span>
         ${r.action != null ? `<button data-act="to-action" title="Jump to the end of the preparation phase">Action ⏭</button>` : ""}
         <span><span class="r6r-seg-label">Speed</span>${seg("speed", SPEEDS.map((v) => [v, v + "×"]), s.speed)}</span>
@@ -527,7 +713,7 @@
     renderSide() {
       const s = this.s, side = this.el.side;
       if (s.view === "heat") { side.innerHTML = this.calloutTable(); return; }
-      const m = this.match, r = this.round, geo = m.geo, floor = geo.floors[s.floor];
+      const m = this.match, r = this.round, geo = m.geo;
       const teams = [m.ours, 1 - m.ours].map((t) => {
         const role = r.roles[t];
         const rows = r.players.filter((p) => p.team === t).map((p) => {
@@ -548,7 +734,7 @@
           return `<li tabindex="0" data-act="focus" data-name="${esc(p.name)}" class="${faded ? "r6r-faded" : ""} ${dead ? "r6r-dead" : ""}" title="${esc(p.name)}">${swatch(p)}
             <span class="r6r-name">${esc(p.name)} <small>${esc(p.op)}</small></span><span class="r6r-where">${esc(where)}</span></li>`;
         }).join("");
-        return `<div class="r6r-card"><h4>${role ? `<span class="r6r-role ${ROLE[role]}" title="${esc(role)}">${ROLE[role]}</span>` : ""}${esc(m.teams[t])}<small>${t === m.ours ? "your team" : "opponent"}${r.winner === t ? " · won the round" : ""}</small></h4><ul class="r6r-players">${rows}</ul></div>`;
+        return `<div class="r6r-card"><h4>${role ? `<span class="r6r-role ${ROLE[role]}" title="${esc(role)}">${ROLE[role]}</span>` : ""}${esc(m.teams[t])}<small>${t === m.ours ? "your team" : "opponent"}${r.winner === t ? ` · won the round${r.wonBy ? ` (${esc(r.wonBy)})` : ""}` : ""}</small></h4><ul class="r6r-players">${rows}</ul></div>`;
       }).join("");
       let shown = r.events.filter((e) => e.type === "Kill" || e.type.startsWith("Defuser"));
       shown = s.view === "trails" ? shown : shown.filter((e) => e.t <= s.t).slice(-8).reverse();
@@ -559,15 +745,19 @@
         const defuse = r.planted != null && e.t > r.planted;
         return `<li tabindex="0" data-act="seek" data-t="${e.t}"><time${defuse ? ` class="r6r-defuse" title="Defuser timer"` : ""}>${this.clockAt(e.t)}</time><span>${what}</span></li>`;
       }).join("") || `<li class="r6r-empty">Nothing yet.</li>`;
-      const hint = s.focus.size ? `<p class="r6r-hint">Showing ${s.focus.size === 1 ? "one player" : s.focus.size + " players"}. <button data-act="focus-clear" style="min-height:24px;padding:1px 8px">Show everyone</button></p>`
+      const one = this.followed();
+      const hint = s.focus.size ? `<p class="r6r-hint">${one ? `Following ${esc(one.name)}: the map changes floors with them, and zoomed in, keeps them in the middle.`
+        : `Showing ${s.focus.size === 1 ? "one player" : s.focus.size + " players"}.`} <button data-act="focus-clear" style="min-height:24px;padding:1px 8px">Show everyone</button></p>`
         : `<p class="r6r-hint">Click players to follow only them.</p>`;
-      const html = teams + `<div class="r6r-card"><h4>${s.view === "trails" ? "Kills and plants" : "Kill feed"}</h4><ol class="r6r-feed">${feed}</ol></div>` + hint;
+      const kbd = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join("");
+      const keys = `<p class="r6r-hint r6r-keys">${s.view === "replay" ? `${kbd("Space")} play or pause · ${kbd("←", "→")} ${JUMP} s · ${kbd(",", ".")} step · ` : ""}${kbd("[", "]")} round</p>`;
+      const warned = r.warnings.length ? `<p class="r6r-hint">Some of this round couldn't be read: ${esc(r.warnings.join(" "))}</p>` : "";
+      const html = teams + `<div class="r6r-card"><h4>${s.view === "trails" ? "Kills and plants" : "Kill feed"}</h4><ol class="r6r-feed">${feed}</ol></div>` + hint + keys + warned;
       if (html !== this.sideHtml) { side.innerHTML = html; this.sideHtml = html; }
-      if (r.warnings.length && !floor) side.insertAdjacentHTML("beforeend", `<p class="r6r-hint">${esc(r.warnings.join(" "))}</p>`);
     }
 
-    clockAt(t) {
-      const r = this.round, k = lastAt(r.clock, t);
+    clockAt(t, r = this.round) {
+      const k = lastAt(r.clock, t);
       const shown = k >= 0 ? r.clock[k][1] : 0;
       return (r.action == null || t < r.action ? "P " : "") + mmss(shown);
     }
@@ -585,52 +775,21 @@
       return m.teams[team] === h.slice(5);
     }
 
-    /** Where the chosen players spent their time: a grid per floor, and seconds per callout. */
+    /** heatCount for the heat map's filters, with a picture per floor; kept until a filter changes. */
     heatData() {
       const h = this.s.heat, id = JSON.stringify([h.map, h.match, h.team, h.side, h.phase, h.round, h.player]);
       if (this.heatCache?.id === id) return this.heatCache;
-      const geo = this.geos.get(h.map);
-      const cell = Math.max(geo.w, geo.h) / 260, gw = Math.ceil(geo.w / cell), gh = Math.ceil(geo.h / cell);
-      const grids = geo.floors.map(() => new Float32Array(gw * gh));
-      const time = new Map(); // "floor|callout" -> seconds
-      let rounds = 0, total = 0;
-      const people = new Set();
-      const matches = this.heatMatches();
-      for (const m of matches) for (const r of m.rounds) {
-        if (h.round !== "all" && matches.length === 1 && String(r.n) !== String(h.round)) continue;
-        let counted = false;
-        for (const p of r.players) {
-          if (!this.heatTeam(m, p.team) || (h.player !== "all" && p.name !== h.player) || (h.side !== "all" && r.roles[p.team] !== h.side) || !p.samples.length) continue;
-          let t0 = p.samples[0][0], t1 = p.death ?? r.end;
-          if (h.phase === "prep") t1 = Math.min(t1, r.action ?? t1);
-          if (h.phase === "action") t0 = Math.max(t0, r.action ?? Infinity);
-          if (t1 <= t0) continue;
-          counted = true;
-          people.add(p.name);
-          let i = 0;
-          for (let t = Math.ceil(t0 / STEP) * STEP; t < t1; t += STEP) {
-            while (i + 1 < p.samples.length && p.samples[i + 1][0] <= t) i++;
-            const q = p.samples[i], lvl = levelOf(geo.cuts, q[3]);
-            const [u, v] = this.px(geo, q[1], q[2]);
-            const gx = Math.floor(u / cell), gy = Math.floor(v / cell);
-            if (gx >= 0 && gy >= 0 && gx < gw && gy < gh) grids[lvl][gy * gw + gx] += STEP;
-            total += STEP;
-            const name = geo.calibrated ? calloutAt(geo.floors[lvl], u / geo.w, v / geo.h) : null;
-            const k = lvl + "|" + (name || "");
-            time.set(k, (time.get(k) || 0) + STEP);
-          }
-        }
-        if (counted) rounds++;
-      }
+      const geo = this.geos.get(h.map), matches = this.heatMatches();
+      const found = heatCount(geo, matches, { ...h, round: matches.length === 1 ? h.round : "all" }, (m, team) => this.heatTeam(m, team));
       const ramps = HEAT[h.team === "us" ? "ours" : "theirs"];
-      const canvases = grids.map((g) => {
+      const canvases = found.grids.map((g) => {
         if (!g.some((v) => v > 0)) return null;
-        blur(g, gw, gh, 2);
-        const vals = Array.from(g).filter((v) => v > 0).sort((a, b) => a - b);
+        blur(g, found.gw, found.gh, 2);
+        const vals = Array.from(g).filter((v) => v > 0).sort((x, y) => x - y);
         const top = vals[Math.floor(vals.length * 0.985)] || vals.at(-1);
         const cv = this.root.ownerDocument.createElement("canvas");
-        cv.width = gw; cv.height = gh;
-        const cx = cv.getContext("2d"), img = cx.createImageData(gw, gh);
+        cv.width = found.gw; cv.height = found.gh;
+        const cx = cv.getContext("2d"), img = cx.createImageData(found.gw, found.gh);
         for (let k = 0; k < g.length; k++) {
           const v = Math.min(1, g[k] / top);
           if (v < 0.04) continue;
@@ -640,16 +799,7 @@
         cx.putImageData(img, 0, 0);
         return cv;
       });
-      const perFloor = grids.map(() => 0);
-      let elsewhere = 0;
-      const rows = [];
-      for (const [k, sec] of time) {
-        const [lvl, name] = k.split("|");
-        perFloor[+lvl] += sec;
-        if (name) rows.push({ floor: +lvl, name, sec }); else elsewhere += sec;
-      }
-      rows.sort((a, b) => b.sec - a.sec);
-      this.heatCache = { id, canvases, rows, elsewhere, perFloor, total, rounds, players: people.size };
+      this.heatCache = { ...found, id, canvases };
       return this.heatCache;
     }
 
@@ -697,16 +847,16 @@
       switch (b.dataset.act) {
         case "floor": if (s.view === "heat") s.heat.floor = +b.dataset.v; else s.floor = +b.dataset.v; this.sideHtml = null; this.render(); break;
         case "more": s.heat.all = !s.heat.all; this.renderSide(); break;
+        case "show": s.heat.show[b.dataset.v] = !s.heat.show[b.dataset.v]; this.renderControls(); this.draw(); break;
         case "play": s.playing ? this.pause() : this.play(); break;
         case "to-action": this.pause(); this.seek((this.round.action ?? 0) - 1); break;
         case "speed": s.speed = +b.dataset.v; this.renderControls(); break;
         case "trail": s.trail = b.dataset.v; this.renderControls(); this.draw(); break;
         case "labels": s.labels = !s.labels; this.renderControls(); this.draw(); break;
-        case "seek": this.pause(); if (s.view === "trails") { s.view = "replay"; this.render(); } this.seek(+b.dataset.t - 3); break;
+        case "seek": this.pause(); if (s.view === "trails") { s.view = "replay"; this.render(); } this.seek(+b.dataset.t - LEAD); break;
+        case "round": this.stepRound(+b.dataset.v); break;
         case "focus": {
-          const n = b.dataset.name;
-          s.focus.has(n) ? s.focus.delete(n) : s.focus.add(n);
-          this.sideHtml = null; this.renderSide(); this.draw();
+          this.toggleFocus(b.dataset.name);
           break;
         }
         case "focus-clear": s.focus.clear(); this.sideHtml = null; this.renderSide(); this.draw(); break;
@@ -741,11 +891,21 @@
     }
 
     onKey(e) {
-      if ((e.key === "Enter" || e.key === " ") && e.target.matches("li[data-act], tr[data-act]")) { e.preventDefault(); e.target.click(); return; }
-      if (this.s.view !== "replay" || e.target.closest("select, input, button")) return;
-      if (e.key === " ") { e.preventDefault(); this.s.playing ? this.pause() : this.play(); }
-      else if (e.key === "ArrowRight") { e.preventDefault(); this.seek(this.s.t + 5); }
-      else if (e.key === "ArrowLeft") { e.preventDefault(); this.seek(this.s.t - 5); }
+      const t = e.target;
+      if ((e.key === "Enter" || e.key === " ") && t.matches("li[data-act], tr[data-act]")) { e.preventDefault(); t.click(); return; }
+      // keys a focused control uses itself, and shortcuts of the browser's, are left to them
+      if (this.s.view === "heat" || e.ctrlKey || e.metaKey || e.altKey || t.closest("select, input")
+        || (t.closest("button") && (e.key === " " || e.key === "Enter"))) return;
+      const step = (d) => { this.pause(); this.seek(this.s.t + d); };
+      const act = { "[": () => this.stepRound(-1), "]": () => this.stepRound(1) };
+      if (this.s.view === "replay") {
+        Object.assign(act, { " ": () => (this.s.playing ? this.pause() : this.play()), ArrowRight: () => this.seek(this.s.t + JUMP),
+          ArrowLeft: () => this.seek(this.s.t - JUMP), ".": () => step(FRAME), ",": () => step(-FRAME),
+          Home: () => this.seek(0), End: () => { this.pause(); this.seek(this.round.end); } });
+      }
+      if (!act[e.key]) return;
+      e.preventDefault();
+      act[e.key]();
     }
 
     zoomBy(f, mx, my) {
@@ -780,6 +940,7 @@
           if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
           if (drag.moved && this.s.zoom > 1) {
             cv.classList.add("r6r-drag");
+            this.s.follow = false; // panned by hand: the camera stays where it's put
             this.s.panX = drag.panX + dx; this.s.panY = drag.panY + dy;
             this.draw();
           }
@@ -791,10 +952,9 @@
         cv.classList.remove("r6r-drag");
         if (drag && !drag.moved) {
           const r = cv.getBoundingClientRect(), hit = this.hitAt(e.clientX - r.left, e.clientY - r.top);
-          if (hit && this.s.view !== "heat") {
-            const n = hit.p.name;
-            this.s.focus.has(n) ? this.s.focus.delete(n) : this.s.focus.add(n);
-            this.sideHtml = null; this.renderSide(); this.draw();
+          if (hit?.mark) this.watch(hit.mark);
+          else if (hit && this.s.view !== "heat") {
+            this.toggleFocus(hit.p.name);
           }
         }
         drag = null;
@@ -817,8 +977,11 @@
     hover(mx, my) {
       const tip = this.el.tip, hit = this.hitAt(mx, my);
       if (!hit) { tip.hidden = true; return; }
-      const p = hit.p, m = this.match;
-      tip.innerHTML = `<b style="color:${p.color}">${p.slot + 1} · ${esc(p.name)}</b><span>${esc(p.op)}${p.op ? " · " : ""}${esc(m.teams[p.team])}${hit.where ? " · " + esc(hit.where) : ""}${hit.dead ? " · dead" : ""}</span>`;
+      if (hit.tip) tip.innerHTML = hit.tip;
+      else {
+        const p = hit.p, m = this.match;
+        tip.innerHTML = `<b style="color:${p.color}">${p.slot + 1} · ${esc(p.name)}</b><span>${esc(p.op)}${p.op ? " · " : ""}${esc(m.teams[p.team])}${hit.where ? " · " + esc(hit.where) : ""}${hit.dead ? " · dead" : ""}</span>`;
+      }
       tip.hidden = false;
       const W = this.el.stage.clientWidth;
       tip.style.left = Math.min(mx + 14, W - tip.offsetWidth - 6) + "px";
@@ -865,6 +1028,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#05080d";
       ctx.fillRect(0, 0, W, H);
+      this.follow();
       const geo = this.geo, fi = this.floorIndex, floor = geo.floors[fi], { k, ox, oy } = this.view();
       const heat = this.s.view === "heat";
       // the floor
@@ -885,8 +1049,36 @@
       this.el.note.textContent = geo.calibrated ? "" : `${this.s.view === "heat" ? this.geoName() : this.match.mapName} isn't lined up with its map yet: positions on a 5 m grid, north up.`;
       this.el.canvas.setAttribute("aria-label", heat ? `Heat map of ${floor.name}` : `${floor.name} of ${this.match.mapName}, round ${this.round.n}`);
       this.hits = [];
-      if (heat) return;
+      if (heat) { this.drawHeatMarks(fi, ox, oy, k); return; }
       this.drawRound(geo, fi, S);
+    }
+
+    /** Where the heat map's players got kills, died and planted, as their toggles say. */
+    drawHeatMarks(fi, ox, oy, k) {
+      const show = this.s.heat.show, own = this.s.heat.team === "us", color = (own ? OURS : THEIRS)[0];
+      const verb = { kill: "got a kill", death: "died", plant: "planted the defuser" };
+      for (const m of this.heatData().marks) {
+        if (!show[m.kind] || m.floor !== fi) continue;
+        const x = ox + m.u * k, y = oy + m.v * k;
+        if (m.kind === "death") this.cross(x, y, color, 0.95);
+        else if (m.kind === "plant") this.defuser(x, y, "#ff5a3c", "");
+        else this.dot(x, y, { own, color, slot: -1 }, null, 0.95);
+        const what = m.kind === "kill" ? `${m.who} ✕ ${m.other}` : `${m.who} ${verb[m.kind]}`;
+        this.hits.push({ x, y, mark: m, tip: `<b>${esc(what)}</b><span>${esc(m.match.label)} · R${m.round.n} · ${esc(this.clockAt(m.t, m.round))}${m.where ? " · " + esc(m.where) : ""}</span>` });
+      }
+    }
+
+    /** Watch a heat map mark: its round on the replay, from a moment before. */
+    watch(m) {
+      const s = this.s;
+      s.view = "replay";
+      this.selectRound(this.matches.indexOf(m.match), m.match.rounds.indexOf(m.round));
+      const q = posAt(m.round.players.find((p) => p.name === m.who)?.samples || [], m.t);
+      if (q) s.floor = levelOf(m.match.geo.cuts, q[2]);
+      s.zoom = 1; s.panX = s.panY = 0;
+      this.sideHtml = this.floorsHtml = null;
+      this.render();
+      this.seek(m.t - LEAD);
     }
 
     drawGrid(geo) {
@@ -1054,8 +1246,10 @@
       this.shape(x, y, p.own, R);
       ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.stroke();
       ctx.fillStyle = p.color; ctx.fill();
-      ctx.font = "700 11px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = INK;
-      ctx.fillText(String(p.slot + 1), x, y + 0.5);
+      if (p.slot >= 0) {
+        ctx.font = "700 11px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = INK;
+        ctx.fillText(String(p.slot + 1), x, y + 0.5);
+      }
       ctx.restore();
     }
 
@@ -1078,8 +1272,10 @@
       ctx.closePath();
       ctx.fillStyle = INK; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.stroke();
       ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-      ctx.font = "600 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
-      ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.strokeText(label, x, y + r + 3); ctx.fillStyle = color; ctx.fillText(label, x, y + r + 3);
+      if (label) {
+        ctx.font = "600 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+        ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.strokeText(label, x, y + r + 3); ctx.fillStyle = color; ctx.fillText(label, x, y + r + 3);
+      }
       ctx.restore();
     }
 
@@ -1094,6 +1290,6 @@
 
   window.R6Replay = {
     mount(element, opts) { return new Viewer(element, opts || {}); },
-    _test: { posAt, lastAt, findMap, levelOf, inZone, readMatch, key },
+    _test: { posAt, lastAt, findMap, levelOf, inZone, calloutAt, readMatch, geometry, timeline, heatCount, inPhase, key },
   };
 })();
