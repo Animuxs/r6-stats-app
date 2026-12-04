@@ -165,19 +165,39 @@ def current_source() -> dict[str, Any] | None:
     return None
 
 
-def parse(state: dict[str, Any], name: str):
+def _on_this_pc(state: dict[str, Any]) -> bool:
+    """A folder on this PC, whose matches parse_cache keeps on disk."""
+    return state["sig"][0] == "path" and not app_info.is_public_host()
+
+
+def _readable(read: Callable[[], Any]):
+    """read(), or the ReplayParseError it raised: a replay that won't read is said, not raised."""
+    try:
+        return read()
+    except ReplayParseError as e:
+        return e
+    except Exception as e:  # shown like any unreadable replay, not as a crash
+        return ReplayParseError(f"couldn't be read: {e}")
+
+
+def parse(state: dict[str, Any], name: str, keep_positions: bool = False):
     """(match, raw, warnings) for one match of the source, or its ReplayParseError; parsed once per
-    session and, for a folder on this PC, kept on disk so it's parsed once per PC (parse_cache)."""
+    session and, for a folder on this PC, kept on disk so it's parsed once per PC (parse_cache).
+
+    `keep_positions`: someone is looking at this match, so on this PC where everyone was is read in
+    the same r6-dissect run (about a tenth longer than the match alone) and kept on disk, not in the
+    session, ready for the Replays pages instead of reading the replay again there."""
     if name not in state["parsed"]:
-        try:
-            if state["sig"][0] == "path" and not app_info.is_public_host():
-                state["parsed"][name] = parse_cache.parse(state["groups"][name], parse_match)
-            else:
-                state["parsed"][name] = parse_match(state["groups"][name])
-        except ReplayParseError as e:
-            state["parsed"][name] = e
-        except Exception as e:  # shown like any unreadable replay, not as a crash
-            state["parsed"][name] = ReplayParseError(f"couldn't be read: {e}")
+        paths = state["groups"][name]
+
+        def read():
+            if not _on_this_pc(state):
+                return parse_match(paths)
+            if keep_positions and not parse_cache.kept(paths) \
+                    and not parse_cache.kept(paths, parse_cache.positions_folder()):
+                return parse_cache.parse_and_positions(paths, replay_parser.parse_match_and_positions)[0]
+            return parse_cache.parse(paths, parse_match)
+        state["parsed"][name] = _readable(read)
     return state["parsed"][name]
 
 
@@ -187,18 +207,24 @@ POSITIONS_KEPT = 12  # matches' positions a session holds (each is a few hundred
 def read_positions(state: dict[str, Any], name: str):
     """(viewer data, warnings) for one match of the source: where every player was, for the replay
     viewer (parser.parse_positions); or its ReplayParseError. Kept in the session (the last
-    POSITIONS_KEPT matches) and, for a folder on this PC, on disk (parse_cache.positions)."""
+    POSITIONS_KEPT matches) and, for a folder on this PC, on disk (parse_cache.positions). A match
+    not read yet is read in the same r6-dissect run, so the Dashboard has it too."""
     kept = state.setdefault("positions", {})
     if name not in kept:
-        try:
-            if state["sig"][0] == "path" and not app_info.is_public_host():
-                kept[name] = parse_cache.positions(state["groups"][name])
+        paths = state["groups"][name]
+
+        def read():
+            if _on_this_pc(state):
+                if parse_cache.kept(paths) or parse_cache.kept(paths, parse_cache.positions_folder()):
+                    return parse_cache.positions(paths, replay_parser.parse_positions)
+                result, found = parse_cache.parse_and_positions(paths, replay_parser.parse_match_and_positions)
+            elif name in state["parsed"]:
+                return replay_parser.parse_positions(paths)
             else:
-                kept[name] = replay_parser.parse_positions(state["groups"][name])
-        except ReplayParseError as e:
-            kept[name] = e
-        except Exception as e:  # shown like any unreadable replay, not as a crash
-            kept[name] = ReplayParseError(f"couldn't be read: {e}")
+                result, found = replay_parser.parse_match_and_positions(paths)
+            state["parsed"].setdefault(name, result)
+            return found
+        kept[name] = _readable(read)
         while len(kept) > POSITIONS_KEPT:
             kept.pop(next(iter(kept)))  # the one read longest ago
     return kept[name]
@@ -334,6 +360,11 @@ class ReplaySource(ABC):
     def open(self, name: str) -> tuple[dict, dict, list[str]] | ReplayParseError:
         """(MatchData, raw JSON, warnings) for match `name`, or why it couldn't be read."""
 
+    def view(self, name: str) -> tuple[dict, dict, list[str]] | ReplayParseError:
+        """open(name) for the match someone is looking at, which they may play back next: a source
+        that can ready its positions for the Replays pages from the same read does."""
+        return self.open(name)
+
     def positions(self, name: str) -> tuple[dict, list[str]] | ReplayParseError | None:
         """Where every player was in match `name`, for the replay viewer: (data, warnings), or why it
         couldn't be read; None when this kind of source has no replays to read positions from."""
@@ -394,6 +425,9 @@ class LoadedSource(ReplaySource):
 
     def open(self, name: str):
         return parse(self.state, name)
+
+    def view(self, name: str):
+        return parse(self.state, name, keep_positions=True)
 
     def positions(self, name: str):
         return read_positions(self.state, name)

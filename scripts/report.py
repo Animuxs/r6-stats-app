@@ -360,8 +360,8 @@ class DashboardTab(Tab):
         name = self.pick_match(source)
         if source.needs_reading(name):
             with st.spinner("Reading the match... long matches can take a few seconds."):
-                source.open(name)
-        result = source.open(name)
+                source.view(name)
+        result = source.view(name)
         if isinstance(result, ReplayParseError):
             st.error(f"{name}: {result}")
             return

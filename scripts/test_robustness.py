@@ -249,7 +249,7 @@ class TestReadingReplays(unittest.TestCase):
         return paths
 
     def test_a_round_that_wont_read_is_skipped_not_the_match(self):
-        def dissect(path, num_rounds=None):
+        def dissect(path, num_rounds=None, positions=False):
             if num_rounds:  # the whole match folder at once
                 raise ReplayParseError("unsupported round")
             if path.name.endswith("R02.rec"):

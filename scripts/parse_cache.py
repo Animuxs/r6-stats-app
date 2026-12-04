@@ -71,6 +71,12 @@ def key(rec_paths: Iterable[str]) -> str | None:
     return h.hexdigest()
 
 
+def kept(rec_paths: Iterable[str], where: Path | None = None) -> bool:
+    """Whether these files' entry is kept, without reading it."""
+    k = key(rec_paths)
+    return k is not None and ((where or folder()) / f"{k}.json.gz").is_file()
+
+
 def load(rec_paths: Iterable[str], where: Path | None = None) -> tuple[dict, dict, list[str]] | None:
     """The match parsed earlier from these files, or None if it isn't kept (or the entry is damaged)."""
     k = key(rec_paths)
@@ -147,3 +153,15 @@ def positions(rec_paths: list[str], parse_positions: Callable[[list[str]], Any] 
     data, warnings = parse_positions(rec_paths)
     save(rec_paths, ({}, data, warnings), target, keep=MAX_POSITIONS)
     return data, warnings
+
+
+def parse_and_positions(rec_paths: list[str],
+                        read: Callable[[list[str]], Any] = replay_parser.parse_match_and_positions,
+                        where: Path | None = None, positions_where: Path | None = None):
+    """parser.parse_match_and_positions, keeping both: the match and where everyone was from one
+    r6-dissect run. -> (parse_match's result, parse_positions' result or why positions couldn't be read)."""
+    result, found = read(rec_paths)
+    save(rec_paths, result, where)
+    if not isinstance(found, replay_parser.ReplayParseError):
+        save(rec_paths, ({}, found[0], found[1]), positions_where or positions_folder(), keep=MAX_POSITIONS)
+    return result, found
