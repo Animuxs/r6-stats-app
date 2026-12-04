@@ -273,7 +273,9 @@ class TestReadingReplays(unittest.TestCase):
     def test_one_round_file(self):
         with mock.patch.object(replay_parser, "_run_r6_dissect", return_value=raw_round(1, A, B, [])):
             match, _raw, warnings = replay_parser.parse_match(self.rounds(1))
+            one, raw = replay_parser.parse_replay(self.rounds(1)[0])
         self.assertEqual((len(match["rounds"]), warnings), (1, []))
+        self.assertEqual((one, raw), (match, raw_round(1, A, B, [])))
 
     def test_finding_siege_in_every_steam_library_and_ubisoft_connect(self):
         programs, library = self.folder / "Program Files (x86)", self.folder / "D" / "SteamLibrary"
