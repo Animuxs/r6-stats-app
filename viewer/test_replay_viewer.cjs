@@ -58,6 +58,7 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
   assert.equal(T.lastAt(s, -1), -1);
   assert.equal(T.lastAt(s, 1), 1);
   assert.equal(T.posAt(s, -0.5), null, "nowhere before their first sample");
+  assert.deepEqual(T.posAt(s, -0.2), [0, 0, 0, 170], "a moment before it, there already");
   const half = T.posAt(s, 0.5, 2);
   assert.deepEqual(half.slice(0, 3), [5, 0, 0], "glides between samples");
   assert.ok(Math.abs(half[3] - 180) < 1e-9, "turns the short way round, through 180, not back through 0");

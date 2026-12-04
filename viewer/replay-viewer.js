@@ -53,11 +53,12 @@
     return k;
   }
 
-  /** [x, y, z, yaw] at time t, null before the player's first sample. Samples further apart than
-   *  `hold` seconds: the player stood still in between. */
+  /** [x, y, z, yaw] at time t, null before the player's first sample (a moment before it, `hold`
+   *  seconds, they're there already: defenders are placed a fraction of a second into the round).
+   *  Samples further apart than `hold` seconds: the player stood still in between. */
   function posAt(samples, t, hold = HOLD) {
     const i = lastAt(samples, t);
-    if (i < 0) return null;
+    if (i < 0) return samples.length && samples[0][0] - t <= hold ? samples[0].slice(1, 5) : null;
     const a = samples[i], b = samples[i + 1];
     if (!b || b[0] - a[0] > hold) return [a[1], a[2], a[3], a[4]];
     const f = (t - a[0]) / (b[0] - a[0]);
