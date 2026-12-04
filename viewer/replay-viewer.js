@@ -392,6 +392,7 @@
 .r6r-key-death { box-shadow: none; background: linear-gradient(45deg, transparent 40%, currentColor 40% 60%, transparent 60%), linear-gradient(-45deg, transparent 40%, currentColor 40% 60%, transparent 60%); }
 .r6r-key-death.ours { color: ${OURS[0]}; } .r6r-key-death.theirs { color: ${THEIRS[0]}; }
 .r6r-key-plant { box-shadow: none; background: #ff5a3c; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.r6r-keys span { white-space: nowrap; }
 .r6r-keys kbd { display: inline-block; min-width: 18px; padding: 0 4px; margin-right: 2px; border: 1px solid var(--r6r-border); border-bottom-width: 2px; border-radius: 3px; font: .7rem var(--mono, monospace); text-align: center; color: var(--r6r-text); }
 .r6r .r6r-step { padding: 2px 10px; font-size: 1.1rem; line-height: 1; }
 .r6r button:disabled { opacity: .4; cursor: default; border-color: var(--r6r-border); }
@@ -412,7 +413,10 @@
 .r6r ul, .r6r ol { list-style: none; margin: 0; padding: 0; }
 .r6r-players li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 4px 4px; border-radius: 3px; cursor: pointer; }
 .r6r-players li:hover { background: var(--r6r-row); }
-.r6r-players li.r6r-faded { opacity: .45; }
+.r6r-players li.r6r-faded { color: var(--r6r-dim); }
+/* the players not picked fade, their text still readable (4.5:1 or more) */
+.r6r-players li.r6r-faded svg { opacity: .35; }
+.r6r-players li.r6r-faded small, .r6r-players li.r6r-faded .r6r-where { opacity: .7; }
 .r6r-players li.r6r-dead .r6r-name { text-decoration: line-through; text-decoration-color: var(--r6r-dim); }
 .r6r-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .r6r-name small, .r6r-where { color: var(--r6r-dim); font-size: .75rem; }
@@ -422,6 +426,8 @@
 .r6r-feed time { color: var(--r6r-dim); font: .75rem var(--mono, monospace); min-width: 34px; }
 .r6r-feed time.r6r-defuse { color: #ff7a5c; }
 .r6r-feed .r6r-empty { color: var(--r6r-dim); cursor: default; }
+.r6r-who { white-space: nowrap; }
+.r6r-who svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
 .r6r-hint { color: var(--r6r-dim); font-size: .75rem; margin: 6px 0 0; }
 .r6r-legend { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--r6r-dim); font-size: .8rem; flex-wrap: wrap; }
 .r6r-legend i { display: inline-block; width: 140px; height: 10px; border-radius: 2px; }
@@ -819,7 +825,8 @@
       let shown = r.events.filter((e) => e.type === "Kill" || e.type === "Death" || e.type.startsWith("Defuser"));
       shown = s.view === "trails" ? shown : shown.filter((e) => e.t <= s.t).slice(-8).reverse();
       const feed = shown.map((e) => {
-        const who = (n) => { const p = r.players.find((x) => x.name === n); return p ? `<b style="color:${p.color}">${esc(n)}</b>` : esc(n || "someone"); };
+        // names in the text's colour (a player's own colour can be too dark to read), beside their mark
+        const who = (n) => { const p = r.players.find((x) => x.name === n); return p ? `<b class="r6r-who">${swatch(p)}${esc(n)}</b>` : esc(n || "someone"); };
         const what = e.type === "Kill" ? `${who(e.username)} ✕ ${who(e.target)}${e.teamkill ? " <small>(teamkill)</small>" : e.headshot ? " <small>(headshot)</small>" : ""}`
           : e.type === "Death" ? `${who(e.username)} died`
           : `${who(e.username)} ${{ DefuserPlantStart: "started planting", DefuserPlantComplete: "planted the defuser", DefuserDisableStart: "started disabling", DefuserDisableComplete: "disabled the defuser" }[e.type] || esc(e.type)}`;
@@ -830,8 +837,9 @@
       const hint = s.focus.size ? `<p class="r6r-hint">${one ? `Following ${esc(one.name)}: the map changes floors with them, and zoomed in, keeps them in the middle.`
         : `Showing ${s.focus.size === 1 ? "one player" : s.focus.size + " players"}.`} <button data-act="focus-clear" style="min-height:24px;padding:1px 8px">Show everyone</button></p>`
         : `<p class="r6r-hint">Click players to follow only them.</p>`;
-      const kbd = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join("");
-      const keys = `<p class="r6r-hint r6r-keys">${s.view === "replay" ? `${kbd("Space")} play or pause · ${kbd("←", "→")} ${JUMP} s · ${kbd(",", ".")} step · ` : ""}${kbd("[", "]")} round</p>`;
+      const key = (what, ...k) => `<span>${k.map((x) => `<kbd>${x}</kbd>`).join("")} ${what}</span>`;
+      const keys = `<p class="r6r-hint r6r-keys">${[...(s.view === "replay" ? [key("play or pause", "Space"), key(`${JUMP} s`, "←", "→"), key("step", ",", ".")] : []),
+        key("round", "[", "]"), key("zoom", "+", "-")].join(" · ")}</p>`;
       const warned = r.warnings.length ? `<p class="r6r-hint">Some of this round couldn't be read: ${esc(r.warnings.join(" "))}</p>` : "";
       const html = teams + `<div class="r6r-card"><h4>${s.view === "trails" ? "Kills and plants" : "Kill feed"}</h4><ol class="r6r-feed">${feed}</ol></div>` + hint + keys + warned;
       if (html !== this.sideHtml) { side.innerHTML = html; this.sideHtml = html; }
