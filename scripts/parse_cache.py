@@ -131,12 +131,18 @@ def prune(where: Path | None = None, keep: int = MAX_ENTRIES) -> int:
 
 
 def parse(rec_paths: list[str], parse_match: Callable[[list[str]], Any] = replay_parser.parse_match,
-          where: Path | None = None) -> tuple[dict, dict, list[str]]:
+          where: Path | None = None, read_both: Callable[[list[str]], Any] | None = None) -> tuple[dict, dict, list[str]]:
     """parse_match, from the cache when this match was read before. Errors aren't kept: a replay that
-    couldn't be read is tried again next time (the game may still have been writing it)."""
+    couldn't be read is tried again next time (the game may still have been writing it).
+
+    `read_both` (parser.parse_match_and_positions): a match that has to be read is read with its
+    positions in the same r6-dissect run, and both are kept (see parse_and_positions), unless its
+    positions are kept already or can't be."""
     found = load(rec_paths, where)
     if found is not None:
         return found
+    if read_both is not None and key(rec_paths) is not None and not kept(rec_paths, positions_folder()):
+        return parse_and_positions(rec_paths, read_both, where)[0]
     result = parse_match(rec_paths)
     save(rec_paths, result, where)
     return result

@@ -20,6 +20,30 @@ Your team is drawn in cool colours as circles and the other team in warm colours
 Each player keeps one colour and one number (1-5) for the whole match, so the shape and number
 still tell players apart when the colours are hard to tell apart.
 
+**Round replay.** The timeline under the scrubber marks the start of the action phase, every kill
+(yours and theirs) and every plant and defuse; click a mark to go to it. Click a player, on the
+map or in the list, to follow them: the map changes floor with them and, zoomed in, keeps them in
+the middle until you drag it. With the viewer focused:
+
+| Key | Does |
+|---|---|
+| Space | play / pause |
+| ← → | back / forward 5 s |
+| , . | back / forward one frame (0.2 s) |
+| Home End | the start / the end of the round |
+| [ ] | the round before / after (Full trails too) |
+
+**Heat maps** can also mark where the players picked got kills, died and planted, keeping to the
+same filters, or only each round's first kill (where they won or lost the opening fight). Click
+a mark to watch that moment in the round replay.
+
+## Tests
+
+`node viewer/test_replay_viewer.cjs` checks the viewer's reading of r6-dissect's JSON without a
+page: positions between samples, which team is yours, the score and how each round was won, the
+timeline, and what the heat maps count with each filter. `scripts/test_replay_view.py` runs it
+when Node.js is installed.
+
 ## Maps
 
 `maps/maps.json` lists every map with its floors and callouts, taken from the callout drill app.

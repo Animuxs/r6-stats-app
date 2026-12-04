@@ -149,6 +149,11 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
   assert.ok(theirs.marks.find((x) => x.kind === "plant").where, "the plant is named by its callout");
   assert.deepEqual(kinds(T.heatCount(geo, [m], { ...all, phase: "prep" }, them)), ["kill:Cole", "kill:Cole"], "marks keep to the phase");
   assert.deepEqual(kinds(ours), ["death:Bolt", "death:Bolt", "kill:Ace", "kill:Ace"]);
+  // the round's first fight: Cole killed Bolt first, Ace killed Dash later
+  const firsts = (h) => h.marks.filter((x) => x.first).map((x) => `${x.kind}:${x.who}`).sort();
+  assert.deepEqual(firsts(theirs), ["kill:Cole", "kill:Cole"]);
+  assert.deepEqual(firsts(ours), ["death:Bolt", "death:Bolt"], "your team lost the first fight");
+  assert.equal(ours.marks.find((x) => x.kind === "death").other, "Cole", "a death says who killed them");
 }
 
 // --- a map that isn't lined up: a grid around where everyone went, only the floors they were on

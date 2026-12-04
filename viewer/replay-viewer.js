@@ -163,11 +163,12 @@
     for (const m of matches) for (const r of m.rounds) {
       if (f.round !== "all" && String(r.n) !== String(f.round)) continue;
       const counts = (p) => p && pick(m, p.team) && (f.player === "all" || p.name === f.player) && (f.side === "all" || r.roles[p.team] === f.side) && p.samples.length;
-      const mark = (kind, p, t, other) => {
+      const opening = r.events.find((e) => e.type === "Kill");  // the round's first fight
+      const mark = (kind, p, t, other, first = false) => {
         const q = posAt(p.samples, t, p.hold);
         if (!q || !inPhase(f.phase, r, t)) return;
         const [u, v] = at(q[0], q[1]), lvl = levelOf(geo.cuts, q[2]);
-        marks.push({ kind, floor: lvl, u, v, t, who: p.name, other: other || "", where: named(lvl, u, v) || "", match: m, round: r });
+        marks.push({ kind, floor: lvl, u, v, t, who: p.name, other: other || "", where: named(lvl, u, v) || "", first, match: m, round: r });
       };
       let counted = false;
       for (const p of r.players) {
@@ -175,7 +176,10 @@
         let t0 = p.samples[0][0], t1 = p.death ?? r.end;
         if (f.phase === "prep") t1 = Math.min(t1, r.action ?? t1);
         if (f.phase === "action") t0 = Math.max(t0, r.action ?? Infinity);
-        if (p.death != null) mark("death", p, p.death);
+        if (p.death != null) {
+          const by = r.events.find((e) => e.type === "Kill" && e.target === p.name);
+          mark("death", p, p.death, by?.username, by != null && by === opening);
+        }
         if (t1 <= t0) continue;
         counted = true;
         people.add(p.name);
@@ -194,7 +198,7 @@
       for (const e of r.events) {
         const p = r.players.find((x) => x.name === e.username);
         if (!counts(p)) continue;
-        if (e.type === "Kill") mark("kill", p, e.t, e.target);
+        if (e.type === "Kill") mark("kill", p, e.t, e.target, e === opening);
         else if (e.type === "DefuserPlantComplete") mark("plant", p, e.t);
       }
       if (counted) rounds++;
@@ -416,7 +420,7 @@
       this.s = { view: ["replay", "trails", "heat"].includes(opts.view) ? opts.view : "replay", mi: 0, ri: 0, floor: 0, t: 0, playing: false,
         speed: 1, trail: "15", labels: false, focus: new Set(), follow: true, zoom: 1, panX: 0, panY: 0,
         heat: { map: first ? first.mapKey : "", match: "all", team: "them", side: "all", phase: "all", round: "all", player: "all", floor: null, hl: null, all: false,
-          show: { kill: false, death: false, plant: false } } };
+          show: { kill: false, death: false, plant: false }, first: false } };
       this.hits = [];
       this.build();
       if (first) this.selectRound(0, 0);
@@ -673,13 +677,15 @@
         const grad = HEAT[team].map((v) => `rgb(${v})`).join(",");
         const h = this.heatData();
         const counts = { kill: 0, death: 0, plant: 0 };
-        for (const m of h.marks) counts[m.kind]++;
+        for (const m of h.marks) if (this.markKept(m)) counts[m.kind]++;
+        const firsts = h.marks.some((m) => m.first);
         const toggle = (kind, label) => `<button data-act="show" data-v="${kind}" aria-pressed="${s.heat.show[kind]}"${counts[kind] ? "" : " disabled"}>
           <span class="r6r-key r6r-key-${kind} ${team}"></span>${label} <small>${counts[kind]}</small></button>`;
         c.innerHTML = `<div class="r6r-legend"><span>Less time</span><i style="background:linear-gradient(90deg,${grad})"></i><span>More time</span>
           <span>${h.rounds} round${h.rounds === 1 ? "" : "s"}, ${h.players} player${h.players === 1 ? "" : "s"}</span>
           <button data-act="labels" aria-pressed="${s.labels}">Callout names</button></div>
           <div class="r6r-legend r6r-shows"><span>Mark where they</span>${toggle("kill", "got kills")}${toggle("death", "died")}${toggle("plant", "planted")}
+          <button data-act="first" aria-pressed="${s.heat.first}"${firsts ? "" : " disabled"} title="Only each round's first kill: where they won or lost the opening fight">First kill only</button>
           <span class="r6r-hint">Click a mark to watch it.</span></div>`;
         return;
       }
@@ -848,6 +854,7 @@
         case "floor": if (s.view === "heat") s.heat.floor = +b.dataset.v; else s.floor = +b.dataset.v; this.sideHtml = null; this.render(); break;
         case "more": s.heat.all = !s.heat.all; this.renderSide(); break;
         case "show": s.heat.show[b.dataset.v] = !s.heat.show[b.dataset.v]; this.renderControls(); this.draw(); break;
+        case "first": s.heat.first = !s.heat.first; this.renderControls(); this.draw(); break;
         case "play": s.playing ? this.pause() : this.play(); break;
         case "to-action": this.pause(); this.seek((this.round.action ?? 0) - 1); break;
         case "speed": s.speed = +b.dataset.v; this.renderControls(); break;
@@ -1058,14 +1065,19 @@
       const show = this.s.heat.show, own = this.s.heat.team === "us", color = (own ? OURS : THEIRS)[0];
       const verb = { kill: "got a kill", death: "died", plant: "planted the defuser" };
       for (const m of this.heatData().marks) {
-        if (!show[m.kind] || m.floor !== fi) continue;
+        if (!show[m.kind] || m.floor !== fi || !this.markKept(m)) continue;
         const x = ox + m.u * k, y = oy + m.v * k;
         if (m.kind === "death") this.cross(x, y, color, 0.95);
         else if (m.kind === "plant") this.defuser(x, y, "#ff5a3c", "");
         else this.dot(x, y, { own, color, slot: -1 }, null, 0.95);
-        const what = m.kind === "kill" ? `${m.who} ✕ ${m.other}` : `${m.who} ${verb[m.kind]}`;
-        this.hits.push({ x, y, mark: m, tip: `<b>${esc(what)}</b><span>${esc(m.match.label)} · R${m.round.n} · ${esc(this.clockAt(m.t, m.round))}${m.where ? " · " + esc(m.where) : ""}</span>` });
+        const what = m.kind === "kill" ? `${m.who} ✕ ${m.other}` : m.kind === "death" && m.other ? `${m.other} ✕ ${m.who}` : `${m.who} ${verb[m.kind]}`;
+        this.hits.push({ x, y, mark: m, tip: `<b>${esc(what)}</b><span>${m.first ? "First kill · " : ""}${esc(m.match.label)} · R${m.round.n} · ${esc(this.clockAt(m.t, m.round))}${m.where ? " · " + esc(m.where) : ""}</span>` });
       }
+    }
+
+    /** Whether a heat map mark is kept by "First kill only" (plants always are). */
+    markKept(m) {
+      return !this.s.heat.first || m.kind === "plant" || m.first;
     }
 
     /** Watch a heat map mark: its round on the replay, from a moment before. */

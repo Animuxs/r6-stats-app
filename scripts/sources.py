@@ -193,10 +193,8 @@ def parse(state: dict[str, Any], name: str, keep_positions: bool = False):
         def read():
             if not _on_this_pc(state):
                 return parse_match(paths)
-            if keep_positions and not parse_cache.kept(paths) \
-                    and not parse_cache.kept(paths, parse_cache.positions_folder()):
-                return parse_cache.parse_and_positions(paths, replay_parser.parse_match_and_positions)[0]
-            return parse_cache.parse(paths, parse_match)
+            both = replay_parser.parse_match_and_positions if keep_positions else None
+            return parse_cache.parse(paths, parse_match, read_both=both)
         state["parsed"][name] = _readable(read)
     return state["parsed"][name]
 
