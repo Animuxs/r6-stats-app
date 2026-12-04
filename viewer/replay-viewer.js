@@ -719,7 +719,7 @@
     renderSide() {
       const s = this.s, side = this.el.side;
       if (s.view === "heat") { side.innerHTML = this.calloutTable(); return; }
-      const m = this.match, r = this.round, geo = m.geo;
+      const m = this.match, r = this.round;
       const kills = (name) => {
         const n = r.events.filter((e) => e.type === "Kill" && e.username === name && e.t <= s.t).length;
         return n ? ` · ${n} kill${n === 1 ? "" : "s"}` : "";
@@ -728,18 +728,8 @@
         const role = r.roles[t];
         const rows = r.players.filter((p) => p.team === t).map((p) => {
           const dead = p.death != null && p.death <= s.t;
-          let where = "";
-          if (dead) where = `✕ ${this.clockAt(p.death)}`;
-          else {
-            const q = posAt(p.samples, s.t, p.hold);
-            if (!q) where = s.view === "replay" ? "not out yet" : "";
-            else {
-              const lvl = levelOf(geo.cuts, q[2]);
-              const [u, v] = this.px(geo, q[0], q[1]);
-              const name = geo.calibrated ? calloutAt(geo.floors[lvl], u / geo.w, v / geo.h) : null;
-              where = (lvl !== s.floor ? geo.floors[lvl].name + " " : "") + (name || "");
-            }
-          }
+          const q = dead ? null : posAt(p.samples, s.t, p.hold);
+          const where = dead ? `✕ ${this.clockAt(p.death)}` : q ? this.placeName(q) : s.view === "replay" ? "not out yet" : "";
           const faded = s.focus.size && !s.focus.has(p.name);
           return `<li tabindex="0" data-act="focus" data-name="${esc(p.name)}" class="${faded ? "r6r-faded" : ""} ${dead ? "r6r-dead" : ""}" title="${esc(p.name)}">${swatch(p)}
             <span class="r6r-name">${esc(p.name)} <small>${esc(p.op)}${kills(p.name)}</small></span><span class="r6r-where">${esc(where)}</span></li>`;
@@ -764,6 +754,14 @@
       const warned = r.warnings.length ? `<p class="r6r-hint">Some of this round couldn't be read: ${esc(r.warnings.join(" "))}</p>` : "";
       const html = teams + `<div class="r6r-card"><h4>${s.view === "trails" ? "Kills and plants" : "Kill feed"}</h4><ol class="r6r-feed">${feed}</ol></div>` + hint + keys + warned;
       if (html !== this.sideHtml) { side.innerHTML = html; this.sideHtml = html; }
+    }
+
+    /** Where a player's position is, for the list and the tips: its callout, after its floor when
+     *  that isn't the floor shown. Named when asked for, not on every frame. */
+    placeName(q) {
+      const geo = this.match.geo, lvl = levelOf(geo.cuts, q[2]), [u, v] = this.px(geo, q[0], q[1]);
+      const name = geo.calibrated ? calloutAt(geo.floors[lvl], u / geo.w, v / geo.h) : null;
+      return (lvl !== this.s.floor ? geo.floors[lvl].name + " " : "") + (name || "");
     }
 
     clockAt(t, r = this.round) {
@@ -990,8 +988,8 @@
       if (!hit) { tip.hidden = true; return; }
       if (hit.tip) tip.innerHTML = hit.tip;
       else {
-        const p = hit.p, m = this.match;
-        tip.innerHTML = `<b style="color:${p.color}">${p.slot + 1} · ${esc(p.name)}</b><span>${esc(p.op)}${p.op ? " · " : ""}${esc(m.teams[p.team])}${hit.where ? " · " + esc(hit.where) : ""}${hit.dead ? " · dead" : ""}</span>`;
+        const p = hit.p, m = this.match, where = this.placeName(hit.q);
+        tip.innerHTML = `<b style="color:${p.color}">${p.slot + 1} · ${esc(p.name)}</b><span>${esc(p.op)}${p.op ? " · " : ""}${esc(m.teams[p.team])}${where ? " · " + esc(where) : ""}${hit.dead ? " · dead" : ""}</span>`;
       }
       tip.hidden = false;
       const W = this.el.stage.clientWidth;
@@ -1208,9 +1206,7 @@
         if (!q) continue;
         const lvl = levelOf(geo.cuts, q[2]);
         const [x, y] = S(q[0], q[1]);
-        const [u, v] = this.px(geo, q[0], q[1]);
-        const where = geo.calibrated ? calloutAt(geo.floors[lvl], u / geo.w, v / geo.h) : null;
-        marks.push({ p, x, y, q, lvl, dead, where: (lvl !== fi ? geo.floors[lvl].name + " " : "") + (where || "") });
+        marks.push({ p, x, y, q, lvl, dead });
       }
       const order = (m) => (m.lvl !== fi ? 0 : m.dead ? 1 : 2);
       marks.sort((a, b) => order(a) - order(b));
@@ -1219,7 +1215,7 @@
         if (m.dead) { if (m.lvl === fi || s.view === "trails") this.cross(m.x, m.y, m.p.color, (m.lvl === fi ? 1 : 0.35) * a); }
         else if (m.lvl !== fi) this.dot(m.x, m.y, m.p, null, 0.5 * a, m.lvl > fi ? "↑" : "↓");
         else this.dot(m.x, m.y, m.p, this.facing(geo, m.q[3]), a);
-        if (m.lvl === fi || !m.dead) this.hits.push({ x: m.x, y: m.y, p: m.p, where: m.where, dead: m.dead });
+        if (m.lvl === fi || !m.dead) this.hits.push({ x: m.x, y: m.y, p: m.p, q: m.q, dead: m.dead });
       }
     }
 
