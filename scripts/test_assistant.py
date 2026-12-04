@@ -282,6 +282,16 @@ class TestEverydayQuestions(unittest.TestCase):
 class TestNeverCrashes(unittest.TestCase):
     """Random and hostile input never raises, always gets words back, and charts always draw."""
 
+    def setUp(self):
+        # a chart reads the appearance saved beside the stats database: throwaway ones, never this PC's real ones
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        for patch in (mock.patch.object(season_stats, "DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch("branding.DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def test_random_questions(self):
         import random
 

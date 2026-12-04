@@ -93,6 +93,16 @@ class TestBuild(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
+    def setUp(self):
+        # a chart draws in the appearance saved beside the stats database: throwaway ones, never this PC's real ones
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        for patch in (mock.patch.object(season_stats, "DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch("branding.DEFAULT_DB_PATH", folder / "stats.db"),
+                      mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def chart(self, text: str):
         return build(parse(text, self.vocab), self.db, self.vocab)
 

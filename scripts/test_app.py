@@ -23,25 +23,34 @@ import parser as replay_parser
 import season_stats
 
 APP = str(Path(__file__).with_name("app.py"))
-_DB_FOLDER = tempfile.mkdtemp()
-_PATCHES = [
-    # the pages' stats database: a throwaway one, never this PC's real one
-    mock.patch.object(season_stats, "DEFAULT_DB_PATH", Path(_DB_FOLDER) / "stats.db"),
-    # and no replay folder is found on this PC, so nothing's parsed unless a test asks for it
-    mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
-    # nor are newer rosters looked for online
-    mock.patch("rosters.update_on_launch"),
-]
+# This module's throwaway folder, made by setUpModule and removed by tearDownModule. Never made on
+# import: run_tests.py imports every test module before it forks its workers, so a folder made then
+# would be shared by every worker, and removed under the others by the first one's tearDownModule.
+_DB_FOLDER: str | None = None
+_PATCHES: list = []
 
 
 def setUpModule():
-    os.makedirs(_DB_FOLDER, exist_ok=True)  # again, if an earlier tearDownModule removed it
+    global _DB_FOLDER
+    _DB_FOLDER = tempfile.mkdtemp()
+    _PATCHES[:] = [
+        # the pages' stats database, and the appearance and league kept beside it: throwaway ones,
+        # never this PC's real ones (branding keeps its own reference)
+        mock.patch.object(season_stats, "DEFAULT_DB_PATH", Path(_DB_FOLDER) / "stats.db"),
+        mock.patch("branding.DEFAULT_DB_PATH", Path(_DB_FOLDER) / "stats.db"),
+        # and the Windows app's data folder: its settings, match-day plans and question reports
+        mock.patch.dict(os.environ, {"LOCALAPPDATA": _DB_FOLDER}),
+        # and no replay folder is found on this PC, so nothing's parsed unless a test asks for it
+        mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
+        # nor are newer rosters looked for online
+        mock.patch("rosters.update_on_launch"),
+    ]
     for patch in _PATCHES:
         patch.start()
 
 
 def tearDownModule():
-    for patch in _PATCHES:
+    for patch in reversed(_PATCHES):
         patch.stop()
     shutil.rmtree(_DB_FOLDER, ignore_errors=True)
 

@@ -4,6 +4,7 @@ its daily refresh), NECC's divisions, the saved league, and the League & Team pa
 import gzip
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta
@@ -325,9 +326,12 @@ class TestSavedLeague(unittest.TestCase):
 class TestLeaguePage(unittest.TestCase):
     def setUp(self):
         folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
         for patch in (mock.patch.object(season_stats, "DEFAULT_DB_PATH", folder / "season_stats.db"),
                       mock.patch.object(branding, "DEFAULT_DB_PATH", folder / "season_stats.db"),
                       mock.patch.object(branding, "local_preferences", return_value=True),
+                      # the Windows app's settings and match-day plans: a throwaway folder, never this PC's
+                      mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)}),
                       mock.patch("parser.find_replay_folders", return_value=[]),  # never this PC's replays
                       mock.patch("rosters.update_on_launch")):  # never online in a test
             patch.start()

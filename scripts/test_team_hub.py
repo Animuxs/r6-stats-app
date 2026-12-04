@@ -1,6 +1,7 @@
 """Two independent browser sessions must share only their authenticated team's data."""
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -18,7 +19,12 @@ class TeamHubTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        for patch in (mock.patch.dict(os.environ, {'R6_TEAM_DATA_DIR': self.temp.name}),
+        # the app's own database, appearance and app-data folder: throwaway ones, never this PC's real ones
+        app_data = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, app_data, True)
+        for patch in (mock.patch.dict(os.environ, {'R6_TEAM_DATA_DIR': self.temp.name, 'LOCALAPPDATA': str(app_data)}),
+                      mock.patch('season_stats.DEFAULT_DB_PATH', app_data / 'stats.db'),
+                      mock.patch('branding.DEFAULT_DB_PATH', app_data / 'stats.db'),
                       mock.patch('parser.find_replay_folders', return_value=[]),
                       mock.patch('rosters.update_on_launch')):
             patch.start()
