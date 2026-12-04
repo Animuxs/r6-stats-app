@@ -307,6 +307,36 @@
     return stops[i].map((c, k) => Math.round(c + (stops[i + 1][k] - c) * u));
   }
 
+  // a heat ramp's colours, 256 steps from least to most time (RGBA: fainter where there was less),
+  // worked out once per ramp rather than for every cell of every picture
+  const SHADES = new Map();
+  function shades(stops) {
+    let lut = SHADES.get(stops);
+    if (!lut) {
+      lut = new Uint8ClampedArray(256 * 4);
+      for (let k = 0; k < 256; k++) lut.set([...ramp(stops, k / 255), Math.round(255 * (0.3 + 0.62 * k / 255))], k * 4);
+      SHADES.set(stops, lut);
+    }
+    return lut;
+  }
+
+  /** A floor's heat as RGBA pixels, one per grid cell (gw by gh), or null if nobody was there:
+   *  blurred, scaled to its busiest cells (the top 1.5% all show as the most) and coloured by `stops`. */
+  function heatPixels(grid, gw, gh, stops) {
+    if (!grid.some((v) => v > 0)) return null;
+    blur(grid, gw, gh, 2);
+    const vals = grid.filter((v) => v > 0).sort();  // a typed array: sorted as numbers
+    const top = vals[Math.floor(vals.length * 0.985)] || vals.at(-1), lut = shades(stops);
+    const px = new Uint8ClampedArray(gw * gh * 4);
+    for (let k = 0; k < grid.length; k++) {
+      const v = Math.min(1, grid[k] / top);
+      if (v < 0.04) continue;
+      const at = Math.round(v * 255) * 4;
+      px[k * 4] = lut[at]; px[k * 4 + 1] = lut[at + 1]; px[k * 4 + 2] = lut[at + 2]; px[k * 4 + 3] = lut[at + 3];
+    }
+    return px;
+  }
+
   // ------------------------------------------------------------- styling --
   const CSS = `
 .r6r { --r6r-bg: var(--bg, #080e19); --r6r-panel: var(--panel, #101d2c); --r6r-row: var(--row, #152437); --r6r-border: var(--border, #293b51);
@@ -840,19 +870,12 @@
       const found = heatCount(geo, matches, { ...h, round: matches.length === 1 ? h.round : "all" }, (m, team) => this.heatTeam(m, team));
       const ramps = HEAT[h.team === "us" ? "ours" : "theirs"];
       const canvases = found.grids.map((g) => {
-        if (!g.some((v) => v > 0)) return null;
-        blur(g, found.gw, found.gh, 2);
-        const vals = Array.from(g).filter((v) => v > 0).sort((x, y) => x - y);
-        const top = vals[Math.floor(vals.length * 0.985)] || vals.at(-1);
+        const px = heatPixels(g, found.gw, found.gh, ramps);
+        if (!px) return null;
         const cv = this.root.ownerDocument.createElement("canvas");
         cv.width = found.gw; cv.height = found.gh;
         const cx = cv.getContext("2d"), img = cx.createImageData(found.gw, found.gh);
-        for (let k = 0; k < g.length; k++) {
-          const v = Math.min(1, g[k] / top);
-          if (v < 0.04) continue;
-          const [cr, cg, cb] = ramp(ramps, v);
-          img.data.set([cr, cg, cb, Math.round(255 * (0.3 + 0.62 * v))], k * 4);
-        }
+        img.data.set(px);
         cx.putImageData(img, 0, 0);
         return cv;
       });
@@ -1352,6 +1375,6 @@
 
   window.R6Replay = {
     mount(element, opts) { return new Viewer(element, opts || {}); },
-    _test: { posAt, lastAt, findMap, levelOf, inZone, calloutAt, readMatch, geometry, timeline, heatCount, inPhase, key, readPrefs },
+    _test: { posAt, lastAt, findMap, levelOf, inZone, calloutAt, readMatch, geometry, timeline, heatCount, heatPixels, inPhase, key, readPrefs },
   };
 })();

@@ -203,6 +203,22 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
   assert.equal(p.death, null, "alive");
 }
 
+// --- a floor's heat picture: nobody there is no picture; the busiest cells are the ramp's last colour
+{
+  const W = 20, H = 20, stops = [[0, 0, 0], [100, 50, 0], [200, 100, 50]], other = [[0, 0, 0], [0, 0, 100], [0, 0, 200]];
+  assert.equal(T.heatPixels(new Float32Array(W * H), W, H, stops), null);
+  const grid = new Float32Array(W * H);
+  grid[10 * W + 10] = 50;                 // a long time on one spot
+  grid[2 * W + 2] = 0.01;                 // a moment far off: too faint to colour
+  const px = T.heatPixels(grid, W, H, stops), at = (x, y) => Array.from(px.slice((y * W + x) * 4, (y * W + x) * 4 + 4));
+  assert.equal(px.length, W * H * 4);
+  assert.deepEqual(at(10, 10), [200, 100, 50, Math.round(255 * 0.92)]);
+  assert.equal(at(2, 2)[3], 0);
+  assert.equal(at(0, 19)[3], 0);
+  const g2 = new Float32Array(W * H); g2[10 * W + 10] = 50;
+  assert.deepEqual(Array.from(T.heatPixels(g2, W, H, other).slice((10 * W + 10) * 4, (10 * W + 10) * 4 + 3)), [0, 0, 200]);
+}
+
 // --- the settings kept from last time: only ones the viewer still has
 {
   assert.deepEqual(T.readPrefs({ speed: 4, trail: "full", labels: true }), { speed: 4, trail: "full", labels: true });
