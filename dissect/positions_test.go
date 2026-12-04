@@ -92,6 +92,7 @@ func TestReadPositions(t *testing.T) {
 		{160, pawnMove(bobID, -4, 5, 3.2)},
 		{640, pawnMove(bobID, -9, 5, 3.2)}, // after bob's death at 8 s: left out
 		{700, pawnMove(aliceID, 6, 2, 0)},
+		{730, pawnMove(aliceID, 6.5, 2, 0)}, // after alice's own death at 10 s: left out
 	}
 	b, offs := fakeReplay(map[uint32][]fakeEntry{
 		recformat.EntityChannel:     entities,
@@ -108,6 +109,7 @@ func TestReadPositions(t *testing.T) {
 	r.Header.Players = []Player{{ID: alice, Username: "alice", TeamIndex: 0}, {ID: bob, Username: "bob", TeamIndex: 1}}
 	r.MatchFeedback = []MatchUpdate{
 		{Type: Kill, Username: "alice", Target: "bob", offset: offs[hud][8]},
+		{Type: Death, Username: "alice", offset: offs[hud][10]},
 		{Type: Other, Message: "no offset"},
 	}
 
@@ -128,7 +130,8 @@ func TestReadPositions(t *testing.T) {
 	if got := p.Players[1].Samples; len(got) != 1 || got[0] != [5]float64{1, -4, 5, 3.2, 0} {
 		t.Errorf("bob: %v", got)
 	}
-	if len(p.Events) != 1 || p.Events[0] != (PositionEvent{T: 8, Type: "Kill", Username: "alice", Target: "bob"}) {
+	if len(p.Events) != 2 || p.Events[0] != (PositionEvent{T: 8, Type: "Kill", Username: "alice", Target: "bob"}) ||
+		p.Events[1] != (PositionEvent{T: 10, Type: "Death", Username: "alice"}) {
 		t.Errorf("events: %+v", p.Events)
 	}
 }

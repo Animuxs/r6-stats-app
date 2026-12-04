@@ -180,6 +180,28 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
   assert.ok(self.rounds[0].events[0].teamkill, "killing themselves isn't a kill either");
 }
 
+// --- a death with no killer (a fall, their own explosive): dead all the same
+{
+  const events = [{ t: 12, type: "Death", username: "Dash" }, { t: 30, type: "Kill", username: "Ace", target: "Cole" }];
+  const m = T.readMatch({ data: { rounds: [round(0, { events })] } }, 0, maps, []);
+  const r = m.rounds[0];
+  assert.equal(r.players.find((p) => p.name === "Dash").death, 12);
+  const mark = T.timeline(r, m.ours).find((x) => x.t === 12);
+  assert.deepEqual([mark.kind, mark.label], ["kill", "Dash died"]);
+  const h = T.heatCount(T.geometry([m]), [m], { round: "all", side: "all", phase: "all", player: "all" }, (mm, team) => team !== mm.ours);
+  const death = h.marks.find((x) => x.who === "Dash");
+  assert.deepEqual([death.kind, death.other, death.first], ["death", "", false]);
+}
+
+// --- names are the replay's: one that's also a JavaScript property is just a name
+{
+  const r = round(0, { events: [] });
+  r.players[3].username = r.positions.players[3].username = "constructor";
+  const p = T.readMatch({ data: r }, 0, maps, []).rounds[0].players.find((x) => x.name === "constructor");
+  assert.equal(p.op, "Mira");
+  assert.equal(p.death, null, "alive");
+}
+
 // --- a map that isn't lined up: a grid around where everyone went, only the floors they were on
 {
   const r = round(0);

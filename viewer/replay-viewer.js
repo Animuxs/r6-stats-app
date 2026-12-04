@@ -104,20 +104,23 @@
 
   function readRound(r, i, match) {
     const pos = r.positions;
-    const ops = Object.fromEntries((r.players || []).map((p) => [p.username, p.operator?.name || ""]));
+    const ops = new Map((r.players || []).map((p) => [p.username, p.operator?.name || ""])); // names are the replay's: a Map, so "constructor" is just a name
     // a kill of someone on the killer's own team (or themselves) is marked: it isn't a kill of theirs
     const team = new Map((pos.players || []).map((p) => [p.username, p.teamIndex]));
     const events = (pos.events || []).map((e) => (e.type === "Kill" && team.has(e.username) && team.get(e.username) === team.get(e.target) ? { ...e, teamkill: true } : e))
       .sort((a, b) => a.t - b.t);
-    const deaths = {};
+    const deaths = new Map(); // killed (a kill's target) or not (a death's username: a fall, their own explosive)
     // data thinned to fewer samples a second (positions.hz) still glides between them
     const hold = Math.max(HOLD, 1.5 / (pos.hz || 5));
-    for (const e of events) if (e.type === "Kill" && e.target && !(e.target in deaths)) deaths[e.target] = e.t;
+    for (const e of events) {
+      const who = e.type === "Kill" ? e.target : e.type === "Death" ? e.username : "";
+      if (who && !deaths.has(who)) deaths.set(who, e.t);
+    }
     const players = (pos.players || []).filter((p) => p.teamIndex === 0 || p.teamIndex === 1).map((p) => {
       const slot = Math.max(0, match.roster[p.teamIndex].indexOf(p.username));
       const own = p.teamIndex === match.ours;
-      return { name: p.username, team: p.teamIndex, slot, own, color: (own ? OURS : THEIRS)[slot % 5], op: ops[p.username] || "",
-        samples: p.samples || [], hold, death: deaths[p.username] ?? null };
+      return { name: p.username, team: p.teamIndex, slot, own, color: (own ? OURS : THEIRS)[slot % 5], op: ops.get(p.username) || "",
+        samples: p.samples || [], hold, death: deaths.get(p.username) ?? null };
     }).sort((a, b) => (a.own === b.own ? 0 : a.own ? -1 : 1) || a.slot - b.slot);
     const clock = pos.clock || [];
     const jumps = [];
@@ -142,6 +145,8 @@
         const team = killer ? killer.team : victim ? 1 - victim.team : -1;
         out.push({ t: e.t, f: e.t / span, kind: e.teamkill || team < 0 ? "kill" : team === ours ? "kill-ours" : "kill-theirs",
           label: `${e.username || "Someone"} ✕ ${e.target || "someone"}${e.teamkill ? " (teamkill)" : ""}` });
+      } else if (e.type === "Death") {
+        out.push({ t: e.t, f: e.t / span, kind: "kill", label: `${e.username || "Someone"} died` });
       } else if (e.type === "DefuserPlantComplete" || e.type === "DefuserDisableComplete") {
         out.push({ t: e.t, f: e.t / span, kind: e.type === "DefuserPlantComplete" ? "plant" : "disable",
           label: `${e.username || "Someone"} ${e.type === "DefuserPlantComplete" ? "planted the defuser" : "disabled the defuser"}` });
@@ -744,11 +749,12 @@
         }).join("");
         return `<div class="r6r-card"><h4>${role ? `<span class="r6r-role ${ROLE[role]}" title="${esc(role)}">${ROLE[role]}</span>` : ""}${esc(m.teams[t])}<small>${t === m.ours ? "your team" : "opponent"}${r.winner === t ? ` · won the round${r.wonBy ? ` (${esc(r.wonBy)})` : ""}` : ""}</small></h4><ul class="r6r-players">${rows}</ul></div>`;
       }).join("");
-      let shown = r.events.filter((e) => e.type === "Kill" || e.type.startsWith("Defuser"));
+      let shown = r.events.filter((e) => e.type === "Kill" || e.type === "Death" || e.type.startsWith("Defuser"));
       shown = s.view === "trails" ? shown : shown.filter((e) => e.t <= s.t).slice(-8).reverse();
       const feed = shown.map((e) => {
         const who = (n) => { const p = r.players.find((x) => x.name === n); return p ? `<b style="color:${p.color}">${esc(n)}</b>` : esc(n || "someone"); };
         const what = e.type === "Kill" ? `${who(e.username)} ✕ ${who(e.target)}${e.teamkill ? " <small>(teamkill)</small>" : e.headshot ? " <small>(headshot)</small>" : ""}`
+          : e.type === "Death" ? `${who(e.username)} died`
           : `${who(e.username)} ${{ DefuserPlantStart: "started planting", DefuserPlantComplete: "planted the defuser", DefuserDisableStart: "started disabling", DefuserDisableComplete: "disabled the defuser" }[e.type] || esc(e.type)}`;
         const defuse = r.planted != null && e.t > r.planted;
         return `<li tabindex="0" data-act="seek" data-t="${e.t}"><time${defuse ? ` class="r6r-defuse" title="Defuser timer"` : ""}>${this.clockAt(e.t)}</time><span>${what}</span></li>`;
