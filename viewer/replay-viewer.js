@@ -362,6 +362,8 @@
 .r6r .r6r-step { padding: 2px 10px; font-size: 1.1rem; line-height: 1; }
 .r6r button:disabled { opacity: .4; cursor: default; border-color: var(--r6r-border); }
 .r6r-time { font: 600 1rem var(--mono, 'IBM Plex Mono', Consolas, monospace); min-width: 104px; text-align: center; font-variant-numeric: tabular-nums; }
+.r6r-alive { font: 600 1rem var(--mono, 'IBM Plex Mono', Consolas, monospace); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.r6r-alive small { color: var(--r6r-dim); font: 400 .75rem system-ui, sans-serif; }
 .r6r-seg { display: inline-flex; }
 .r6r-seg button { border-radius: 0; margin-left: -1px; padding: 5px 9px; }
 .r6r-seg button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
@@ -617,6 +619,8 @@
       if (scrub && this.root.ownerDocument.activeElement !== scrub) scrub.value = s.t;
       const time = c.querySelector(".r6r-time");
       if (time) time.textContent = this.clockLabel();
+      const alive = c.querySelector(".r6r-alive b");
+      if (alive) { const text = this.aliveLabel(); if (alive.textContent !== text) alive.textContent = text; }
       const play = c.querySelector("[data-act=play]");
       if (play && play.dataset.on !== String(s.playing)) {
         play.dataset.on = String(s.playing);
@@ -714,10 +718,18 @@
           <div class="r6r-marks">${marks}</div></div>
         <button data-act="play" data-on="${s.playing}" aria-label="${s.playing ? "Pause" : "Play"}" title="Play or pause (Space)" style="min-width:44px">${s.playing ? "❚❚" : "▶"}</button>
         <span class="r6r-time">${esc(this.clockLabel())}</span>
+        <span class="r6r-alive" title="Players alive: your team v the opponent"><b>${this.aliveLabel()}</b> <small>alive</small></span>
         ${r.action != null ? `<button data-act="to-action" title="Jump to the end of the preparation phase">Action ⏭</button>` : ""}
         <span><span class="r6r-seg-label">Speed</span>${seg("speed", SPEEDS.map((v) => [v, v + "×"]), s.speed)}</span>
         <span><span class="r6r-seg-label">Trails</span>${seg("trail", [["15", "15 s"], ["full", "Full round"], ["off", "Off"]], s.trail)}</span>
         <button data-act="labels" aria-pressed="${s.labels}">Callout names</button>`;
+    }
+
+    /** Players alive now, your team first: "4 v 3". */
+    aliveLabel() {
+      const r = this.round, t = this.s.t, ours = this.match.ours, n = [0, 0];
+      for (const p of r.players) if (p.death == null || p.death > t) n[p.team === ours ? 0 : 1]++;
+      return `${n[0]} v ${n[1]}`;
     }
 
     clockLabel() {

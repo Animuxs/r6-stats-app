@@ -21,7 +21,8 @@ Each player keeps one colour and one number (1-5) for the whole match, so the sh
 still tell players apart when the colours are hard to tell apart.
 
 **Round replay.** The timeline under the scrubber marks the start of the action phase, every kill
-(yours and theirs) and every plant and defuse; click a mark to go to it. Click a player, on the
+(yours and theirs) and every plant and defuse; click a mark to go to it. Beside the clock, how
+many are alive on each side ("4 v 3", your team first); in the list, each player's kills so far. Click a player, on the
 map or in the list, to follow them: the map changes floor with them and, zoomed in, keeps them in
 the middle until you drag it. With the viewer focused:
 
