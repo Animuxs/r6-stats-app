@@ -2,5 +2,8 @@
 # the Windows app only need requirements.txt
 -r requirements.txt
 fastapi>=0.115
+# 1.46 made get_logger's arguments after the name keyword-only, and FastAPI 0.165 still passes
+# them by position, so every request fails; lift this once FastAPI passes them by keyword
+opentelemetry-api<1.46
 uvicorn>=0.30
 python-multipart>=0.0.9  # replay uploads
