@@ -7,7 +7,6 @@ from __future__ import annotations
 import streamlit as st
 
 import replay_view
-from sources import match_label
 from tab import Tab
 from ui import md
 
@@ -28,7 +27,7 @@ class HeatmapsTab(Tab):
             rows = replay_view.match_rows(db)
         chosen = st.multiselect(f"Matches (up to {replay_view.MAX_HEAT_MATCHES})", names, default=names[:DEFAULT_MATCHES],
                                 max_selections=replay_view.MAX_HEAT_MATCHES, key="heat_matches",
-                                format_func=lambda n: match_label(n, rows.get(n)))
+                                format_func=lambda n: source.label(n, rows.get(n)))
         if not chosen:
             st.info("Pick the matches to put on the heat maps: those against one opponent to scout them.")
             return
@@ -38,11 +37,11 @@ class HeatmapsTab(Tab):
             if progress:
                 progress.progress((i + 1) / len(chosen), text=f"Reading where everyone went... {i + 1} of {len(chosen)}")
             if isinstance(found, Exception):
-                problems.append(f"{match_label(name, rows.get(name))}: {found}")
+                problems.append(f"{source.label(name, rows.get(name))}: {found}")
                 continue
             data, more = found
             warnings += more
-            matches.append(replay_view.viewer_match(name, replay_view.thin(data), rows.get(name)))
+            matches.append(replay_view.viewer_match(name, replay_view.thin(data), rows.get(name), source.label(name, rows.get(name))))
         if progress:
             progress.empty()
         if problems:

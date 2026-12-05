@@ -182,8 +182,8 @@ Dashboard:
 - **Replays > Heat maps**: where players spent their time over up to 10
   matches, by map, team, side, phase, round and player, with the time spent at
   each callout. Pick the matches against one opponent to scout them.
-  Bank is lined up with its floor plans; other maps are drawn on a 5 m grid
-  until one of their replays lines them up (see `viewer/README.md`).
+  Bank, Clubhouse, Fortress, Kafe, Nighthaven and Villa are drawn on their floor
+  plans, and other maps on a 5 m grid (see `viewer/README.md`).
 
 ### Your stats database and Ask
 

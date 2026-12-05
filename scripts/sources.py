@@ -35,9 +35,11 @@ import streamlit as st
 import app_info
 import parse_cache
 import parser as replay_parser
+import replay_header
 from file_guard import ReplayScanner
 from parser import ReplayParseError, collect_rec_files, group_by_match, parse_match, replay_source_version
 from events import save_catalog
+from season_stats import GENERIC_TEAM_NAMES
 from stats_db import StatsDB, default_path, nice_time, played_at_from_folder
 
 WORKDIR_PREFIX = "r6-match-"
@@ -424,9 +426,13 @@ class ReplaySource(ABC):
     def picker_label(self, count: int) -> str:
         return f"{count} matches"
 
+    def label(self, name: str, row: dict | None = None) -> str:
+        """Match `name` in a picker; `row` is its StatsDB.match_list row, if it's in your stats."""
+        return match_label(name, row)
+
     def describe(self, name: str, row: dict | None) -> str:
-        """Match `name` in the Dashboard's picker; `row` is its StatsDB.match_list row, if added."""
-        return match_label(name, row) + (" · ✓ added" if row else "")
+        """label(), in the Dashboard's picker: it says which matches are added already."""
+        return self.label(name, row) + (" · ✓ added" if row else "")
 
     def note(self) -> str | None:
         """A line under the picker about where these matches come from."""
@@ -444,6 +450,14 @@ class LoadedSource(ReplaySource):
 
     def matches(self) -> list[str]:
         return sorted(self.state.get("groups") or {}, key=lambda n: match_time(n) or n, reverse=True)
+
+    def label(self, name: str, row: dict | None = None) -> str:
+        """When it was played, the map and who played, from the replay's own header: a match not read
+        or added yet is named like the others. "Dec 2, 8:05 PM · Nighthaven Labs · Lakeside vs Metro Tech"."""
+        files = (self.state.get("groups") or {}).get(name)
+        header = replay_header.read(str(files[0])) if files else {}
+        teams = [t for t in header.get("teams", []) if t.upper() not in GENERIC_TEAM_NAMES]
+        return match_label(name, row or {"map": header.get("map")}) + (f" · {' vs '.join(teams)}" if len(teams) == 2 else "")
 
     def open(self, name: str):
         return parse(self.state, name)

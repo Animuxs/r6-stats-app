@@ -33,8 +33,8 @@ That writes `browser/dist/`:
   `pyodide.asm.wasm`, `python_stdlib.zip`, `pyodide-lock.json`, and the SQLite wheel listed in `build.py`, from
   `https://cdn.jsdelivr.net/pyodide/v0.27.7/full/`) to put them next to it.
 
-The build compiles the parser the first time (`browser/r6-dissect.wasm`); delete that file to
-compile it again after changing `dissect/`. Rebuild after updating the Liquipedia snapshot or
+The build compiles the parser (`browser/r6-dissect.wasm`) the first time, and again whenever
+`dissect/` has changed. Rebuild after updating the Liquipedia snapshot or
 NECC's divisions, since the page carries a copy of both.
 
 ## Limits
@@ -54,8 +54,8 @@ and **Replays** plays its rounds back on the map with the same viewer as the Win
 dotted trail, with kills, deaths and the plant; each round's full trails; and heat maps by side,
 round and player with the time spent at each callout. It holds the matches opened this visit
 (the last 10), so heat maps can cover several; they aren't saved, so open a match again after
-reloading the page. Only Bank is lined up with its floor plans so far; other maps are drawn on a
-5 m grid until they are (see [viewer/README.md](../viewer/README.md)).
+reloading the page. Bank, Clubhouse, Fortress, Kafe, Nighthaven and Villa are drawn on their floor
+plans, and other maps on a 5 m grid (see [viewer/README.md](../viewer/README.md)).
 
 ## Match-day planning
 

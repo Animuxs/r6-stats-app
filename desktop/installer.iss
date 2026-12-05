@@ -4,7 +4,7 @@
 ; desktop shortcuts, and an uninstaller in Settings > Apps.
 
 #ifndef AppRepo
-  #define AppRepo "julio208920/r6-dissect"
+  #define AppRepo "Animuxs/r6-stats-app"
 #endif
 #ifndef AppVersion
   #define AppVersion "0.0.0"

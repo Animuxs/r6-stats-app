@@ -364,7 +364,9 @@ class TestViewerPage(unittest.TestCase):
         bank = replay_view.viewer_match("m", viewer_data())
         chalet = replay_view.viewer_match("m", viewer_data(map_name="ChaletY10"))
         self.assertIsNone(replay_view.map_note([bank]))
-        self.assertIn("Chalet isn't lined up", replay_view.map_note([bank, chalet]))
+        self.assertEqual(replay_view.map_note([bank, chalet]), "Chalet has no floor plans here yet, so it is drawn on a 5 m grid.")
+        lair = replay_view.viewer_match("m", viewer_data(map_name="EmeraldPlains"))
+        self.assertEqual(replay_view.map_note([chalet, lair]), "Chalet and Emerald Plains have no floor plans here yet, so they are drawn on a 5 m grid.")
         self.assertIsNone(replay_view.warnings_note([]))
         self.assertTrue(replay_view.warnings_note(["x" * 400]).endswith("…"))
         names = ["Match-2026-10-02_20-00-00-1", "Match-2026-10-01_20-00-00-1"]

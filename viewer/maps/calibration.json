@@ -1,6 +1,11 @@
 {
-  "about": "Where replay positions land on each map's in-game floor images. world: [a, b, c, d, e, f], so a position (x, y) in metres is at pixel (a*x + b*y + c, d*x + e*y + f) of the floor images. cuts: the heights (z, metres) between one floor and the next, bottom floor first. Made with tools/calibrate.py.",
+  "about": "Where replay positions land on each map's in-game floor images. floors: [a, b, c, d, e, f] for each floor, bottom first, so a position (x, y) in metres is at pixel (a*x + b*y + c, d*x + e*y + f) of that floor's image. cuts: the heights (z, metres) between one floor and the next, bottom floor first. Made with tools/calibrate.py.",
   "maps": {
-    "bank": {"world": [13.2, 0, 1318, 0, -13.2, 513], "cuts": [-2.2, 2.4], "from": "a 5-round Y11S4 match"}
+    "bank": {"floors": [[12.89, 0.0, 1295.88, 0.0, -12.89, 511.28], [13.02, 0.0, 1303.5, 0.0, -13.02, 511.71], [13.16, 0.0, 1311.68, 0.0, -13.16, 512.17]], "cuts": [-1.7, 2.2], "from": "3 match(es), 125736 positions"},
+    "clubhouse": {"floors": [[13.2, 0.0, 1439.24, 0.0, -13.2, 1499.12], [13.37, 0.0, 1466.96, 0.0, -13.37, 1513.96], [13.52, 0.0, 1490.04, 0.0, -13.52, 1526.31]], "cuts": [-2.0, 2.3], "from": "4 match(es), 150299 positions"},
+    "fortress": {"floors": [[16.87, 0.0, 1668.91, 0.0, -16.87, 2093.05], [16.84, 0.0, 1664.02, 0.0, -16.84, 2092.8]], "cuts": [25.0], "from": "1 match(es), 40093 positions"},
+    "kafe": {"floors": [[17.55, 0.0, 653.58, 0.0, -17.55, 258.85], [17.97, 0.0, 674.23, 0.0, -17.97, 258.94], [18.42, 0.0, 695.9, 0.0, -18.42, 259.04]], "cuts": [2.4, 6.8], "from": "2 match(es), 74890 positions"},
+    "nighthaven": {"floors": [[15.44, 0.0, -239.45, 0.0, -15.44, 552.45], [16.26, 0.0, -258.45, 0.0, -16.26, 552.56], [17.18, 0.0, -279.59, 0.0, -17.18, 552.68]], "cuts": [29.9, 34.7], "from": "2 match(es), 85580 positions"},
+    "villa": {"floors": [[12.51, 0.0, -462.61, 0.0, -12.51, 371.03], [12.83, 0.0, -466.74, 0.0, -12.83, 363.99], [13.23, 0.0, -471.77, 0.0, -13.23, 355.43]], "cuts": [8.3, 12.6], "from": "2 match(es), 83574 positions"}
   }
 }

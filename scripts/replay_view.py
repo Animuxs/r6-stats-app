@@ -19,6 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
+from parser import _display_map_name
 from presentation import FONT_CSS, TOKENS_CSS
 from sources import ReplaySource, match_label, match_time
 from ui import md
@@ -115,11 +116,11 @@ def thin(data: dict, hz: int = HEAT_HZ) -> dict:
     return {**data, "rounds": rounds}
 
 
-def viewer_match(name: str, data: dict, row: dict | None = None) -> dict:
+def viewer_match(name: str, data: dict, row: dict | None = None, label: str = "") -> dict:
     """One match for the viewer, from parse_positions' data: your team is the one the stats database
     says (the match's row in StatsDB.match_list), else the team of whoever recorded the replay."""
     ours = row.get("team") if row and row.get("team") in (0, 1) else data.get("ours")
-    return {"id": name, "label": match_label(name, row), "data": {"rounds": data.get("rounds", [])}, "ours": ours}
+    return {"id": name, "label": label or match_label(name, row), "data": {"rounds": data.get("rounds", [])}, "ours": ours}
 
 
 def page(matches: list[dict], view: str = "replay", accent: str | None = None, empty: str = EMPTY) -> str:
@@ -198,14 +199,15 @@ def open_match_name(names: list[str], last_match: dict | None) -> str | None:
 def map_note(matches: list[dict]) -> str | None:
     """A line about maps that aren't lined up with their floor images yet (drawn on a grid)."""
     catalog = maps()
-    lined_up = {map_key(n) for e in catalog.get("maps", []) if e.get("world")
+    lined_up = {map_key(n) for e in catalog.get("maps", []) if e.get("floors")
                 for n in [e.get("id"), e.get("name"), *(e.get("aliases") or [])]}
-    grid = sorted({re.sub(r"Y\d+(S\d+)?$", "", round_map(r)) for m in matches for r in m["data"].get("rounds", [])
+    grid = sorted({_display_map_name(round_map(r)) for m in matches for r in m["data"].get("rounds", [])
                    if round_map(r) and map_key(round_map(r)) not in lined_up})
     if not grid:
         return None
-    return (f"{', '.join(grid)} isn't lined up with its floor plans yet, so it's drawn on a 5 m grid. "
-            "Bank is lined up; each other map needs one Year 11 replay played on it (see viewer/README.md).")
+    one = len(grid) == 1
+    return (f"{' and '.join(filter(None, [', '.join(grid[:-1]), grid[-1]]))} {'has' if one else 'have'} no floor plans here yet, "
+            f"so {'it is' if one else 'they are'} drawn on a 5 m grid.")
 
 
 def warnings_note(warnings: list[str]) -> str | None:
