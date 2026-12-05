@@ -1911,11 +1911,12 @@ def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[st
             "missing": [p for p in roster if p.casefold() not in found]}
 
 
-def operator_table(db: StatsDB, player: str) -> list[dict[str, Any]]:
-    """Every operator a player has played, most played first, over all their matches."""
+def operator_table(db: StatsDB, player: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    """Every operator a player has played, most played first, over all their matches (or only match_ids)."""
     vocab = Vocab.from_db(db)
     q = Query(kind="rank", group="operator", who="players", players=[player.casefold()], most_played=True)
-    rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs"], "operator", level="round")
+    rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs"], "operator", ids=match_ids,
+                      level="round")
     return [{"Operator": r["key"], "Rounds": r["rounds"], "Round win %": _value(r["win_rate"], "pct"),
              "K/D": _value(r["kd"], "ratio"), "KPR": _value(r["kpr"], "ratio"), "Headshot %": _value(r["hs"], "pct")}
             for r in rows]

@@ -4,6 +4,7 @@ player_profile.py
 What the Players tab shows, worked out from the stats database: one player's profile (their
 numbers over every match, recent form, best maps, operators, attack and defense), and two players
 side by side (who's ahead on each stat, and their record playing together and against each other).
+Each of them can be over only some matches (match_ids: the game days, the playoffs...); None is every one.
 
 Every number comes from the same SQL as Ask (ask_engine.METRICS), so a stat here always matches
 the answer to the same question on Ask.
@@ -40,6 +41,7 @@ class Profile:
     bests: list[dict[str, Any]] = field(default_factory=list)      # personal bests, see bests()
     opponents: list[dict[str, Any]] = field(default_factory=list)  # their record against each team, most played first
     streak: Streaks | None = None
+    match_ids: list[str] | None = None  # the matches it's over: None for every one they're in
 
     @property
     def matches(self) -> int:
@@ -48,6 +50,14 @@ class Profile:
     def show(self, key: str) -> str:
         """A stat as the app shows it ("1.24", "61%", "+3", "—")."""
         return fmt(self.stats.get(key), METRICS[key].kind)
+
+
+def _only(alias: str, match_ids: list[str] | None) -> tuple[str, list[str]]:
+    """What keeps a query to match_ids: the " AND ... IN (...)" for its WHERE, on the table called `alias`, and its
+    parameters. Nothing for None (every match), and no match at all for none."""
+    if match_ids is None:
+        return "", []
+    return f" AND {alias}.match_id IN ({', '.join('?' * len(match_ids)) or 'NULL'})", list(match_ids)
 
 
 def _match_stats(db: StatsDB, where: str, params: list[Any], keys: list[str]) -> dict[str, Any]:
@@ -59,20 +69,18 @@ def _match_stats(db: StatsDB, where: str, params: list[Any], keys: list[str]) ->
 
 def stats_for(db: StatsDB, key: str, match_ids: list[str] | None = None) -> dict[str, Any]:
     """A player's numbers over every match they're in (or only `match_ids`)."""
-    where, params = "t.player_key = ?", [key]
-    if match_ids is not None:
-        where += f" AND t.match_id IN ({', '.join('?' * len(match_ids)) or 'NULL'})"
-        params += match_ids
-    return _match_stats(db, where, params, COMPARE)
+    only, ids = _only("t", match_ids)
+    return _match_stats(db, "t.player_key = ?" + only, [key, *ids], COMPARE)
 
 
-def form(db: StatsDB, key: str, count: int = FORM_MATCHES) -> list[dict[str, Any]]:
+def form(db: StatsDB, key: str, count: int = FORM_MATCHES, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """The player's newest matches, newest first: when, the map, the result and their numbers."""
+    only, ids = _only("t", match_ids)
     rows = db.query(
-        """SELECT m.match_id, m.played_at, m.map, m.score0, m.score1, t.team, t.won, t.kills, t.deaths,
-                  t.assists, t.rounds, t.rating
-           FROM match_players t JOIN matches m ON m.match_id = t.match_id
-           WHERE t.player_key = ? ORDER BY m.played_at DESC, m.match_id DESC LIMIT ?""", (key, count))
+        f"""SELECT m.match_id, m.played_at, m.map, m.score0, m.score1, t.team, t.won, t.kills, t.deaths,
+                   t.assists, t.rounds, t.rating
+            FROM match_players t JOIN matches m ON m.match_id = t.match_id
+            WHERE t.player_key = ?{only} ORDER BY m.played_at DESC, m.match_id DESC LIMIT ?""", [key, *ids, count])
     out = []
     for r in rows:
         mine, theirs = (r["score0"], r["score1"]) if r["team"] == 0 else (r["score1"], r["score0"])
@@ -100,35 +108,41 @@ def form_trend(rows: list[dict[str, Any]]) -> str | None:
     return "steady"
 
 
-def maps(db: StatsDB, key: str, min_matches: int = MIN_MAP_MATCHES) -> list[dict[str, Any]]:
+def maps(db: StatsDB, key: str, min_matches: int = MIN_MAP_MATCHES,
+         match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """Each map the player has played at least min_matches times, best win rate first (then K/D)."""
+    only, ids = _only("t", match_ids)
     rows = db.query(
         f"""SELECT m.map AS map, {METRICS['matches'].match_sql} AS matches, {METRICS['win_rate'].match_sql} AS win_rate,
                    {METRICS['kd'].match_sql} AS kd, {METRICS['eps'].match_sql} AS eps
             FROM match_players t JOIN matches m ON m.match_id = t.match_id
-            WHERE t.player_key = ? AND m.map IS NOT NULL GROUP BY m.map HAVING COUNT(*) >= ?""", (key, min_matches))
+            WHERE t.player_key = ?{only} AND m.map IS NOT NULL GROUP BY m.map HAVING COUNT(*) >= ?""",
+        [key, *ids, min_matches])
     rows.sort(key=lambda r: (-(r["win_rate"] or 0), -(r["kd"] or 0), r["map"]))
     return [{"Map": r["map"], "Matches": r["matches"], "Win %": _round(r["win_rate"], 0), "K/D": _round(r["kd"], 2),
              "EPS": _round(r["eps"], 0)} for r in rows]
 
 
-def operators(db: StatsDB, key: str, limit: int = 5) -> list[dict[str, Any]]:
+def operators(db: StatsDB, key: str, limit: int = 5, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """The operators the player picks most, with how they do on each."""
+    only, ids = _only("t", match_ids)
     rows = db.query(
         f"""SELECT t.operator AS operator, t.side AS side, COUNT(*) AS rounds,
                    {METRICS['win_rate'].round_sql} AS win_rate, {METRICS['kd'].round_sql} AS kd
-            FROM round_players t WHERE t.player_key = ? AND t.operator IS NOT NULL
-            GROUP BY t.operator ORDER BY rounds DESC, t.operator LIMIT ?""", (key, limit))
+            FROM round_players t WHERE t.player_key = ?{only} AND t.operator IS NOT NULL
+            GROUP BY t.operator ORDER BY rounds DESC, t.operator LIMIT ?""", [key, *ids, limit])
     return [{"Operator": r["operator"], "Side": {"attack": "⚔ Attack", "defense": "♜ Defense"}.get(r["side"], ""),
              "Rounds": r["rounds"], "Round win %": _round(r["win_rate"], 0), "K/D": _round(r["kd"], 2)} for r in rows]
 
 
-def sides(db: StatsDB, key: str) -> dict[str, dict[str, Any]]:
+def sides(db: StatsDB, key: str, match_ids: list[str] | None = None) -> dict[str, dict[str, Any]]:
     """The player's attack and defense: rounds, round win %, K/D and KOST on each."""
+    only, ids = _only("t", match_ids)
     rows = db.query(
         f"""SELECT t.side AS side, COUNT(*) AS rounds, {METRICS['win_rate'].round_sql} AS win_rate,
                    {METRICS['kd'].round_sql} AS kd, {METRICS['kost'].round_sql} AS kost
-            FROM round_players t WHERE t.player_key = ? AND t.side IN ('attack', 'defense') GROUP BY t.side""", (key,))
+            FROM round_players t WHERE t.player_key = ?{only} AND t.side IN ('attack', 'defense') GROUP BY t.side""",
+        [key, *ids])
     return {r["side"]: {"rounds": r["rounds"], "win_rate": r["win_rate"], "kd": r["kd"], "kost": r["kost"]}
             for r in rows}
 
@@ -179,33 +193,34 @@ def _count(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-def bests(db: StatsDB, key: str) -> list[dict[str, Any]]:
+def bests(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """The player's best single matches (most kills, best EPS, ...), and their career totals of
     the rare things (aces, clutches): [{"label", "value", "match_id", "when", "map"}]. A best of
     nothing (no entry kills in any match) isn't one, so it's left out."""
+    only, ids = _only("t", match_ids)
     out = []
     for label, order, shown in _BESTS:
         rows = db.query(
             f"""SELECT t.match_id, t.kills, t.deaths, t.entry_kills, t.multikills, t.rating, m.played_at, m.map,
                        {order} AS best
                 FROM match_players t JOIN matches m ON m.match_id = t.match_id
-                WHERE t.player_key = ? AND t.rounds >= ? ORDER BY best DESC, m.played_at DESC LIMIT 1""",
-            (key, MIN_BEST_ROUNDS))
+                WHERE t.player_key = ?{only} AND t.rounds >= ? ORDER BY best DESC, m.played_at DESC LIMIT 1""",
+            [key, *ids, MIN_BEST_ROUNDS])
         if rows and rows[0]["best"]:
             r = rows[0]
             out.append({"label": label, "value": shown(r), "match_id": r["match_id"], "when": nice_day(r["played_at"]),
                         "map": r["map"] or ""})
     # the best single round: most kills, the newest if it's happened more than once
-    rounds = db.query("SELECT r.round, r.kills, r.operator, m.played_at, m.map FROM round_players r "
-                      "JOIN matches m ON m.match_id = r.match_id WHERE r.player_key = ? AND r.kills >= 2 "
-                      "ORDER BY r.kills DESC, m.played_at DESC LIMIT 1", (key,))
+    rounds = db.query("SELECT t.round, t.kills, t.operator, m.played_at, m.map FROM round_players t "
+                      f"JOIN matches m ON m.match_id = t.match_id WHERE t.player_key = ?{only} AND t.kills >= 2 "
+                      "ORDER BY t.kills DESC, m.played_at DESC LIMIT 1", [key, *ids])
     if rounds:
         r = rounds[0]
         as_op = f" as {r['operator']}" if r["operator"] else ""
         out.append({"label": "Most kills in a round", "value": f"{_count(r['kills'], 'kill')}{as_op}",
                     "match_id": None, "when": f"{nice_day(r['played_at'])}, round {r['round']}", "map": r["map"] or ""})
     totals = db.query("SELECT SUM(kills >= 5) AS aces, SUM(clutch IS NOT NULL) AS clutches, MAX(clutch) AS biggest "
-                      "FROM round_players WHERE player_key = ?", (key,))[0]
+                      f"FROM round_players t WHERE t.player_key = ?{only}", [key, *ids])[0]
     if totals["aces"]:
         out.append({"label": "Aces", "value": _count(totals["aces"], "ace"),
                     "match_id": None, "when": "", "map": ""})
@@ -215,15 +230,16 @@ def bests(db: StatsDB, key: str) -> list[dict[str, Any]]:
     return out
 
 
-def against(db: StatsDB, key: str) -> list[dict[str, Any]]:
+def against(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """The player's record and K/D against each team they've played, by name (not "Team A" or "Blue"),
     most played first."""
+    only, ids = _only("t", match_ids)
     rows = db.query(
         f"""SELECT {DIMS['opponent'].sql} AS opponent, {METRICS['matches'].match_sql} AS matches,
                    {METRICS['wins'].match_sql} AS wins, {METRICS['losses'].match_sql} AS losses,
                    {METRICS['kd'].match_sql} AS kd, {METRICS['eps'].match_sql} AS eps
             FROM match_players t JOIN matches m ON m.match_id = t.match_id
-            WHERE t.player_key = ? GROUP BY 1 ORDER BY matches DESC, opponent""", (key,))
+            WHERE t.player_key = ?{only} GROUP BY 1 ORDER BY matches DESC, opponent""", [key, *ids])
     return [{"Opponent": r["opponent"], "Matches": r["matches"], "Record": f"{r['wins']}–{r['losses']}",
              "Win %": _round(rate(r["wins"], r["wins"] + r["losses"]), 0), "K/D": _round(r["kd"], 2),
              "EPS": _round(r["eps"], 0)}
@@ -235,14 +251,14 @@ GOAL_STATS = ["kd", "eps", "kpr", "hs", "kost", "survival", "entry", "win_rate",
 GOAL_MATCHES = 10  # a goal is measured over the newest this many matches
 
 
-def goal_progress(db: StatsDB, key: str) -> list[dict[str, Any]]:
-    """A player's goals, each with their number over the newest GOAL_MATCHES matches and whether it's met:
-    [{"key", "label", "target", "value", "shown", "target_shown", "met", "progress" (0-1)}]."""
+def goal_progress(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    """A player's goals, each with their number over the newest GOAL_MATCHES matches (of match_ids, if given) and
+    whether it's met: [{"key", "label", "target", "value", "shown", "target_shown", "met", "progress" (0-1)}]."""
     key = key.casefold()
     goals = db.goals(key)
     if not goals:
         return []
-    recent = [r["match_id"] for r in form(db, key, GOAL_MATCHES)]
+    recent = [r["match_id"] for r in form(db, key, GOAL_MATCHES, match_ids)]
     numbers = stats_for(db, key, recent) if recent else {}
     out = []
     for stat, target in goals.items():
@@ -261,14 +277,23 @@ def goal_progress(db: StatsDB, key: str) -> list[dict[str, Any]]:
     return out
 
 
-def profile(db: StatsDB, key: str) -> Profile:
-    """Everything the Players tab shows about one player."""
+def results(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[int | None]:
+    """The player's results, newest first: 1 won, 0 lost, None a draw (what streaks() reads)."""
+    only, ids = _only("t", match_ids)
+    return [r["won"] for r in db.query(f"SELECT t.won FROM match_players t JOIN matches m ON m.match_id = t.match_id "
+                                       f"WHERE t.player_key = ?{only} ORDER BY m.played_at DESC, m.match_id",
+                                       [key, *ids])]
+
+
+def profile(db: StatsDB, key: str, match_ids: list[str] | None = None) -> Profile:
+    """Everything the Players tab shows about one player, over every match they're in (or only `match_ids`)."""
     key = key.casefold()
     name = db.players().get(key, key)
-    results = [m["won"] for m in db.match_list(key) if m.get("player")]
-    return Profile(key, name, stats_for(db, key), form=form(db, key), maps=maps(db, key), operators=operators(db, key),
-                   sides=sides(db, key), bests=bests(db, key), streak=streaks(results) if results else None,
-                   opponents=against(db, key))
+    won = results(db, key, match_ids)
+    return Profile(key, name, stats_for(db, key, match_ids), form=form(db, key, match_ids=match_ids),
+                   maps=maps(db, key, match_ids=match_ids), operators=operators(db, key, match_ids=match_ids),
+                   sides=sides(db, key, match_ids), bests=bests(db, key, match_ids),
+                   streak=streaks(won) if won else None, opponents=against(db, key, match_ids), match_ids=match_ids)
 
 
 def _round(value: float | None, digits: int) -> float | int | None:
@@ -313,13 +338,15 @@ class Shared:
         return rate(self.together_record[0], sum(self.together_record))
 
 
-def shared(db: StatsDB, a: str, b: str) -> Shared:
-    """The matches two players were both in, split into teammates and opponents."""
+def shared(db: StatsDB, a: str, b: str, match_ids: list[str] | None = None) -> Shared:
+    """The matches two players were both in (of match_ids, if given), split into teammates and opponents."""
+    only, ids = _only("x", match_ids)
     rows = db.query(
-        """SELECT x.match_id, x.team = y.team AS same, x.won AS won
-           FROM match_players x JOIN match_players y ON y.match_id = x.match_id AND y.player_key = ?
-           JOIN matches m ON m.match_id = x.match_id
-           WHERE x.player_key = ? ORDER BY m.played_at DESC, m.match_id DESC""", (b.casefold(), a.casefold()))
+        f"""SELECT x.match_id, x.team = y.team AS same, x.won AS won
+            FROM match_players x JOIN match_players y ON y.match_id = x.match_id AND y.player_key = ?
+            JOIN matches m ON m.match_id = x.match_id
+            WHERE x.player_key = ?{only} ORDER BY m.played_at DESC, m.match_id DESC""",
+        [b.casefold(), a.casefold(), *ids])
     together = [r["match_id"] for r in rows if r["same"]]
     against = [r["match_id"] for r in rows if not r["same"]]
     t_won = sum(1 for r in rows if r["same"] and r["won"] == 1)
@@ -333,7 +360,7 @@ def verdict(a: Profile, b: Profile, rows: list[dict[str, Any]]) -> str:
     """One line on who comes out ahead, in plain words."""
     lead_a, lead_b = score(rows)
     if not a.matches or not b.matches:
-        return "One of them has no matches yet, so there's nothing to compare."
+        return "One of them has no matches among these, so there's nothing to compare."
     if lead_a == lead_b:
         return f"Dead even: {a.name} and {b.name} each lead {lead_a} of the stats."
     first, second, lead, trail = (a, b, lead_a, lead_b) if lead_a > lead_b else (b, a, lead_b, lead_a)

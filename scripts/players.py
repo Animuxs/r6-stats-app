@@ -1,11 +1,13 @@
 """The Players tab: one player's profile over every match they're in (headline numbers, recent
 form, best maps, operators, attack and defense), or two players side by side: who's ahead on each
-stat, and their record together and against each other. The numbers come from player_profile.py."""
+stat, and their record together and against each other. The match type, league or tournament and
+stage buttons keep it all to some of those matches. The numbers come from player_profile.py."""
 
 from __future__ import annotations
 
 import streamlit as st
 
+import match_types
 from ask_engine import METRICS, fmt
 from branding import current_theme
 from player_profile import GOAL_MATCHES, GOAL_STATS, HEADLINE, comparison, form_trend, goal_progress, profile, shared, verdict
@@ -70,26 +72,28 @@ class PlayersTab(Tab):
                 self.session.set("players_second", NOBODY)
             second = right.selectbox("Compare with", others, key="players_second",
                                      format_func=lambda k: "Nobody: just this player" if k == NOBODY else label(k))
-            a = profile(db, first)
-            if second and second != NOBODY:
-                b = profile(db, second)
-                both = shared(db, first, second)
-                self.compare(a, b, both)
+            pair = [first] + ([second] if second and second != NOBODY else [])
+            # the buttons offer the types, tournaments and stages of the matches either of them is in
+            ids, picked = match_types.scope(db.team_matches(pair, 1), "players")
+            a = profile(db, first, ids)
+            if len(pair) > 1:
+                self.compare(a, profile(db, second, ids), shared(db, first, second, ids), picked)
             else:
-                self.one(a)
+                self.one(a, picked)
 
     # ------------------------------------------------------------- one player --
-    def one(self, p) -> None:
+    def one(self, p, picked: str = "") -> None:
+        """One player's profile; `picked` says which matches it's over ("Scrim · Playoffs"; "" for all of them)."""
         if not p.matches:
             st.info(md(f"{p.name} isn't in any of your matches."))
             return
-        st.caption(md(f"{p.name} over {p.matches} match{'es' if p.matches != 1 else ''} "
-                      f"and {p.stats.get('rounds') or 0} rounds."))
+        matches, rounds = f"{p.matches} match{'es' if p.matches != 1 else ''}", f"{p.stats.get('rounds') or 0} rounds"
+        also = f" · {picked}" if picked else ""
+        st.caption(md(f"{p.name} over {matches} and {rounds}{also}."))
         for row in (HEADLINE[:4], HEADLINE[4:]):
             for col, key in zip(st.columns(len(row)), row):
                 col.metric(METRICS[key].label, p.show(key))
-        card = player_card_png(p.name, f"{p.matches} match{'es' if p.matches != 1 else ''} · "
-                                       f"{p.stats.get('rounds') or 0} rounds",
+        card = player_card_png(p.name, f"{matches} · {rounds}{also}",
                                [(METRICS[k].label, p.show(k)) for k in HEADLINE],
                                [(b["label"], b["value"]) for b in p.bests], current_theme()["primary"])
         st.download_button("⬇ Player card", card, file_name=f"{p.key}_player_card.png", mime="image/png",
@@ -113,7 +117,7 @@ class PlayersTab(Tab):
                                    f"K/D {fmt(numbers['kd'], 'ratio')} · KOST {fmt(numbers['kost'], 'pct')}")
         with bests:
             self.bests(p)
-            self.goals(p)
+            self.goals(p, picked)
         with play:
             maps, ops = st.columns(2)
             with maps:
@@ -159,13 +163,14 @@ class PlayersTab(Tab):
                 where = " · ".join(x for x in (best["when"], best["map"]) if x)
                 col.metric(best["label"], best["value"], help=where or None)
 
-    def goals(self, p) -> None:
-        """The player's goals, each measured over their newest matches, and a form to set or clear one."""
+    def goals(self, p, picked: str = "") -> None:
+        """The player's goals, each measured over their newest matches (of the ones picked), and a form to set or
+        clear one."""
         st.markdown("**Goals**")
         with self.stats() as db:
-            progress = goal_progress(db, p.key)
+            progress = goal_progress(db, p.key, p.match_ids)
         if progress:
-            st.caption(f"Measured over {md(p.name)}'s last {GOAL_MATCHES} matches.")
+            st.caption(md(f"Measured over {p.name}'s last {GOAL_MATCHES} matches{f' ({picked})' if picked else ''}."))
         for goal in progress:
             mark = "✅" if goal["met"] else "🎯"
             text, clear = st.columns([5, 1], vertical_alignment="center")
@@ -180,8 +185,11 @@ class PlayersTab(Tab):
             save.form_submit_button("Save goal", on_click=_save_goal, args=(p.key,))
 
     # ------------------------------------------------------------ two players --
-    def compare(self, a, b, both) -> None:
+    def compare(self, a, b, both, picked: str = "") -> None:
+        """Two players side by side; `picked` says which matches it's over ("Scrim · Playoffs"; "" for all of them)."""
         rows = comparison(a, b)
+        if picked:
+            st.caption(md(f"Both over their matches picked above: {picked}."))
         st.markdown(md(verdict(a, b, rows)))
         mark = lambda r, i: "✅ " if r["leader"] == i else ""  # noqa: E731
         # the columns are named after the players, so one named "Stat" still gets a column of their own

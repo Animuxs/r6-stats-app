@@ -676,6 +676,23 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(list(table.columns[:2]), ["Operator", "Side"])
         self.assertEqual(dict(zip(table["Operator"], table["Side"])), {"Ash": "⚔\ufe0e Attack", "Jäger": "♜ Defense"})
 
+    def test_operators_over_the_matches_picked(self):
+        from metrics_engine import compute_match_metrics
+        from sample_data import SAMPLE_MATCH
+        from stats_db import StatsDB
+
+        at = with_matches(run_app())
+        with StatsDB() as db:
+            db.set_type(["demo-0"], "Scrim")
+        at.switch_page("operators.py").run()
+        self.assertEqual(at.pills(key="operators_types").options, ["Scrim", "Ranked"])
+        at = at.pills(key="operators_types").set_value("Scrim").run()
+        self.assertFalse(at.exception)
+        table = at.dataframe[0].value
+        picked = Counter(rb.operator for rb in compute_match_metrics(SAMPLE_MATCH)["Fabian"].round_breakdown)
+        self.assertEqual(dict(zip(table["Operator"], table["Rounds"])), dict(picked))  # the one scrim, not both
+        self.assertTrue(any("over their matches picked above (Scrim)" in c.value for c in at.caption))
+
     def test_operators_in_the_open_match(self):
         from sample_data import SAMPLE_MATCH, TEAM0, TEAM1
 

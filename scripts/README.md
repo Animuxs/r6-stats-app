@@ -118,7 +118,9 @@ Dashboard:
   it's trending up or down, personal bests down to the best single round, best
   maps, top operators, attack vs defense), or two
   players side by side under **Compare with**: who's ahead on each stat, and
-  their record as teammates and against each other. **Goals** on a profile: pick
+  their record as teammates and against each other. The **match type**,
+  **league or tournament** and **stage** buttons keep all of it to those matches:
+  a player's game days, one tournament, the playoffs. **Goals** on a profile: pick
   a stat and a target ("K/D 1.20") and see how the last 10 matches measure up;
   ask the assistant "my goals" too.
   **Player card** downloads a profile as a PNG in your Team Theme's color, to
@@ -141,7 +143,8 @@ Dashboard:
   **league or tournament** they were for. Type a name of your own for any of
   them. The event is never guessed from the date, so a tournament played during a
   league stays separate. The Dashboard asks too when you add a match. Then
-  one click on Match History, a team, a season or the map pool shows just those,
+  one click on Match History, Players, Operator Analytics, a team, a season or the
+  map pool shows just those,
   and Ask and Charts understand them ("our record in playoffs", "win rate by stage").
 - **A season, any way you like**: Build a team and Season teams list the whole
   season by day, match type, stage, league or tournament, opponent, map, month or
@@ -182,7 +185,8 @@ Dashboard:
   on a side to be called best or worst). Its strongest and weakest maps (2+ maps
   played) help with a veto, and **Sites on** breaks one map down site by site.
 - **Operator Analytics**: each operator's rounds, round win rate, K/D, KPR and
-  headshot rate over **All matches** (for any player), or picks and site win
+  headshot rate over **All matches** (for any player; the match type, league or
+  tournament and stage buttons keep it to those matches), or picks and site win
   rates for every player in **This match** (the Dashboard's match, or your
   newest one).
 - **Replays > Round replay**: a match's rounds played back on the map, from

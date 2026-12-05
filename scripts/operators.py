@@ -1,10 +1,12 @@
 """Operator Analytics: how each operator does, over all of a player's matches (from the stats
-database) or in the match open on the Dashboard."""
+database; the match type, league or tournament and stage buttons keep it to some of them) or in the
+match open on the Dashboard."""
 
 from __future__ import annotations
 
 import streamlit as st
 
+import match_types
 from ask_engine import operator_table
 from metrics_engine import side_label
 from operator_stats import match_operator_rows
@@ -79,13 +81,15 @@ class OperatorsTab(Tab):
             keys = sorted(players, key=lambda k: (k != (me or "").casefold(), players[k].casefold()))
             player = st.selectbox("Player", keys,
                                   format_func=lambda k: players[k] + (" (you)" if players[k] == me else ""))
-            sides = operator_sides(db, player)
+            ids, picked = match_types.scope(db.team_matches([player], 1), "operators")
+            sides = operator_sides(db, player)  # an operator's side is the same in every match
             table = [{"Operator": r["Operator"], "Side": sides.get(r["Operator"], ""),
-                      **{k: v for k, v in r.items() if k != "Operator"}} for r in operator_table(db, player)]
+                      **{k: v for k, v in r.items() if k != "Operator"}} for r in operator_table(db, player, ids)]
+        over = f"their matches picked above ({picked})" if picked else "all their matches"
         if not table:
-            st.info(f"No operator picks recorded for {md(players[player])}.")
+            st.info(md(f"No operator picks recorded for {players[player]} over {over}."))
             return
-        st.caption(f"{md(players[player])}'s operators over all their matches, most played first.")
+        st.caption(md(f"{players[player]}'s operators over {over}, most played first."))
         st.dataframe(table, hide_index=True, column_config={
             "Round win %": st.column_config.NumberColumn(format="%.0f%%"),
             "Headshot %": st.column_config.NumberColumn(format="%.0f%%"),

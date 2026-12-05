@@ -7,10 +7,11 @@ from __future__ import annotations
 import copy
 import random
 import unittest
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from ask_engine import Vocab, ask, fmt, interpret, suggestions, team_report
+from ask_engine import Vocab, ask, fmt, interpret, operator_table, suggestions, team_report
 from metrics_engine import compute_match_metrics, round_eps
 from stats_db import StatsDB, nice_day, nice_time
 
@@ -659,6 +660,14 @@ class TestTypesAndStages(unittest.TestCase):
                                 ("my kills in the swiss stage", self.game_days[:1])):
             with self.subTest(question=question):
                 self.assertEqual(self.ask(question).rows[0]["Kills"], truth(["Alpha.TAG"], names)["Alpha.TAG"].kills)
+
+    def test_operators_over_some_matches(self):
+        """Operator Analytics with only the scrims picked: each operator's rounds in those matches alone."""
+        picks = Counter(rnd["operators"]["Alpha.TAG"] for name in self.scrims for rnd in MATCHES[name]["rounds"])
+        ids = [MATCHES[name]["match_id"] for name in self.scrims]
+        self.assertEqual({r["Operator"]: r["Rounds"] for r in operator_table(self.db, "alpha.tag", ids)}, picks)
+        self.assertEqual(operator_table(self.db, "Alpha.TAG", None), operator_table(self.db, "Alpha.TAG"))
+        self.assertEqual(operator_table(self.db, "Alpha.TAG", []), [])  # none picked: no operators
 
     def test_a_type_or_stage_nothing_has(self):
         for question, name in (("my kd in practice", "Practice"), ("my kd in round robin", "Round robin"),

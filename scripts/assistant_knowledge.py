@@ -100,7 +100,8 @@ GUIDE: list[Topic] = [
           "Every match can be a type (Game day, Scrim, Practice, Ranked, Casual or your own), a stage of the season "
           "(Regular season, Swiss stage, Play-ins, Playoffs: Finals...) and part of a **league or tournament**. Tick "
           "matches on **Match History** and pick **Set match type**, or set it when you add a match on the Dashboard. "
-          "Then one click shows just those on Match History and Team Analytics, and Ask and Charts understand them: "
+          "Then one click shows just those on Match History, Players, Operator Analytics and Team Analytics, and Ask "
+          "and Charts understand them: "
           "“our record in playoffs”.",
           "history", ("My record in scrims", "Win rate by stage")),
     Topic("teams", "Team Analytics",

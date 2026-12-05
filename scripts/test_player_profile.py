@@ -4,6 +4,7 @@ on small made-up databases where the right answer is easy to see."""
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 
 import demo_season
 import player_profile as pp
@@ -67,6 +68,58 @@ class TestDemoSeason(unittest.TestCase):
         rows = pp.comparison(p, pp.profile(self.db, self.me))
         self.assertEqual(pp.score(rows), (0, 0))
         self.assertIn("no matches", pp.verdict(p, pp.profile(self.db, self.me), rows))
+
+
+class TestSomeMatches(unittest.TestCase):
+    """A profile over only some matches (the buttons on the Players tab: scrims, a tournament, the playoffs):
+    every part of it over those matches alone, the same numbers as Ask's for them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.db = StatsDB(":memory:")
+        demo_season.load(cls.db)  # three scrims and nine game days
+        cls.me = cls.db.me().casefold()
+        cls.mate = cls.db.teammates(cls.me, 1)[0][0]
+        cls.scrims = [m["match_id"] for m in cls.db.match_list(cls.me) if m["player"] and m["type"] == "Scrim"]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_every_part_is_over_those_matches(self):
+        p = pp.profile(self.db, self.me, self.scrims)
+        self.assertEqual((p.matches, p.match_ids), (3, self.scrims))
+        rounds = self.db.query(f"SELECT COUNT(*) AS n FROM round_players WHERE player_key = ? AND match_id IN "
+                               f"({', '.join('?' * len(self.scrims))})", [self.me, *self.scrims])[0]["n"]
+        self.assertEqual(p.stats["rounds"], rounds)
+        self.assertEqual({r["match_id"] for r in p.form}, set(self.scrims))
+        self.assertEqual(sum(s["rounds"] for s in p.sides.values()), rounds)
+        self.assertLessEqual(sum(o["Rounds"] for o in p.operators), rounds)
+        self.assertTrue(all(m["Matches"] <= 3 for m in p.maps))
+        self.assertLessEqual(sum(o["Matches"] for o in p.opponents), 3)
+        self.assertTrue(p.bests)
+        self.assertTrue(all(b["match_id"] in self.scrims for b in p.bests if b["match_id"]))
+        self.assertEqual(p.streak.matches, 3)
+        answer = ask("my K/D in scrims", self.db, vocab=Vocab.from_db(self.db))
+        self.assertIn(f"{p.show('kd')} over 3 matches", answer.headline)  # the same as Ask
+
+    def test_every_match_is_the_profile_as_before(self):
+        whole = pp.profile(self.db, self.me)
+        self.assertEqual(pp.profile(self.db, self.me, None), whole)
+        every = [m["match_id"] for m in self.db.match_list(self.me) if m["player"]]
+        self.assertEqual(replace(pp.profile(self.db, self.me, every), match_ids=None), whole)  # listed: the same
+
+    def test_no_matches_picked(self):
+        p = pp.profile(self.db, self.me, [])
+        self.assertEqual((p.matches, p.form, p.maps, p.operators, p.sides, p.bests, p.opponents, p.streak),
+                         (0, [], [], [], {}, [], [], None))
+
+    def test_two_players_over_some_matches(self):
+        both = pp.shared(self.db, self.me, self.mate, self.scrims)
+        self.assertEqual(sorted(both.together), sorted(self.scrims))  # the demo team plays every match together
+        self.assertEqual(both.together_record, (pp.results(self.db, self.me, self.scrims).count(1),
+                                                pp.results(self.db, self.me, self.scrims).count(0)))
+        self.assertEqual(pp.shared(self.db, self.me, self.mate, []).together, [])
 
 
 class TestRules(unittest.TestCase):
@@ -226,6 +279,14 @@ class TestGoals(unittest.TestCase):
         self.assertEqual(set(self.db.goals("fabian")), {"dpr"})
         self.db.save_goal("Fabian", "dpr", None)
         self.assertEqual(self.db.goals("fabian"), {})
+
+    def test_measured_over_the_matches_picked(self):
+        self.db.save_goal("Fabian", "kd", 1.0)
+        scrims = [m["match_id"] for m in self.db.match_list("fabian") if m["player"] and m["type"] == "Scrim"]
+        goal = pp.goal_progress(self.db, "fabian", scrims)[0]
+        # fewer scrims than the goal's 10 matches, so it's over all of them
+        self.assertAlmostEqual(goal["value"], pp.stats_for(self.db, "fabian", scrims)["kd"])
+        self.assertNotAlmostEqual(goal["value"], pp.goal_progress(self.db, "fabian")[0]["value"])
 
     def test_a_damaged_setting_is_no_goals(self):
         with self.db._conn:
