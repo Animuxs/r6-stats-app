@@ -16,6 +16,7 @@ from app_info import GITHUB_REPO
 from question_reports import issue_url
 from metrics_engine import rows_csv
 from stats_db import nice_day
+from boards import panel, pin_button
 from branding import current_theme, readable_accent
 from session import Session
 from tab import PAGES, Tab
@@ -83,7 +84,10 @@ class AskTab(Tab):
             if (asked or self.session.pop("ask_now", False)) and question.strip():
                 self.session.set("ask_last", question.strip())
             if last := self.session.get("ask_last"):
-                self.show_reply(answer_anything(last, db, vocab=vocab, page="ask"), me)
+                reply = answer_anything(last, db, vocab=vocab, page="ask")
+                self.show_reply(reply, me)
+                if reply.answered:
+                    pin_button(self.session, "ask_pin", panel("ask", last))
         self.reported()
 
     def question_box(self, vocab: Vocab, db) -> tuple[str, bool]:

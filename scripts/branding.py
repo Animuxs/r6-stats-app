@@ -63,7 +63,7 @@ def load_theme(path=None):
     return theme
 
 
-def _write_json(value, path):
+def write_json(value, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, suffix='.tmp')
     try:
@@ -76,7 +76,7 @@ def _write_json(value, path):
 
 
 def save_theme(value, path=None):
-    _write_json(clean_theme(value), path or preference_path())
+    write_json(clean_theme(value), path or preference_path())
 
 
 def clean_competition(value):
@@ -105,7 +105,7 @@ def load_competition(path=None):
 
 
 def save_competition(value, path=None):
-    _write_json(clean_competition(value), path or competition_path())
+    write_json(clean_competition(value), path or competition_path())
 
 
 def local_preferences():

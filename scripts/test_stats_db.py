@@ -11,7 +11,7 @@ from pathlib import Path
 from metrics_engine import compute_match_metrics
 from parser import normalize_from_r6_dissect
 from sample_data import SAMPLE_MATCH, TEAM0, TEAM1
-from stats_db import (MAX_NOTE, NOTE_TAGS, BadNote, NotAdded, StatsDB, clean_vod, nice_day, nice_time,
+from stats_db import (MAX_NOTE, MAX_TYPE, BadNote, NotAdded, StatsDB, clean_vod, nice_day, nice_time,
                       played_at_from_folder, team_rounds)
 
 SUMMED = {  # match_players column -> PlayerStats attribute
@@ -375,7 +375,7 @@ class TestAddedByAnEarlierVersion(unittest.TestCase):
 
 
 class TestMatchNotes(unittest.TestCase):
-    """A match's tag, note and video link, from Match History."""
+    """A match's type and stage, and its note and video link."""
 
     def setUp(self):
         self.db = StatsDB(":memory:")
@@ -386,20 +386,54 @@ class TestMatchNotes(unittest.TestCase):
             self.db.import_match(f"Match-{i}", match, files=1)
 
     def test_save_change_and_clear(self):
-        self.db.save_note("m0", "Scrim", "  good retakes  ", "youtu.be/abc")
-        self.assertEqual(self.db.notes(), {"m0": {"tag": "Scrim", "note": "good retakes", "vod": "https://youtu.be/abc"}})
-        self.db.save_note("m0", "Official", "", "")
-        self.assertEqual(self.db.notes()["m0"], {"tag": "Official", "note": "", "vod": ""})
-        self.db.save_note("m1", "Scrim")
-        self.assertEqual(self.db.tags(), ["Official", "Scrim"])  # in NOTE_TAGS' order, not the order used
+        self.db.save_note("m0", "  good retakes  ", "youtu.be/abc")
+        self.assertEqual(self.db.notes(), {"m0": {"note": "good retakes", "vod": "https://youtu.be/abc"}})
+        self.db.save_note("m1", "ours")
         self.db.save_note("m0")
         self.assertEqual(set(self.db.notes()), {"m1"})
-        self.assertEqual(self.db.tags(), ["Scrim"])
+
+    def types(self):
+        return {r["match_id"]: (r["type"], r["stage"]) for r in self.db.match_list()}
+
+    def test_types_and_stages(self):
+        said = self.db.match_list()[0]["match_type"]  # what the replays say
+        self.assertEqual(self.types(), {"m0": (said, None), "m1": (said, None)})
+        self.db.set_type(["m1", "m0"], "Scrim")
+        self.db.set_type(["m0"], " game  DAY ", "playoffs: finals")  # typed, and the same as one of the app's
+        self.assertEqual(self.types(), {"m0": ("Game day", "Playoffs: Finals"), "m1": ("Scrim", None)})
+        self.assertEqual((self.db.types(), self.db.stages()), (["Game day", "Scrim"], ["Playoffs: Finals"]))
+        self.db.set_type(["m1"], "Tryout", "Week 2")  # a team's own
+        self.db.set_type(["m0"], "tryout", "Swiss stage")
+        self.assertEqual((self.db.types(), self.db.stages()), (["Tryout"], ["Swiss stage", "Week 2"]))
+        self.assertEqual({r["type"] for r in self.db.team_matches(TEAM0)}, {"Tryout"})
+        self.db.set_type(["m0", "m1"], "Practice")  # each keeps its stage
+        self.assertEqual(self.types(), {"m0": ("Practice", "Swiss stage"), "m1": ("Practice", "Week 2")})
+        self.db.set_type(["m0"], event="Winter Cup")
+        self.assertEqual((self.db.events(), self.types()["m0"]), (["Winter Cup"], ("Practice", "Swiss stage")))
+        self.db.set_type(["m0", "m1"], "", "", "")
+        self.assertEqual(self.types(), {"m0": (said, None), "m1": (said, None)})
+        self.assertEqual(self.db.events(), [])
+        with self.assertRaises(BadNote):
+            self.db.set_type(["m0"], "x" * (MAX_TYPE + 1))
+
+    def test_tags_from_an_earlier_version_become_types(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stats.db"
+            with StatsDB(path) as db:
+                db.import_match("Match-0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0"), files=1)
+                db.import_match("Match-1", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1"), files=1)
+                with db._conn:
+                    db._conn.executemany("INSERT INTO match_notes VALUES (?, ?, '', '', '')",
+                                         [("m0", "Official"), ("m1", "Scrim")])
+                    db._conn.execute("UPDATE stats_meta SET value = '3' WHERE key = 'data'")
+            for _ in range(2):  # once: what's changed since stays changed
+                with StatsDB(path) as db:
+                    self.assertEqual({r["match_id"]: r["type"] for r in db.match_list()}, {"m0": "Game day", "m1": "Scrim"})
 
     def test_what_cant_be_saved(self):
-        for args in (("m0", "Ranked"), ("m0", "", "x" * (MAX_NOTE + 1)), ("m0", "", "", "javascript:alert(1)"),
-                     ("m0", "", "", "file:///C:/Windows"), ("m0", "", "", "not a link"), ("m0", "", "", "localhost"),
-                     ("m0", "", "", "https://" + "a" * 600 + ".com"), ("gone", "Scrim")):
+        for args in (("m0", "x" * (MAX_NOTE + 1)), ("m0", "", "javascript:alert(1)"), ("m0", "", "file:///C:/Windows"),
+                     ("m0", "", "not a link"), ("m0", "", "localhost"), ("m0", "", "https://" + "a" * 600 + ".com"),
+                     ("gone", "a note")):
             with self.subTest(args=args), self.assertRaises(BadNote):
                 self.db.save_note(*args)
         self.assertEqual(self.db.notes(), {})
@@ -413,16 +447,17 @@ class TestMatchNotes(unittest.TestCase):
             with self.subTest(link=bad), self.assertRaises(BadNote):
                 clean_vod(bad)
 
-    def test_a_note_stays_when_the_match_is_added_again_and_goes_with_it(self):
-        self.db.save_note("m0", NOTE_TAGS[0], "keep me")
+    def test_a_note_and_type_stay_when_the_match_is_added_again_and_go_with_it(self):
+        self.db.set_type(["m0"], "Scrim")
+        self.db.save_note("m0", "keep me")
         match = copy.deepcopy(SAMPLE_MATCH)
         match.update(match_id="m0", played_at="2026-09-20 20:00:00")
         self.db.import_match("Match-0", match, files=1, players=TEAM0[:1])  # confirmed again, other players
-        self.assertEqual(self.db.notes()["m0"]["note"], "keep me")
+        self.assertEqual((self.db.notes()["m0"]["note"], self.types()["m0"][0]), ("keep me", "Scrim"))
         self.db.remove_match("m0")
         self.assertEqual(self.db.notes(), {})
         self.db.import_match("Match-0", match, files=1)
-        self.assertEqual(self.db.notes(), {})  # removing it took the note too
+        self.assertEqual((self.db.notes(), self.db.types()), ({}, []))  # removing it took them too
 
 
 if __name__ == "__main__":

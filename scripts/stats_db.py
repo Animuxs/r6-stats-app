@@ -21,7 +21,9 @@ Tables (SQLite, in the same file as the season tracker's tables):
                    Every round of a match counts for both
                    teams, so a player who disconnected doesn't take rounds away from their team.
     rosters        the teams built on the Team page: team name -> players
-    match_notes    what you wrote about a match on Match History: a tag (Official, Scrim, ...),
+    match_types    what kind of match each is (Game day, Scrim, Practice...), its stage of the season and
+                   the league or tournament it was for, when you've said
+    match_notes    what you wrote about a match on Match History:
                    a note and a link to its video. Adding the match again keeps them.
     review_*       copies of the four match tables, for the matches an earlier version added on
                    its own with every player in them. They don't count until you check them on
@@ -137,9 +139,16 @@ CREATE TABLE IF NOT EXISTS rosters (
     PRIMARY KEY (team, player_key)
 );
 
+CREATE TABLE IF NOT EXISTS match_types (
+    match_id TEXT PRIMARY KEY,
+    type     TEXT NOT NULL DEFAULT '',  -- one of MATCH_TYPES or a team's own; '' for what the replay says
+    stage    TEXT NOT NULL DEFAULT '',  -- of the season: one of STAGES or a team's own; '' for none
+    event    TEXT NOT NULL DEFAULT ''   -- the league or tournament it was for: never guessed from the date
+);
+
 CREATE TABLE IF NOT EXISTS match_notes (
     match_id   TEXT PRIMARY KEY,
-    tag        TEXT NOT NULL DEFAULT '',  -- one of NOTE_TAGS, or '' for none
+    tag        TEXT NOT NULL DEFAULT '',  -- what match_types holds now (before data version 4)
     note       TEXT NOT NULL DEFAULT '',
     vod        TEXT NOT NULL DEFAULT '',  -- a link (http or https) to the match's video
     updated_at TEXT NOT NULL
@@ -168,8 +177,9 @@ _INSERT_ROUND = _insert("round_players", "match_id round player_key player team 
                                          "died headshots assists entry_kill entry_death traded trade_kills "
                                          "planted defused kost clutch")
 _INSERT_TEAM_ROUND = _insert("team_rounds", "match_id round team side won planted man_down back_to_even")
-# 2: team_rounds. 3: only confirmed matches and players; what an earlier version added on its own waits in review_*
-DATA_VERSION = 3
+# 2: team_rounds. 3: only confirmed matches and players; what an earlier version added on its own waits in review_*.
+# 4: match_types, filled from the notes' tags
+DATA_VERSION = 4
 MATCH_TABLES = ("matches", "match_players", "round_players", "team_rounds")
 _PLAYER_TABLES = {"match_players", "round_players"}
 # how a round ends once the defuser is down, even when the kill feed missed the plant itself
@@ -177,8 +187,18 @@ _PLANTED_ENDINGS = {"DefusedBomb", "DisabledDefuser", "bomb_detonated"}  # the l
 _MATCH_FOLDER_TIME = re.compile(r"Match-(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})")
 
 
-# what a match can be tagged as on Match History (and what Ask understands: "my K/D in scrims")
-NOTE_TAGS = ("Official", "Scrim", "Practice", "Casual")
+# what kind of match one can be, and which stage of a season it's in (Ask understands them: "my K/D in scrims",
+# "our record in playoffs"). A team can type its own of either.
+MATCH_TYPES = ("Game day", "Scrim", "Practice", "Ranked", "Casual")
+STAGES = ("Preseason", "Regular season", "Group stage", "Round robin", "Swiss stage", "Play-ins", "Playoffs",
+          "Playoffs: Round of 16", "Playoffs: Quarterfinals", "Playoffs: Semifinals", "Playoffs: Third place",
+          "Playoffs: Finals")
+MAX_TYPE = 60
+EVENT = "League or tournament"  # what a match's event is called everywhere
+# a match's type (what its replay says until you've said), stage and event (or NULL), where `m` is its row in matches
+TYPE_SQL = "COALESCE(NULLIF((SELECT type FROM match_types WHERE match_id = m.match_id), ''), m.match_type)"
+STAGE_SQL = "NULLIF((SELECT stage FROM match_types WHERE match_id = m.match_id), '')"
+EVENT_SQL = "NULLIF((SELECT event FROM match_types WHERE match_id = m.match_id), '')"
 MAX_NOTE = 2000  # characters
 MAX_VOD = 500
 
@@ -299,6 +319,9 @@ class StatsDB:
             data = self._conn.execute("SELECT value FROM stats_meta WHERE key = 'data'").fetchone()
             if not data or int(data[0]) < 3:  # filled on its own by an earlier version
                 self._hold_unconfirmed()
+            if not data or int(data[0]) < 4:
+                self._conn.execute("INSERT OR IGNORE INTO match_types SELECT match_id, CASE tag WHEN 'Official' THEN "
+                                   "'Game day' ELSE tag END, '', '' FROM match_notes WHERE tag != ''")
             if not data or int(data[0]) < DATA_VERSION:  # only then: every page (and the dock) opens the database
                 self._conn.execute("INSERT OR REPLACE INTO stats_meta VALUES ('data', ?)", (str(DATA_VERSION),))
 
@@ -399,32 +422,71 @@ class StatsDB:
 
     def remove_match(self, *match_ids: str) -> None:
         """Take matches out of your stats (or out of the ones waiting to be checked), and their
-        notes, all at once."""
+        types and notes, all at once."""
         ids = [(match_id,) for match_id in match_ids]
         with self._conn:
             for prefix in ("", "review_"):
                 for table in MATCH_TABLES:
                     self._conn.executemany(f"DELETE FROM {prefix}{table} WHERE match_id = ?", ids)
-            self._conn.executemany("DELETE FROM match_notes WHERE match_id = ?", ids)
+            for table in ("match_types", "match_notes"):
+                self._conn.executemany(f"DELETE FROM {table} WHERE match_id = ?", ids)
+
+    # -------------------------------------------------------------- types ----
+
+    def set_type(self, match_ids: Iterable[str], kind: str | None = None, stage: str | None = None,
+                 event: str | None = None) -> None:
+        """Say what kind of match these are ("" for what their replays say), their stage of the season and
+        the league or tournament they were for ("" for none); None leaves one as it is. Raises BadNote for
+        a name that's too long."""
+        chosen = []
+        for name, known in ((kind, (*MATCH_TYPES, *self.types())), (stage, (*STAGES, *self.stages())),
+                            (event, self.events())):
+            if name is None:
+                chosen.append(None)
+                continue
+            name = " ".join(name.split())
+            if len(name) > MAX_TYPE:
+                raise BadNote(f"Keep a match type, stage, league or tournament to {MAX_TYPE} characters.")
+            # "game day" typed again is the same one
+            chosen.append(next((k for k in known if k.casefold() == name.casefold()), name))
+        with self._conn:
+            self._conn.executemany("INSERT INTO match_types VALUES (?1, COALESCE(?2, ''), COALESCE(?3, ''), COALESCE(?4, '')) "
+                                   "ON CONFLICT DO UPDATE SET type = COALESCE(?2, type), stage = COALESCE(?3, stage), "
+                                   "event = COALESCE(?4, event)",
+                                   [(match_id, *chosen) for match_id in match_ids])
+
+    def _in_use(self, sql: str, order: tuple[str, ...]) -> list[str]:
+        found = {r[0] for r in self._conn.execute(f"SELECT DISTINCT {sql} FROM matches m") if r[0]}
+        return sorted(found, key=lambda v: (order.index(v) if v in order else len(order), v.casefold()))
+
+    def types(self) -> list[str]:
+        """The types your matches have, in MATCH_TYPES' order."""
+        return self._in_use(TYPE_SQL, MATCH_TYPES)
+
+    def stages(self) -> list[str]:
+        """The stages your matches have, in the order a season plays them."""
+        return self._in_use(STAGE_SQL, STAGES)
+
+    def events(self) -> list[str]:
+        """The leagues and tournaments your matches were for."""
+        return self._in_use(EVENT_SQL, ())
 
     # -------------------------------------------------------------- notes ----
 
-    def save_note(self, match_id: str, tag: str = "", note: str = "", vod: str = "") -> None:
-        """Keep a match's tag, note and video link (replacing what it had; all three empty clears
-        it). Raises BadNote for a match that isn't in your stats, an unknown tag, a note that's too
-        long, or a link that isn't a web address."""
-        tag, note = (tag or "").strip(), (note or "").strip()
-        if tag not in ("", *NOTE_TAGS):
-            raise BadNote(f"A match can be tagged {', '.join(NOTE_TAGS)}, or nothing.")
+    def save_note(self, match_id: str, note: str = "", vod: str = "") -> None:
+        """Keep a match's note and video link (replacing what it had; both empty clears it). Raises
+        BadNote for a match that isn't in your stats, a note that's too long, or a link that isn't a
+        web address."""
+        note = (note or "").strip()
         if len(note) > MAX_NOTE:
             raise BadNote(f"Keep the note under {MAX_NOTE} characters.")
         vod = clean_vod(vod)
         if not self._conn.execute("SELECT 1 FROM matches WHERE match_id = ?", (match_id,)).fetchone():
             raise BadNote("That match isn't in your stats anymore.")
         with self._conn:
-            if tag or note or vod:
-                self._conn.execute("INSERT OR REPLACE INTO match_notes VALUES (?, ?, ?, ?, ?)",
-                                   (match_id, tag, note, vod, datetime.now().isoformat(timespec="seconds")))
+            if note or vod:
+                self._conn.execute("INSERT OR REPLACE INTO match_notes VALUES (?, '', ?, ?, ?)",
+                                   (match_id, note, vod, datetime.now().isoformat(timespec="seconds")))
             else:
                 self._conn.execute("DELETE FROM match_notes WHERE match_id = ?", (match_id,))
 
@@ -459,16 +521,10 @@ class StatsDB:
             self._conn.execute("INSERT OR REPLACE INTO stats_meta VALUES ('goals', ?)", (json.dumps(every),))
 
     def notes(self) -> dict[str, dict[str, str]]:
-        """{match_id: {"tag", "note", "vod"}} for every match in your stats with a note."""
-        rows = self._conn.execute("SELECT n.match_id, n.tag, n.note, n.vod FROM match_notes n "
-                                  "JOIN matches m ON m.match_id = n.match_id")
-        return {r["match_id"]: {"tag": r["tag"], "note": r["note"], "vod": r["vod"]} for r in rows}
-
-    def tags(self) -> list[str]:
-        """The tags in use, in NOTE_TAGS' order."""
-        used = {r[0] for r in self._conn.execute("SELECT DISTINCT n.tag FROM match_notes n "
-                                                 "JOIN matches m ON m.match_id = n.match_id WHERE n.tag != ''")}
-        return [t for t in NOTE_TAGS if t in used]
+        """{match_id: {"note", "vod"}} for every match in your stats with a note."""
+        rows = self._conn.execute("SELECT n.match_id, n.note, n.vod FROM match_notes n JOIN matches m "
+                                  "ON m.match_id = n.match_id WHERE n.note != '' OR n.vod != ''")
+        return {r["match_id"]: {"note": r["note"], "vod": r["vod"]} for r in rows}
 
     def added(self, source: str) -> dict[str, Any] | None:
         """The match added from the replay folder `source` (its matches row, and the players kept
@@ -690,7 +746,8 @@ class StatsDB:
 
     def match_list(self, player: str | None = None, limit: int | None = None) -> list[dict[str, Any]]:
         """Matches, newest first, with `player`'s result and numbers (if given and in them)."""
-        sql = """SELECT m.match_id, m.source, m.played_at, m.map, m.match_type, m.team0, m.team1, m.score0,
+        sql = f"""SELECT m.match_id, m.source, m.played_at, m.map, m.match_type, {TYPE_SQL} AS type,
+                        {STAGE_SQL} AS stage, {EVENT_SQL} AS event, m.team0, m.team1, m.score0,
                         m.score1, m.rounds, mp.player, mp.team, mp.won, mp.kills, mp.deaths, mp.assists,
                         mp.rounds AS player_rounds, mp.rating
                  FROM matches m LEFT JOIN match_players mp ON mp.match_id = m.match_id AND mp.player_key = ?
@@ -704,16 +761,17 @@ class StatsDB:
     def team_matches(self, players: list[str], min_players: int = 1) -> list[dict[str, Any]]:
         """The matches where at least min_players of `players` were on one side (the side with the
         most of them), newest first: the match, that side ("team") and its result ("won": 1, 0, or
-        None for a draw), and how many of them played ("n")."""
+        None for a draw), and which of them played ("players", "n" of them)."""
         keys = list(dict.fromkeys(p.strip().casefold() for p in players if p.strip()))
         if not keys:
             return []
         return self.query(
-            f"""SELECT m.match_id, m.source, m.played_at, m.map, m.match_type, m.score0, m.score1, s.team, s.n,
+            f"""SELECT m.match_id, m.source, m.played_at, m.map, m.match_type, {TYPE_SQL} AS type,
+                       {STAGE_SQL} AS stage, {EVENT_SQL} AS event, m.team0, m.team1, m.score0, m.score1, s.team, s.n, s.players,
                        CASE WHEN m.score0 = m.score1 THEN NULL
                             WHEN s.team = 0 THEN m.score0 > m.score1 ELSE m.score1 > m.score0 END AS won
-                FROM (SELECT match_id, team, COUNT(*) AS n, ROW_NUMBER() OVER (PARTITION BY match_id
-                      ORDER BY COUNT(*) DESC, team) AS pick
+                FROM (SELECT match_id, team, COUNT(*) AS n, GROUP_CONCAT(player, ', ') AS players,
+                      ROW_NUMBER() OVER (PARTITION BY match_id ORDER BY COUNT(*) DESC, team) AS pick
                       FROM match_players WHERE player_key IN ({', '.join('?' * len(keys))}) GROUP BY match_id, team) s
                 JOIN matches m ON m.match_id = s.match_id
                 WHERE s.pick = 1 AND s.n >= ? ORDER BY m.played_at DESC, m.match_id""",

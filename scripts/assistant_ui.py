@@ -32,10 +32,10 @@ _SESSION_REPORTS = "question_reports"  # on the public website, where nothing is
 MAX_MESSAGES = 60  # the oldest go once a chat is longer
 # each page's title (app.py's st.navigation) -> its key in tab.PAGES
 PAGE_KEYS = {"Dashboard": "dashboard", "Ask": "ask", "Charts": "charts", "Match History": "history", "Team Analytics": "teams",
-             "Operator Analytics": "operators", "Match day": "matchday", "Team hub": "team",
+             "Operator Analytics": "operators", "Match day": "matchday", "Team board": "board", "Team hub": "team",
              "League & Team": "league", "Team Theme": "theme", "Get the Windows app": "download"}
 _ICONS = {"dashboard": ":material/dashboard:", "ask": ":material/chat:", "charts": ":material/insights:", "history": ":material/history:",
-          "teams": ":material/groups:", "operators": ":material/target:", "matchday": ":material/event:",
+          "teams": ":material/groups:", "operators": ":material/target:", "matchday": ":material/event:", "board": ":material/dashboard_customize:",
           "team": ":material/badge:", "league": ":material/emoji_events:", "theme": ":material/palette:",
           "download": ":material/download:"}
 _FORMATS = {"ratio": "%.2f", "pct": "%.0f%%", "eps": "%d", "count": "%d", "signed": "%+d"}

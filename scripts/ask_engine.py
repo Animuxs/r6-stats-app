@@ -41,7 +41,7 @@ from typing import Any
 
 from metrics_engine import round_eps
 from season_stats import GENERIC_TEAM_NAMES
-from stats_db import StatsDB, nice_day, nice_time
+from stats_db import EVENT, EVENT_SQL, MATCH_TYPES, STAGE_SQL, STAGES, TYPE_SQL, StatsDB, nice_day, nice_time
 
 # ------------------------------------------------------------------ metrics --
 
@@ -193,7 +193,10 @@ DIMS: dict[str, Dim] = {d.key: d for d in [
     Dim("operator", "Operator", "t.operator"),
     Dim("side", "Side", "t.side"),
     Dim("site", "Site", "t.site"),
-    Dim("match_type", "Match type", "m.match_type"),
+    Dim("match_type", "Match type", TYPE_SQL),
+    Dim("playlist", "Match type", "m.match_type"),  # what its replay says, whatever you've set it to
+    Dim("stage", "Stage", STAGE_SQL),
+    Dim("event", EVENT, EVENT_SQL),
     Dim("opponent", "Opponent", OPPONENT_SQL),
     Dim("match", "Match", "t.match_id"),
     Dim("player_match", "Player · match", "t.player_key || ' ' || t.match_id"),  # one player's one match
@@ -232,7 +235,9 @@ worst year yesterday you your team teams teammate teammates opponent opponents e
 operator operators op ops attack attacking defense defending defence defend ranked unranked mode summary overview
 profile improving improve improved changed change progress history lately chart graph most played favorite
 favourite main play better worse doing official officials scrim scrims scrimmage scrimmages practice practices
-practicing casual casuals tag tagged
+practicing casual casuals tag tagged stage stages swiss robin playoff playoffs playins preseason regular season
+final finals semifinal semifinals semis quarterfinal quarterfinals gameday gamedays
+league leagues tournament tournaments competition competitions event events
 """.split())
 
 _WORDS = {  # each idea's wordings, matched as whole words in the cleaned question
@@ -272,6 +277,8 @@ _GROUP_WORDS = {  # the first that matches decides the grouping
     "site": r"\b(sites|by site|per site|each site|which site|what site|bomb sites?|best site|worst site)\b",
     "match_type": r"\b(ranked (vs|or|and|versus) unranked|unranked (vs|or|and|versus) ranked|match types?|"
                   r"game types?|by playlist|by mode|playlists?|queues)\b",
+    "stage": r"\b(by stage|per stage|each stage|every stage|which stages?|what stages?|stage by stage)\b",
+    "event": r"\b(by|per|each|every|which|what) (leagues?|tournaments?|competitions?|events?)\b",
     "operator": r"\b(operators|ops|by operator|per operator|each operator|which operators?|what operators?|"
                 r"which ops?|best operators?|worst operators?|operator|op)\b",
     "rank": r"\b(rank|ranking|rankings|leaderboard|standings?|what place|which place)\b",
@@ -285,9 +292,18 @@ _GROUP_WORDS = {  # the first that matches decides the grouping
 # the match types a question can name (parser.py's names), to say when there are none of one
 _MATCH_TYPE_WORDS = {"ranked": ("Ranked", "Ranked matches"), "unranked": ("Unranked", "Unranked matches"),
                      "quick": ("Quick Match", "Quick Matches"), "custom": ("Custom game", "custom games")}
-# the tags a match can have on Match History (stats_db.NOTE_TAGS), as a question names them: "in scrims"
-_TAG_WORDS = {"Official": r"\bofficials?\b", "Scrim": r"\bscrim(s|mage|mages)?\b",
+# the types and stages a match can be given (stats_db.MATCH_TYPES and STAGES), as a question names them: "in scrims"
+_TAG_WORDS = {"Game day": r"\b(officials?|game ?days?)\b", "Scrim": r"\bscrim(s|mage|mages)?\b",
               "Practice": r"\bpractic(e|es|ing)\b", "Casual": r"\bcasuals?\b"}
+_STAGE_WORDS = {  # the first that matches: "playoff semis" are the semifinals
+    "Preseason": r"\bpre ?season\b", "Regular season": r"\bregular season\b", "Group stage": r"\bgroup stages?\b",
+    "Round robin": r"\bround robins?\b", "Swiss stage": r"\bswiss( stage| rounds?)?\b", "Play-ins": r"\bplay ?ins?\b",
+    "Playoffs: Round of 16": r"\bround of (16|sixteen)\b",
+    "Playoffs: Quarterfinals": r"\b(play ?offs? )?quarter ?finals?\b",
+    "Playoffs: Semifinals": r"\b(play ?offs? )?(semi ?finals?|semis)\b",
+    "Playoffs: Third place": r"\bthird place\b", "Playoffs: Finals": r"\b(play ?offs? |grand )?finals\b",
+    "Playoffs": r"\bplay ?offs?\b",
+}
 # words before a name that make it an operator: "as Rook", "playing Rook"
 _AS_OPERATOR = {"as", "play", "plays", "playing", "played", "pick", "picks", "picking", "picked", "main", "mains",
                 "maining", "using"}
@@ -357,16 +373,21 @@ class Vocab:
     operators: list[str]
     match_types: list[str]
     aliases: dict[str, list[tuple[str, str]]] = field(default_factory=dict)  # loose text -> [(kind, value)]
-    tags: list[str] = field(default_factory=list)  # the tags given to matches on Match History
+    types: list[str] = field(default_factory=list)  # what your matches are: "Game day", "Scrim", "Ranked"...
+    stages: list[str] = field(default_factory=list)  # and their stages of a season
+    events: list[str] = field(default_factory=list)  # the leagues and tournaments they were for
     opponents: list[str] = field(default_factory=list)  # the teams you've played against, by name
 
     @classmethod
     def from_db(cls, db: StatsDB) -> "Vocab":
         me = db.me()
+        types, said = db.types(), db.distinct("match_type")
         vocab = cls(players=db.players(), me=me.casefold() if me else None,
                     rosters={t: [p.casefold() for p in ps] for t, ps in db.rosters().items()},
                     maps=db.distinct("map"), operators=db.distinct("operator"),
-                    match_types=db.distinct("match_type"), tags=db.tags(), opponents=opponent_names(db, me))
+                    match_types=said + [t for t in types if t == "Ranked" and t not in said], types=types,
+                    stages=db.stages(), events=db.events(),
+                    opponents=opponent_names(db, me))
         vocab.build_aliases()
         return vocab
 
@@ -403,6 +424,11 @@ class Vocab:
         for part, keys in parts.items():
             if len(keys) == 1 and part not in aliases:
                 add(part, "player", next(iter(keys)))
+        for event in self.events:  # a league or tournament, or a word of its name: "NECC" for NECC Division II
+            for name in (event, *event.split()):
+                if len(loose(name)) >= 3 and loose(name) not in _KNOWN_WORDS and \
+                        not any(kind != "event" for kind, _ in aliases.get(loose(name), [])):
+                    aliases[loose(name)] = [("event", name)]
         self.aliases = aliases
 
     def display(self, kind: str, value: str) -> str:
@@ -454,7 +480,7 @@ class Vocab:
         for kind, value in candidates:
             if kind == "player" and fold(self.players.get(value, "")) == fold(text):
                 return kind, value, None
-        order = {"team": 0, "opponent": 1, "map": 2, "operator": 3, "player": 4}
+        order = {"team": 0, "opponent": 1, "map": 2, "operator": 3, "player": 4, "event": 5}
         first = min(candidates, key=lambda c: order[c[0]])
         player = next((c for c in candidates if c[0] == "player"), None)
         if player is None or player == first or (as_operator and first[0] == "operator"):  # "as Rook"
@@ -546,7 +572,10 @@ class Query:
     side: str | None = None
     match_type: str | None = None
     match_types: list[str] = field(default_factory=list)  # the two compared in "ranked vs custom"
-    tag: str | None = None       # only matches tagged this on Match History ("in scrims")
+    tag: str | None = None       # only matches of this type, the one you've given them ("in scrims")
+    stage: str | None = None     # only this stage of a season; "Playoffs" is all of them...
+    stage_only: bool = False     # ...unless it's just the matches set to that and nothing more
+    events: list[str] = field(default_factory=list)  # only matches for these leagues and tournaments
     won: int | None = None       # only matches won (1) or lost (0)
     since: str | None = None     # "YYYY-MM-DD HH:MM:SS", inclusive
     until: str | None = None     # exclusive
@@ -691,6 +720,7 @@ class _Reading:
     wants_me: bool = False
     wants_we: bool = False
     named_types: list[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
     attack: bool = False
     defense: bool = False
     group: str | None = None
@@ -733,6 +763,8 @@ def _read_names(r: _Reading, q: Query, vocab: Vocab, now: datetime) -> None:
     q.maps = list(dict.fromkeys(e.value for e in entities if e.kind == "map"))
     q.operators = list(dict.fromkeys(e.value for e in entities if e.kind == "operator"))
     q.opponents = list(dict.fromkeys(e.value for e in entities if e.kind == "opponent"))
+    named = {loose(e.value) for e in entities if e.kind == "event"}
+    q.events = [v for v in vocab.events if named & {loose(v), *map(loose, v.split())}]
     # "PSU's best player", "PSU's K/D": theirs (the name found takes its "'s" along)
     r.their = any(e.kind == "opponent" and (question[e.start:e.end].endswith(("'s", "’s"))
                                             or re.match(r"['’]s\b", question[e.end:])) for e in entities)
@@ -745,7 +777,7 @@ def _read_names(r: _Reading, q: Query, vocab: Vocab, now: datetime) -> None:
 
 
 def _read_match_filters(r: _Reading, q: Query, vocab: Vocab) -> None:
-    """Which matches: a match type ("ranked"), a tag ("scrims"), only wins or only losses."""
+    """Which matches: a match type ("ranked", "scrims"), a stage ("playoffs"), only wins or only losses."""
     r.text = re.sub(r"\branked (by|on|in terms of)\b", "rank by", r.text)  # "ranked by K/D" orders; it isn't Ranked
     text = r.text
     types = text.replace("quick play", "quick").replace("quickplay", "quick")
@@ -756,12 +788,16 @@ def _read_match_filters(r: _Reading, q: Query, vocab: Vocab) -> None:
                if match_type not in vocab.match_types and _has(r"\b" + word + r"s?\b", types)]
     q.match_type = r.named_types[-1] if r.named_types else missing[-1][0] if missing else None
     q.notes += [f"There are no {phrase} in your stats." for _, phrase in missing]
-    tags = [tag for tag, pattern in _TAG_WORDS.items() if _has(pattern, text)]
-    q.tag = tags[0] if len(tags) == 1 else None
-    if len(tags) > 1:
-        q.notes.append(f"Ask looks at one tag at a time, so this is every match: ask about {' and '.join(tags)} "
-                       "matches separately.")
-    # (a tag no match has finds nothing: the answer says why)
+    own = lambda names, known: {n: r"\b" + re.escape(_clean(n, [])) + r"(es|s)?\b" for n in names if n not in known}
+    r.tags = [tag for tag, pattern in (_TAG_WORDS | own(vocab.types, {*MATCH_TYPES, *vocab.match_types})).items()
+              if _has(pattern, text)]
+    q.tag = r.tags[0] if len(r.tags) == 1 else None  # two are compared (_read_grouping)
+    stages = own(vocab.stages, STAGES) | _STAGE_WORDS
+    q.stage = next((s for s, pattern in stages.items() if _has(pattern, text)), None)
+    # (one no match has finds nothing: the answer says why)
+    # the words go once read: a "round robin" isn't about rounds, nor a "game day" about days
+    for pattern in filter(None, (stages.get(q.stage or ""), _TAG_WORDS["Game day"])):
+        text = r.text = " ".join(re.sub(pattern, " ", text).split())
     # only wins / losses: the words go once read, so "wins" isn't also taken as the thing to count
     for won, pattern in ((1, r"\b(in|from|during|only) (my |our |the )?(wins|victories)\b|\bwhen (i|we) (won|win)\b|"
                              r"\bmatches (i|we) won\b"),
@@ -806,8 +842,10 @@ def _read_grouping(r: _Reading, q: Query) -> None:
                           r"\b(?:best|worst|top|highest|lowest) (?:match|game)(?:es|s)?\b(?! type)", text)
     if r.single_match and group in (None, "match", "player"):
         group = "player_match" if group == "player" else "match"
-    if group is None and len(r.named_types) >= 2:
-        group = "match_type"  # "ranked vs custom"
+    if group is None and len(r.named_types + r.tags) >= 2:
+        group = "match_type"  # "ranked vs custom", "scrims vs game days"
+    if group is None and len({e.value for e in r.entities if e.kind == "event"}) >= 2:
+        group = "event"  # "our league vs the Fall Cup"
     if group == "match_type":
         q.match_type = None  # "ranked vs unranked" compares them rather than keeping one
     # "most defuses", "best K/D", "opponents with the best K/D": with nobody named, that's a ranking of players
@@ -913,7 +951,7 @@ def _read_kind(r: _Reading, q: Query) -> None:
     elif r.single_match and group in ("match", "player_match"):
         q.kind, q.group = "rank", group
     elif group == "match_type" and len(r.named_types) == 2:
-        q.kind, q.compare, q.group, q.match_types = "compare", "match_type", "match_type", r.named_types
+        q.kind, q.compare, q.group, q.match_types = "compare", "match_type", "playlist", r.named_types
     elif group in TIME_DIMS:
         q.kind, q.group = "trend", group
     elif group:
@@ -937,7 +975,8 @@ def _read_kind(r: _Reading, q: Query) -> None:
         q.kind = "summary"
     elif not q.metrics and q.last_matches:
         q.kind = "matches"
-    elif not q.metrics and (r.entities or r.wants_me or r.wants_we or q.side or q.match_type or q.tag):
+    elif not q.metrics and (r.entities or r.wants_me or r.wants_we or q.side or q.match_type or q.tag or q.stage
+                            or q.events):
         q.kind = "summary"
     elif q.metrics:
         q.kind = "value"
@@ -956,7 +995,7 @@ def _fill_defaults(q: Query, vocab: Vocab) -> None:
         elif q.kind == "rank" and q.most_played:
             q.metrics = ["rounds" if round_level else "matches"]
         elif q.kind in ("rank", "compare") and q.group in ("map", "operator", "side", "site", "match_type",
-                                                            "opponent"):
+                                                            "playlist", "stage", "event", "opponent"):
             q.metrics = ["win_rate", "kd"]
         elif q.kind == "trend":
             q.metrics = ["kd"]
@@ -1051,11 +1090,16 @@ class _SQL:
             self.where.append("t.side = ?")
             self.params.append(q.side)
         if q.match_type:
-            self.where.append("m.match_type = ?")
+            self.where.append(f"? IN (m.match_type, {TYPE_SQL})")  # the replay says so, or you do
             self.params.append(q.match_type)
         if q.tag:
-            self.where.append("m.match_id IN (SELECT match_id FROM match_notes WHERE tag = ?)")
+            self.where.append(f"{TYPE_SQL} = ?")
             self.params.append(q.tag)
+        if q.stage:  # "Playoffs" has the "Playoffs: Semifinals" in it
+            self.where.append(f"({STAGE_SQL} = ? OR {STAGE_SQL} LIKE ?)")
+            self.params += [q.stage, q.stage if q.stage_only else q.stage + ": %"]
+        if q.events:
+            self._in(EVENT_SQL, q.events)
         if q.won is not None:
             if self.level == "round":  # the match's result, not the round's
                 self.where.append("EXISTS (SELECT 1 FROM match_players w WHERE w.match_id = t.match_id"
@@ -1069,7 +1113,7 @@ class _SQL:
         if q.until:
             self.where.append("m.played_at < ?")
             self.params.append(q.until)
-        if (q.group in ROUND_DIMS and self.level == "round") or q.group == "opponent":
+        if (q.group in ROUND_DIMS and self.level == "round") or q.group in ("opponent", "stage", "event"):
             self.where.append(f"{DIMS[q.group].sql} IS NOT NULL")
 
     def only(self, match_ids: list[str] | None) -> "_SQL":
@@ -1260,8 +1304,12 @@ def _filters_text(q: Query, *, conditions: bool = True) -> str:
         bits.append(f"on {q.side}")
     if q.match_type:  # "in Ranked", "in Quick Match", "in custom games"
         bits.append(f"in {q.match_type.lower()}s" if q.match_type.endswith(" game") else f"in {q.match_type}")
-    if q.tag:  # "in scrims", "in official matches", "in practice"
+    if q.tag:  # "in scrims", "in game day matches", "in practice"
         bits.append({"Scrim": "in scrims", "Practice": "in practice"}.get(q.tag, f"in {q.tag.lower()} matches"))
+    if q.stage:  # "in the semifinals", "in playoffs"
+        bits.append(f"in {q.stage.split(': ')[-1].lower()}")
+    if q.events:
+        bits.append("in " + " / ".join(q.events))
     if q.won is not None:
         bits.append("in wins" if q.won else "in losses")
     if q.last_matches:
@@ -1353,13 +1401,16 @@ def _no_matches(q: Query, vocab: Vocab, understood: str) -> Answer:
     who = _subject(q, vocab)[0]
     if q.who == "opponents" and q.opponents:  # "PSU's K/D", their players never picked
         return Answer(False, understood, _untracked(q))
-    if q.tag and q.tag not in vocab.tags:  # "my record in scrims" before any match is tagged one
-        return Answer(False, understood, _untagged(q))
+    if why := _unset(q, vocab):
+        return Answer(False, understood, why)
     return Answer(False, understood, f"No matches found for {who}{_filters_text(q)}.")
 
 
-def _untagged(q: Query) -> str:
-    return f"No match is tagged {q.tag} yet: tag your matches on Match History (select one, then pick its tag)."
+def _unset(q: Query, vocab: Vocab) -> str | None:
+    """Why there are none: "my record in scrims" before any match is set to be one."""
+    missing = q.tag if q.tag and q.tag not in vocab.types else \
+        q.stage if q.stage and not any(s == q.stage or s.startswith(q.stage + ": ") for s in vocab.stages) else None
+    return f"No match is set to {missing} yet: set your matches on Match History or Team Analytics." if missing else None
 
 
 def _answer_value(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
@@ -1501,8 +1552,8 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     if not shown:
         if q.who == "opponents" and q.opponents and q.group == "player":
             return Answer(False, understood, _untracked(q), notes=notes)
-        if q.tag and q.tag not in vocab.tags:
-            return Answer(False, understood, _untagged(q), notes=notes)
+        if why := _unset(q, vocab):
+            return Answer(False, understood, why, notes=notes)
         return Answer(False, understood, f"No {dim.label.lower()}s found{among}{_filters_text(q)}.", notes=notes)
     top = shown[0]
     kind = METRICS[first].kind
@@ -1836,19 +1887,19 @@ def player_report(db: StatsDB, player: str, match_ids: list[str]) -> dict[str, A
     return row
 
 
-def team_report(db: StatsDB, team: str, min_players: int = 3) -> dict[str, Any]:
+def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[str] | None = None) -> dict[str, Any]:
     """Build a team: a saved team's matches (at least min_players of it on one side, the side with
     the most of them), its stats as a team (team_summary), and each player's own stats from
-    playing for it, with their all-time EPS."""
+    playing for it, with their all-time EPS. match_ids limits it to those matches."""
     vocab = Vocab.from_db(db)
     q = Query(kind="rank", who="team", team=team, team_min=min_players, group="player")
-    players = _aggregate(db, q, vocab, TEAM_PLAYER_METRICS, "player", minimums=False)
+    players = _aggregate(db, q, vocab, TEAM_PLAYER_METRICS, "player", ids=match_ids, minimums=False)
     roster = db.rosters().get(team, [])
     career = eps_by_player(db, roster)
     for r in players:
         r["name"] = vocab.players.get(r["key"], r["key"])
         r["all_time_eps"] = career.get(r["key"])
-    sql = _SQL(q, vocab, "match")
+    sql = _SQL(q, vocab, "match").only(match_ids)
     matches = db.query(
         "SELECT t.match_id, MAX(m.source) AS source, MAX(m.played_at) AS played_at, MAX(m.map) AS map,"
         " MAX(m.score0) AS score0, MAX(m.score1) AS score1, MAX(t.team) AS team, MAX(t.won) AS won,"
@@ -1856,7 +1907,7 @@ def team_report(db: StatsDB, team: str, min_players: int = 3) -> dict[str, Any]:
         " GROUP BY t.match_id ORDER BY MAX(m.played_at) DESC", sql.params)
     found = {r["key"] for r in players}
     return {"team": team, "players": players, "matches": matches,
-            "summary": team_summary(db, roster, min_players),
+            "summary": team_summary(db, roster, min_players, match_ids),
             "missing": [p for p in roster if p.casefold() not in found]}
 
 

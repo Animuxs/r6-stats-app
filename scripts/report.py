@@ -18,6 +18,7 @@ from pathlib import Path
 
 import streamlit as st
 
+import match_types
 import rosters
 from app_info import APP_NAME, APP_VERSION, NOTICE, is_windows_app
 from matchday_data import head_to_head
@@ -38,7 +39,7 @@ from sources import (
     saved_replay_folder, start_demo, start_workdir_sweeper,
 )
 from scoreboard_image import scoreboard_png
-from stats_db import NotAdded, nice_time
+from stats_db import BadNote, NotAdded, nice_time
 from tab import Tab
 from ui import md
 
@@ -163,6 +164,10 @@ def _team_name_key(match: dict, team: int) -> str:
     return f"confirm_team_name:{match['match_id']}:{team}"
 
 
+def _type_key(match: dict) -> str:
+    return f"match_type_{match.get('match_id')}"
+
+
 def _season_key(match: dict) -> str:
     return f"confirm_season:{match['match_id']}"
 
@@ -217,8 +222,9 @@ def _add_match(source: str, match: dict, files: int) -> None:
     players = picked[0] + picked[1]
     try:
         with session.stats() as db:
-            db.import_match(source, match, files=files, players=players)
-    except NotAdded as e:
+            db.set_type([db.import_match(source, match, files=files, players=players)],
+                        *match_types.chosen(_type_key(match)))
+    except (NotAdded, BadNote) as e:
         session.leave_note("dashboard", "error", str(e))
         return
     notes = [f"Added to your stats, tracking {len(players)} player{'s' if len(players) != 1 else ''}: "
@@ -285,6 +291,8 @@ def confirm_match(source: str, match: dict, files: int, team: str = "", roster: 
         st.caption(f"Picked from **{md(team)}**'s roster: {md(', '.join(from_roster))}. Check them, then confirm.")
     elif not team and not added:
         st.caption("Tip: pick your team on **League & Team** and its players are picked here for you.")
+
+    match_types.boxes(_type_key(match), "Leave as is" if added else "Optional")
 
     # a custom game with your team in it (a scrim or a league match) is saved to the season too, unless you say not
     ours = mine is not None and len(rosters.on_roster(

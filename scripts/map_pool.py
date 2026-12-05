@@ -30,12 +30,13 @@ def _keys(players: list[str]) -> list[str]:
     return list(dict.fromkeys(p.strip().casefold() for p in players if p and p.strip()))
 
 
-def _site_rows(db: StatsDB, players: list[str], min_players: int, map_name: str | None = None) -> list[dict]:
+def _site_rows(db: StatsDB, players: list[str], min_players: int, map_name: str | None = None,
+               match_ids: list[str] | None = None) -> list[dict]:
     """(map, site, side, won, rounds) for the team's rounds with a known site and result."""
     keys = _keys(players)
     if not keys:
         return []
-    sides, params = team_sides(keys, min_players)
+    sides, params = team_sides(keys, min_players, match_ids)
     only = ""
     if map_name is not None:
         only, params = " AND COALESCE(m.map, ?) = ?", params + [UNKNOWN_MAP, map_name]
@@ -64,14 +65,16 @@ def _site_text(site: dict | None) -> str:
     return "—" if site is None else f"{site['site']} ({site['won']}–{site['rounds'] - site['won']})"
 
 
-def map_pool(db: StatsDB, players: list[str], min_players: int = 1) -> list[dict[str, Any]]:
+def map_pool(db: StatsDB, players: list[str], min_players: int = 1,
+             match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """Every map the team played, most played first: maps and record, rounds won overall and on
     each side (as percentages, None with nothing to go on), and its best and worst defense and
-    attack sites. `players` is one player (min_players 1) or a team's roster."""
+    attack sites. `players` is one player (min_players 1) or a team's roster; match_ids limits it to
+    those matches."""
     keys = _keys(players)
     if not keys:
         return []
-    sides, params = team_sides(keys, min_players)
+    sides, params = team_sides(keys, min_players, match_ids)
     maps = db.query(
         f"WITH sides AS ({sides}) SELECT COALESCE(m.map, '{UNKNOWN_MAP}') AS map, COUNT(*) AS maps,"
         " SUM(CASE WHEN s.team = 0 THEN m.score0 > m.score1 ELSE m.score1 > m.score0 END) AS maps_won,"
@@ -86,7 +89,7 @@ def map_pool(db: StatsDB, players: list[str], min_players: int = 1) -> list[dict
         " FROM sides s JOIN team_rounds r ON r.match_id = s.match_id AND r.team = s.team"
         " JOIN matches m ON m.match_id = s.match_id GROUP BY 1", params)}
     sites: dict[tuple[str, str], list[dict]] = {}
-    for row in _site_rows(db, players, min_players):
+    for row in _site_rows(db, players, min_players, match_ids=match_ids):
         sites.setdefault((row["map"], row["side"]), []).append(row)
     pool = []
     for m in maps:
@@ -116,11 +119,12 @@ def veto_hint(pool: list[dict]) -> tuple[dict, dict] | None:
     return ranked[0], ranked[-1]
 
 
-def site_table(db: StatsDB, players: list[str], map_name: str, min_players: int = 1) -> list[dict[str, Any]]:
+def site_table(db: StatsDB, players: list[str], map_name: str, min_players: int = 1,
+               match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """Each site of one map: the team's rounds and rounds won there on attack and on defense, the
     sites played most first."""
     by_site: dict[str, dict[str, Any]] = {}
-    for row in _site_rows(db, players, min_players, map_name):
+    for row in _site_rows(db, players, min_players, map_name, match_ids):
         site = by_site.setdefault(row["site"], {"site": row["site"], "attack": 0, "attack_won": 0,
                                                  "defense": 0, "defense_won": 0})
         site[row["side"]] += row["rounds"]

@@ -272,10 +272,15 @@ class TestMatchHistoryActions(unittest.TestCase):
     remove it from your stats."""
 
     def pick_first(self) -> AppTest:
+        from match_types import rows_key
+        from stats_db import StatsDB
+
         at = SITUATIONS[3].start(self)  # a season with replays and teams
         at.switch_page("history.py").run()
         self.newest = at.dataframe[0].value.iloc[0]
-        at.session_state["history_rows"] = {"selection": {"rows": [0], "columns": [], "cells": []}}
+        with StatsDB() as db:
+            key = rows_key("history", [r["match_id"] for r in db.match_list()])
+        at.session_state[key] = {"selection": {"rows": [0], "columns": [], "cells": []}}
         return at.run()
 
     def test_open_it_on_the_dashboard(self):

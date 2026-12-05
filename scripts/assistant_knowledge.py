@@ -83,16 +83,26 @@ GUIDE: list[Topic] = [
           "last 10 matches measure up.",
           "players", ("Compare me and my teammate", "My goals")),
     Topic("history", "Match History",
-          ("match history", "history", "past matches", "old matches", "tag a match", "tags", "notes", "note",
-           "video link", "delete a match", "remove a match", "scrim tag", "edit a match", "session recap", "recap",
+          ("match history", "history", "past matches", "old matches", "notes", "note",
+           "video link", "delete a match", "remove a match", "edit a match", "session recap", "recap",
            "match note", "match notes", "update a match", "edit a note", "change a note",
            "last night", "tonight's matches"),
-          "**Match History** lists every match in your stats, newest first, with your result. Open a match to "
-          "give it a tag (Official, Scrim, Practice, Casual), a note or a video link, change its tracked "
-          "players, open it on the Dashboard or remove it. Ask understands tags: “my K/D in scrims”. Below the "
+          "**Match History** lists every match in your stats, newest first, with your result. Tick one "
+          "to write a note, link its video, open it on the Dashboard or remove it. Tick any number to say what they "
+          "were with **Set match type**. Below the "
           "list, **Session recap** sums up one sitting (matches less than 4 hours apart): the record, each match "
           "and every player's numbers.",
           "history", ("My record in scrims",)),
+    Topic("types", "match types",
+          ("match type", "match types", "tag a match", "tags", "scrim tag", "game day", "game days", "practice matches",
+           "stage", "stages", "playoffs", "league or tournament", "tournament", "set match type", "filter matches",
+           "match category"),
+          "Every match can be a type (Game day, Scrim, Practice, Ranked, Casual or your own), a stage of the season "
+          "(Regular season, Swiss stage, Play-ins, Playoffs: Finals...) and part of a **league or tournament**. Tick "
+          "matches on **Match History** and pick **Set match type**, or set it when you add a match on the Dashboard. "
+          "Then one click shows just those on Match History and Team Analytics, and Ask and Charts understand them: "
+          "“our record in playoffs”.",
+          "history", ("My record in scrims", "Win rate by stage")),
     Topic("teams", "Team Analytics",
           ("team analytics", "build a team", "make a team", "create a team", "roster", "season teams",
            "map pool", "veto", "team stats"),
@@ -116,6 +126,15 @@ GUIDE: list[Topic] = [
           "side does best against them and their players your stats have. The panel on the right of every page "
           "shows what's next, with your record against each opponent.",
           "matchday"),
+    Topic("board", "Team board",
+          ("team board", "team boards", "board", "boards", "custom page", "custom dashboard", "my own page", "panels",
+           "pin a chart", "pin an answer", "pin to a board", "arrange panels"),
+          "**Team board** (in the **Team** menu) is a page you put together yourself: any question or chart, a "
+          "player, the map pool, a scouting report, upcoming matches, who's available and notes, in any order. "
+          "Make a board per job, like match prep and review. Everything on it stays up to date with your newest "
+          "matches. **Pin to a board** on Ask and Charts adds what you're looking at. A signed-in team shares its "
+          "boards; otherwise download one to send to a teammate.",
+          "board", ("Analyze my team",)),
     Topic("team_hub", "Team hub",
           ("team hub", "team login", "sign in", "log in", "login", "team account", "members", "roles",
            "recover login"),

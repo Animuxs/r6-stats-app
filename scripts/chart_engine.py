@@ -22,9 +22,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from ask_engine import (METRICS, ROUND_DIMS, Query, Vocab, _aggregate, _find_metrics, _match_ids, _name_rows,
+from ask_engine import (_TAG_WORDS, METRICS, ROUND_DIMS, Query, Vocab, _aggregate, _find_metrics, _match_ids, _name_rows,
                         _value, fold, interpret)
-from stats_db import StatsDB, nice_day
+from stats_db import EVENT, StatsDB, nice_day
 
 # what can be drawn, with a name for the menus
 KINDS = {"line": "Line (progression)", "area": "Area", "bar": "Bar (comparison)", "hbar": "Horizontal bar",
@@ -32,10 +32,14 @@ KINDS = {"line": "Line (progression)", "area": "Area", "bar": "Bar (comparison)"
          "heatmap": "Heatmap (two groupings)", "histogram": "Histogram (spread)", "box": "Box plot (spread)"}
 # what a chart can go along (or split by), with a name for the menus
 AXES = {"match": "Match (over time)", "day": "Day", "week": "Week", "month": "Month", "map": "Map",
-        "operator": "Operator", "side": "Side", "site": "Site", "match_type": "Match type", "opponent": "Opponent",
+        "operator": "Operator", "side": "Side", "site": "Site", "match_type": "Match type",
+        "stage": "Stage", "event": EVENT, "opponent": "Opponent",
         "player": "Player"}
 SPLITS = {"none": "Nothing", "who": "Who (each player or team)", "side": "Side", "map": "Map",
-          "match_type": "Match type"}
+          "match_type": "Match type", "stage": "Stage", "event": EVENT}
+NARROWS = [s for s in SPLITS if s not in ("none", "who")]  # splits that keep to some matches or rounds
+WHO = {"me": "You", "players": "Players I pick", "team": "Teams I pick", "everyone": "Everyone",
+       "teammates": "My teammates", "opponents": "My opponents", "my_team": "My side (we)"}
 TIME_AXES = {"match", "day", "week", "month"}
 # stats a chart can show (aces only exist per round, EPS only per match: build() handles both)
 CHART_METRICS = ["kd", "eps", "kills", "deaths", "assists", "kpr", "dpr", "hs", "headshots", "kost", "survival",
@@ -66,6 +70,8 @@ _AXIS_WORDS = {
     "operator": r"\b(operators?|ops?|characters?)\b", "site": r"\b(sites?|bomb ?sites?)\b",
     "map": r"\b(maps?)\b", "side": r"\b(sides?|attack (and|vs|or) defen[cs]e)\b",
     "match_type": r"\b(match ?types?|playlists?|ranked (and|vs|or) unranked|modes?)\b",
+    "stage": r"\b((by|per|each|every|and) stage|stages)\b",
+    "event": r"\b(by|per|each|every|and) (league|tournament|competition|event)s?\b",
     "opponent": r"\b(by opponent|per opponent|each opponent|every opponent|which opponents?|opponent teams?|"
                 r"against each (team|opponent))\b",
     "player": r"\b(players?|teammates?|everyone|each player|who)\b",
@@ -89,7 +95,8 @@ class ChartSpec:
     opponents: list[str] = field(default_factory=list)  # only matches against these teams
     side: str | None = None
     match_type: str | None = None
-    tag: str | None = None
+    stage: str | None = None
+    events: list[str] = field(default_factory=list)  # only matches for these leagues and tournaments
     since: str | None = None
     until: str | None = None
     last_matches: int | None = None
@@ -117,8 +124,10 @@ class ChartSpec:
             bits.append(f"on {self.side}")
         if self.match_type:
             bits.append(f"in {self.match_type}")
-        if self.tag:
-            bits.append(f"tagged {self.tag}")
+        if self.stage:
+            bits.append(self.stage)
+        if self.events:
+            bits.append("in " + ", ".join(self.events))
         if self.last_matches:
             bits.append(f"last {self.last_matches} matches")
         if self.since or self.until:
@@ -177,11 +186,12 @@ def parse(request: str, vocab: Vocab, now: datetime | None = None) -> ChartSpec:
     # what Ask reads from it, without the chart words (Ask takes "graph" to mean "over time")
     q = interpret(re.sub(_CHART_WORDS, " ", request, flags=re.I), vocab, now)
     spec = ChartSpec(notes=list(q.notes))
-    spec.maps, spec.operators, spec.side, spec.match_type, spec.tag = q.maps, q.operators, q.side, q.match_type, q.tag
-    spec.opponents = q.opponents
+    spec.maps, spec.operators, spec.side, spec.match_type = q.maps, q.operators, q.side, q.match_type or q.tag
+    spec.opponents, spec.stage, spec.events = q.opponents, q.stage, q.events
     spec.since, spec.until, spec.last_matches = q.since, q.until, q.last_matches or q.first_matches
     metrics = [m for m in q.metrics if m in CHART_METRICS]
-    axes = [a for a, pattern in _AXIS_WORDS.items() if re.search(pattern, re.sub(r"\bon (attack|defen[cs]e)\b", "", text))]
+    grouped = re.sub(r"\bon (attack|defen[cs]e)\b|" + _TAG_WORDS["Game day"], "", text)  # "game days" aren't days
+    axes = [a for a, pattern in _AXIS_WORDS.items() if re.search(pattern, grouped)]
 
     # whose: every player and team named is a series of its own; "me" too when mentioned with them
     names = list(dict.fromkeys(q.players))
@@ -208,15 +218,15 @@ def parse(request: str, vocab: Vocab, now: datetime | None = None) -> ChartSpec:
     spec.metric = metrics[0] if metrics else ("rounds" if kind == "pie" else "kd")
     if kind == "heatmap":
         spec.kind = "heatmap"
-        two = [a for a in axes if a in ("map", "side", "operator", "match_type", "site")] + ["map", "side"]
+        two = [a for a in axes if a in ("map", "side", "operator", "match_type", "stage", "event", "site")] + ["map", "side"]
         two = list(dict.fromkeys(two))
         spec.x, spec.split = two[0], next(a for a in two[1:] if a in SPLITS)
         if not metrics:
             spec.metric = "win_rate"
         return spec
     time_axis = next((a for a in ("day", "week", "month") if a in axes), None)
-    group_axis = next((a for a in ("operator", "site", "map", "match_type", "side", "opponent", "player") if a in axes),
-                      None)
+    group_axis = next((a for a in ("operator", "site", "map", "match_type", "stage", "event", "side", "opponent", "player")
+                       if a in axes), None)
     if q.group in AXES and q.group not in ("match",) and not group_axis and not time_axis:
         group_axis = q.group if q.group not in TIME_AXES else None
         time_axis = q.group if q.group in TIME_AXES else None
@@ -236,7 +246,7 @@ def parse(request: str, vocab: Vocab, now: datetime | None = None) -> ChartSpec:
             spec.notes.append("A pie shows shares of a total, so this is each one's share of rounds played.")
     elif kind in ("line", "area") or (kind is None and (time_axis or q.kind == "trend")):
         spec.kind, spec.x = kind or "line", time_axis or "match"
-        if group_axis in ("side", "map", "match_type"):
+        if group_axis in NARROWS:
             spec.split = group_axis
     elif kind is None and not group_axis:  # "graph my kills": how it's going, match by match
         spec.kind, spec.x = "line", "match"
@@ -265,7 +275,7 @@ def parse(request: str, vocab: Vocab, now: datetime | None = None) -> ChartSpec:
 def _query(spec: ChartSpec, who: str, players: list[str], team: str | None) -> Query:
     return Query(kind="rank", who=who, players=players, team=team, teams=[team] if team else [], maps=spec.maps,
                  operators=spec.operators, opponents=spec.opponents, side=spec.side, match_type=spec.match_type,
-                 tag=spec.tag,
+                 stage=spec.stage, events=spec.events,
                  since=spec.since, until=spec.until, last_matches=spec.last_matches)
 
 
@@ -325,8 +335,8 @@ def _filter_values(db: StatsDB, vocab: Vocab, dim: str, spec: ChartSpec) -> list
         return ["attack", "defense"]
     if dim in ("map", "operator", "site"):
         return db.most_played(dim)
-    if dim == "match_type":
-        return vocab.match_types[:8]
+    if dim in ("match_type", "stage", "event"):
+        return {"match_type": vocab.types, "stage": vocab.stages, "event": vocab.events}[dim][:8]
     return []
 
 
@@ -337,7 +347,11 @@ def _narrow(q: Query, dim: str, value: str) -> Query:
     if dim == "map":
         return replace(q, maps=[value])
     if dim == "match_type":
-        return replace(q, match_type=value)
+        return replace(q, tag=value)
+    if dim == "stage":
+        return replace(q, stage=value, stage_only=True)
+    if dim == "event":
+        return replace(q, events=[value])
     if dim == "operator":
         return replace(q, operators=[value])
     raise ValueError(dim)
@@ -416,7 +430,7 @@ def build(spec: ChartSpec, db: StatsDB, vocab: Vocab | None = None) -> Chart:
 
     # line, area, bar, hbar, stacked, pie: one row per x (and series)
     multi = len(subjects) > 1
-    split = spec.split if spec.split in ("side", "map", "match_type") and spec.x != spec.split else None
+    split = spec.split if spec.split in NARROWS and spec.x != spec.split else None
     if split:
         level = _level(replace(spec, split=split), metric)
         metric = _metric_for(level, metric, notes)

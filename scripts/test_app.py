@@ -69,6 +69,19 @@ def run_app(local_visitor: bool = True, **env: str) -> AppTest:
     return at
 
 
+def tick(at: AppTest, key: str, rows: list, *which: int) -> AppTest:
+    """Tick rows of a table of matches: `rows` is each row's match id (or ids)."""
+    from match_types import rows_key
+
+    at.session_state[rows_key(key, rows)] = {"selection": {"rows": list(which), "columns": [], "cells": []}}
+    return at.run()
+
+
+def table(at: AppTest, column: str):
+    """The first table with this column."""
+    return next(d.value for d in at.dataframe if column in d.value.columns)
+
+
 class TestReportPage(unittest.TestCase):
     def test_local_visitor_can_read_folders(self):
         at = run_app()
@@ -398,57 +411,97 @@ class TestAnalyticsPages(unittest.TestCase):
         # who each was against: Fabian plays for Team Liquid in the sample match
         self.assertEqual(set(at.dataframe[0].value["Opponent"]), {"Spacestation Gaming"})
 
-    def test_match_notes(self):
+    def test_match_types_and_notes(self):
         from stats_db import StatsDB
 
         at = with_matches(run_app(), count=3)
         at.switch_page("history.py").run()
-        self.assertFalse(at.segmented_control)  # nothing tagged yet: no filter
-        self.assertEqual(list(at.dataframe[0].value.columns[-3:]), ["Tag", "Note", "VOD"])
-        newest = "demo-2"  # the table is newest first
+        self.assertFalse(at.pills)  # they're all the same: nothing to filter
+        self.assertEqual(list(at.dataframe[0].value.columns[2:4]), ["Type", "Stage"])
+        newest = ["demo-2", "demo-1", "demo-0"]
 
-        def pick(at: AppTest, row: int = 0) -> AppTest:
-            at.session_state["history_rows"] = {"selection": {"rows": [row], "columns": [], "cells": []}}
-            return at.run()
+        at = tick(at, "history", newest, 0, 2)  # two at once
+        self.assertFalse(any(b.label == "Save note" for b in at.button))  # a note is about one match
+        at.selectbox(key="history_type").set_value("Scrim").run()
+        at = at.button(key="history_set").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(list(at.dataframe[0].value["Type"]), ["Scrim", "Ranked", "Scrim"])  # what its replay says
+        self.assertIsNone(at.selectbox(key="history_type").value)  # ready for the next ones
+        at = tick(at, "history", newest, 1)
+        at.selectbox(key="history_type").set_value("Game day")
+        at.selectbox(key="history_stage").set_value("Playoffs: Finals").run()
+        at = at.button(key="history_set").click().run()
+        self.assertEqual((at.dataframe[0].value["Type"][1], at.dataframe[0].value["Stage"][1]),
+                         ("Game day", "Playoffs: Finals"))
+        self.assertEqual(at.pills(key="history_types").options, ["Game day", "Scrim"])
+        at = at.pills(key="history_types").set_value("Scrim").run()
+        self.assertEqual(len(at.dataframe[0].value), 2)
+        # what was ticked in the other list isn't ticked in this one
+        self.assertFalse(any(b.label == "Save note" for b in at.button))
 
-        at = pick(at)
+        at = tick(at, "history", ["demo-2", "demo-0"], 0)
         self.assertTrue(any(m.value.startswith("**Your notes on ") for m in at.markdown))  # bold, not escaped
-        at.selectbox(key=f"note_tag_{newest}").set_value("Scrim")
-        at.text_input(key=f"note_vod_{newest}").set_value("javascript:alert(1)")
-        at.text_area(key=f"note_text_{newest}").set_value("Lost the retakes on Kids")
+        at.text_input(key="note_vod_demo-2").set_value("javascript:alert(1)")
+        at.text_area(key="note_text_demo-2").set_value("Lost the retakes on Kids")
         at = next(b for b in at.button if b.label == "Save note").click().run()
         self.assertFalse(at.exception)
         self.assertIn("web address", at.error[0].value)  # never a link that runs something
         with StatsDB() as db:
             self.assertEqual(db.notes(), {})
-        at = pick(at)
-        at.text_input(key=f"note_vod_{newest}").set_value("youtu.be/abc")
+        at.text_input(key="note_vod_demo-2").set_value("youtu.be/abc")
         at = next(b for b in at.button if b.label == "Save note").click().run()
         self.assertTrue(any("Saved your note" in s.value for s in at.success))
         with StatsDB() as db:
-            self.assertEqual(db.notes()[newest], {"tag": "Scrim", "note": "Lost the retakes on Kids",
-                                                  "vod": "https://youtu.be/abc"})
-        table = at.dataframe[0].value
-        self.assertEqual((table["Tag"][0], table["VOD"][0]), ("Scrim", "https://youtu.be/abc"))
-        # now there's a tag to show just its matches, and picking it forgets the row picked before
-        at = pick(at, 2)
-        at = at.segmented_control(key="history_tag").set_value("Scrim").run()
+            self.assertEqual(db.notes()["demo-2"], {"note": "Lost the retakes on Kids", "vod": "https://youtu.be/abc"})
+            db.set_type(newest, "Practice")  # from another window, say
+        at = at.run()
         self.assertFalse(at.exception)
-        self.assertEqual(len(at.dataframe[0].value), 1)
-        self.assertFalse(any(b.label == "Save note" for b in at.button))
-        at = pick(at, 0)
-        self.assertTrue(any(b.label == "Save note" for b in at.button))
-        at.session_state["history_rows"] = {"selection": {"rows": [1], "columns": [], "cells": []}}
-        at = at.segmented_control(key="history_tag").set_value("Not tagged").run()
-        self.assertEqual(len(at.dataframe[0].value), 2)
-        # row 1 of the old list would be another match in this one: nothing's picked
-        self.assertFalse(any(b.label == "Save note" for b in at.button))
+        self.assertEqual(len(at.dataframe[0].value), 3)  # no scrims left to keep to: every match
+
+    def test_one_day_of_the_season(self):
+        from sample_data import SAMPLE_MATCH, TEAM0
+        from season_stats import StatsManager
+        from stats_db import StatsDB
+
+        at = with_matches(run_app(), count=3)
+        ids = [match["match_id"] for match, _raw, _warnings in at.session_state["source"]["parsed"].values()]
+        with StatsDB() as db, db._conn:
+            for match_id, when in zip(ids, ("2026-09-23 20:00:00", "2026-09-24 00:40:00", "2026-09-30 20:00:00")):
+                db._conn.execute("UPDATE matches SET played_at = ? WHERE match_id = ?", (when, match_id))
         with StatsDB() as db:
-            db.save_note(newest)  # its only tag cleared, from another window, say
-        at = at.segmented_control(key="history_tag").set_value("Scrim").run()
-        self.assertFalse(at.exception)
-        self.assertFalse(at.segmented_control)  # no tags left: no filter, every match
-        self.assertEqual(len(at.dataframe[0].value), 3)
+            db.save_roster("Squad", TEAM0)
+            db.set_type(ids, "Game day")
+            db.set_type(ids[2:], stage="Playoffs: Finals", event="Winter Cup")
+        with StatsManager(season="current") as tracker:
+            tracker.add_players(TEAM0, team="Squad")
+            for match, _raw, _warnings in at.session_state["source"]["parsed"].values():
+                tracker.log_match(match)
+        at.switch_page("teams.py").run()
+        at = at.selectbox(key="team_choice").set_value("Squad").run()
+        days = [[ids[2]], [ids[1], ids[0]]]  # past midnight is still the evening before
+        for key, maps in (("built", 0), ("season", 1)):
+            with self.subTest(key=key):
+                shown = lambda: [m.value for m in at.metric if m.label == "Maps"][maps]
+                season = table(at, "Day")
+                self.assertEqual(list(season["Maps"]), [1, 2])
+                self.assertTrue(season["Day"][1].startswith("Wed, Sep 23"), season["Day"][1])
+                self.assertEqual(shown(), "3")
+                at = tick(at, key, days, 1)
+                self.assertFalse(at.exception)
+                self.assertEqual(shown(), "2")
+                players = [d.value for d in at.dataframe if "K / D / A" in d.value.columns][maps]
+                self.assertEqual(set(players["Rounds"]), {2 * len(SAMPLE_MATCH["rounds"])})
+                at = at.pills(key=f"{key}_stages").set_value("Playoffs").run()  # the finals are in the playoffs
+                self.assertFalse(at.exception)
+                self.assertEqual(shown(), "1")
+                at = at.pills(key=f"{key}_stages").set_value(None).run()
+                self.assertEqual(shown(), "3")
+                for view in ("Match type", "Stage", "League or tournament", "Opponent", "Map", "Month", "Match"):
+                    at = at.segmented_control(key=f"{key}_view").set_value(view).run()
+                    self.assertFalse(at.exception)
+                    self.assertEqual(shown(), "3")
+        with StatsManager(season="current") as tracker:
+            self.assertEqual(len(tracker.match_history()), 3)  # looking at a day took nothing out
 
     def test_build_a_team_starts_with_you_and_your_teammates(self):
         from sample_data import TEAM0
@@ -484,10 +537,10 @@ class TestAnalyticsPages(unittest.TestCase):
         for i in range(2, 5):
             at.text_input(key=f"roster_New team_{i}").set_value("")
         at = next(b for b in at.button if b.label == "Show team stats").click().run()
-        self.assertEqual(sorted(at.dataframe[1].value["Player"]), sorted(players[:2]))
+        self.assertEqual(sorted(table(at, "K / D / A")["Player"]), sorted(players[:2]))
         at = at.selectbox(key="team_choice").set_value("Liquid").run()
         self.assertFalse(at.exception)
-        self.assertEqual(sorted(at.dataframe[1].value["Player"]), sorted(players))
+        self.assertEqual(sorted(table(at, "K / D / A")["Player"]), sorted(players))
         self.assertTrue(any(e.label.startswith("Edit Liquid") for e in at.expander))
 
     def test_a_teams_matches_missing_from_your_stats_are_found_and_added_in_one_click(self):
@@ -528,18 +581,18 @@ class TestAnalyticsPages(unittest.TestCase):
         rounds = len(SAMPLE_MATCH["rounds"])
         won = sum(r["winner_team"] == 0 for r in SAMPLE_MATCH["rounds"])  # Fabian's team is team 0
         self.assertEqual(metrics["Round W–L"], f"{2 * won}–{2 * (rounds - won)}")  # each round once
-        situations = at.dataframe[0].value
+        situations = table(at, "Situation")
         self.assertEqual(list(situations.columns), ["Situation", "%", "Rounds"])
         self.assertEqual(len(situations), 7)
         # the man-down rows after the first are out of the man-down rounds only
         went_down = int(situations["Rounds"][0].split(" of ")[0])
         self.assertTrue(situations["Rounds"][1].endswith(f" of {went_down}"))
         self.assertTrue(situations["Rounds"][2].endswith(f" of {went_down}"))
-        table = at.dataframe[1].value
-        self.assertEqual(sorted(table["Player"]), sorted(players))
-        self.assertEqual(set(table["Matches"]), {2})
+        stats = table(at, "K / D / A")
+        self.assertEqual(sorted(stats["Player"]), sorted(players))
+        self.assertEqual(set(stats["Matches"]), {2})
         eps = {p: s.eps for p, s in compute_match_metrics(SAMPLE_MATCH).items()}  # as the scoreboard shows it
-        self.assertEqual(dict(zip(table["Player"], table["All-time EPS"])), {p: str(eps[p]) for p in players})
+        self.assertEqual(dict(zip(stats["Player"], stats["All-time EPS"])), {p: str(eps[p]) for p in players})
         self.assertIn("Nobody", at.warning[0].value)
         self.assertEqual(at.selectbox(key="team_choice").value, "Liquid")  # saved, and Ask knows it now
 
@@ -672,11 +725,11 @@ class TestAnalyticsPages(unittest.TestCase):
         at.switch_page("teams.py").run()
         self.assertFalse(at.exception)
         self.assertEqual({m.label: m.value for m in at.metric}["Maps"], "2")
-        roster = at.dataframe[1].value
+        roster = table(at, "K / D / A")
         eps = {p: str(s.eps) for p, s in compute_match_metrics(SAMPLE_MATCH).items()}  # as the scoreboard shows it
         self.assertEqual(dict(zip(roster["Player"], roster["EPS"])), {p: eps[p] for p in TEAM0})  # not "—"
         self.assertEqual(dict(zip(roster["Player"], roster["All-time EPS"])), {p: eps[p] for p in TEAM0})
-        teams = at.dataframe[2].value
+        teams = table(at, "Team")
         self.assertIn("Back to even %", teams.columns)
         self.assertNotIn("K/D", teams.columns)
 

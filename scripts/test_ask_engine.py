@@ -614,8 +614,8 @@ class TestUnderstanding(EngineTest):
             self.assertFalse(ask("my kd", empty).ok)
 
 
-class TestTags(unittest.TestCase):
-    """Matches tagged on Match History: "my K/D in scrims"."""
+class TestTypesAndStages(unittest.TestCase):
+    """Matches given a type and a stage of the season: "my K/D in scrims", "our record in playoffs"."""
 
     @classmethod
     def setUpClass(cls):
@@ -623,9 +623,10 @@ class TestTags(unittest.TestCase):
         for name, match in MATCHES.items():
             cls.db.import_match(name, match, files=len(match["rounds"]))
         cls.scrims = list(MATCHES)[:3]
-        for name in cls.scrims:
-            cls.db.save_note(MATCHES[name]["match_id"], "Scrim")
-        cls.db.save_note(MATCHES[list(MATCHES)[3]]["match_id"], "Official", "a note doesn't change anything")
+        cls.db.set_type([MATCHES[name]["match_id"] for name in cls.scrims], "Scrim")
+        cls.game_days = list(MATCHES)[3:6]
+        for name, stage in zip(cls.game_days, ("Swiss stage", "Playoffs: Semifinals", "Playoffs: Finals")):
+            cls.db.set_type([MATCHES[name]["match_id"]], "Game day", stage)
 
     @classmethod
     def tearDownClass(cls):
@@ -643,21 +644,68 @@ class TestTags(unittest.TestCase):
                 self.assertIn("in scrims", answer.understood)
                 self.assertFalse(any("to mean" in n for n in answer.notes))  # never a player called Scrim-something
 
-    def test_in_official_matches(self):
-        official = list(MATCHES)[3:4]
-        answer = self.ask("how many kills do I have in official matches")
-        self.assertEqual(answer.rows[0]["Kills"], truth(["Alpha.TAG"], official)["Alpha.TAG"].kills)
-        self.assertIn("in official matches", answer.understood)
+    def test_on_game_days(self):
+        kills = truth(["Alpha.TAG"], self.game_days)["Alpha.TAG"].kills
+        for question in ("how many kills do I have in official matches", "how many kills do I have on game days",
+                         "my kills in game day matches"):
+            with self.subTest(question=question):
+                answer = self.ask(question)
+                self.assertEqual(answer.rows[0]["Kills"], kills)
+                self.assertIn("in game day matches", answer.understood)
 
-    def test_a_tag_nothing_has(self):
-        answer = self.ask("my kd in practice")
-        self.assertFalse(answer.rows)
-        self.assertTrue(answer.headline.startswith("No match is tagged Practice yet"), answer.headline)
+    def test_a_stage(self):
+        for question, names in (("my kills in playoffs", self.game_days[1:]), ("my kills in the semis", self.game_days[1:2]),
+                                ("how many kills do I have in the playoff finals", self.game_days[2:]),
+                                ("my kills in the swiss stage", self.game_days[:1])):
+            with self.subTest(question=question):
+                self.assertEqual(self.ask(question).rows[0]["Kills"], truth(["Alpha.TAG"], names)["Alpha.TAG"].kills)
 
-    def test_two_tags_at_once(self):
-        answer = self.ask("my kills in scrims and official matches")
-        self.assertEqual(answer.rows[0]["Kills"], truth(["Alpha.TAG"])["Alpha.TAG"].kills)  # every match
-        self.assertTrue(any("one tag at a time" in n for n in answer.notes))
+    def test_a_type_or_stage_nothing_has(self):
+        for question, name in (("my kd in practice", "Practice"), ("my kd in round robin", "Round robin"),
+                               ("my record in play-ins", "Play-ins")):
+            answer = self.ask(question)
+            self.assertFalse(answer.rows)
+            self.assertTrue(answer.headline.startswith(f"No match is set to {name} yet"), answer.headline)
+
+    def test_types_and_stages_side_by_side(self):
+        for question in ("my kills in scrims and game days", "my kills by match type"):
+            with self.subTest(question=question):
+                rows = {r["Match type"]: r["Kills"] for r in self.ask(question).rows}
+                self.assertEqual(rows["Scrim"], truth(["Alpha.TAG"], self.scrims)["Alpha.TAG"].kills)
+                self.assertEqual(rows["Game day"], truth(["Alpha.TAG"], self.game_days)["Alpha.TAG"].kills)
+        self.assertEqual({r["Stage"] for r in self.ask("my win rate by stage").rows},
+                         {"Swiss stage", "Playoffs: Semifinals", "Playoffs: Finals"})
+
+    def test_leagues_and_tournaments(self):
+        """A tournament played during a league: each match is for the one it's set to, whatever its date."""
+        league, cup = list(MATCHES)[:3], list(MATCHES)[1:2]
+        kills = lambda names: truth(["Alpha.TAG"], names)["Alpha.TAG"].kills
+        with StatsDB(":memory:") as db:
+            for name, match in MATCHES.items():
+                db.import_match(name, match, files=1)
+            db.set_type([MATCHES[n]["match_id"] for n in league], event="NECC Division II")
+            db.set_type([MATCHES[n]["match_id"] for n in cup], event="Winter Cup")
+            league = [n for n in league if n not in cup]
+            for question, names in (("my kills in NECC", league), ("my kills in necc division ii", league),
+                                    ("how many kills do I have in the Winter Cup", cup)):
+                with self.subTest(question=question):
+                    answer = ask(question, db, now=NOW)
+                    self.assertEqual(answer.rows[0]["Kills"], kills(names), answer.understood)
+            for question in ("my kills by tournament", "my kills in NECC vs the Winter Cup"):
+                with self.subTest(question=question):
+                    answer = ask(question, db, now=NOW)
+                    self.assertEqual({r["League or tournament"]: r["Kills"] for r in answer.rows},
+                                     {"NECC Division II": kills(league), "Winter Cup": kills(cup)})
+
+    def test_a_teams_own_names(self):
+        with StatsDB(":memory:") as db:
+            for name in list(MATCHES)[:2]:
+                db.import_match(name, MATCHES[name], files=1)
+            db.set_type([MATCHES[list(MATCHES)[0]]["match_id"]], "Showmatch", "Week 3")
+            kills = truth(["Alpha.TAG"], list(MATCHES)[:1])["Alpha.TAG"].kills
+            for question in ("my kills in showmatches", "my kills in showmatch", "my kills in week 3"):
+                with self.subTest(question=question):
+                    self.assertEqual(ask(question, db, now=NOW).rows[0]["Kills"], kills)
 
     def test_round_level_questions_and_rankings(self):
         answer = self.ask("best map in scrims")

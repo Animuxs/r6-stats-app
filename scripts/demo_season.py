@@ -157,12 +157,22 @@ def season(matches: int = 12) -> dict[str, dict[str, Any]]:
     return dict(_match(rng, index) for index in range(matches))
 
 
+_LEAGUE, _CUP = "R6 Match Stats Demo League", "Autumn Cup"
+# what each match was, with a tournament in the middle of the league
+TYPES = [("Scrim",), ("Game day", "Regular season", _LEAGUE), ("Game day", "Regular season", _LEAGUE), ("Scrim",),
+         ("Game day", "Swiss stage", _CUP), ("Game day", "Regular season", _LEAGUE), ("Game day", "Playoffs: Finals", _CUP),
+         ("Scrim",), ("Game day", "Regular season", _LEAGUE), ("Game day", "Playoffs: Quarterfinals", _LEAGUE),
+         ("Game day", "Playoffs: Semifinals", _LEAGUE), ("Game day", "Playoffs: Finals", _LEAGUE)]
+
+
 def load(db: Any, matches: int = 12) -> dict[str, dict[str, Any]]:
     """Add the demo season to `db` (a StatsDB) as if each match had been confirmed on the Dashboard
     with Lakeside Varsity's five players, and save the team on Build a team. Returns the season."""
     found = season(matches)
     for folder, match in found.items():
         db.import_match(folder, match, files=len(match["rounds"]), players=ROSTER)
+    for match, kind in zip(found.values(), TYPES):
+        db.set_type([match["match_id"]], *kind)
     db.save_roster(TEAM, ROSTER)
     return found
 
@@ -172,7 +182,7 @@ def database_folder() -> Path:
     return Path(tempfile.mkdtemp(prefix="r6-match-demo-"))
 
 
-COMPETITION = {"source": "custom", "id": "", "name": "R6 Match Stats Demo League", "tier": "", "team": TEAM,
+COMPETITION = {"source": "custom", "id": "", "name": _LEAGUE, "tier": "", "team": TEAM,
                "url": "", "season": ""}
 # the banner's identity during the demo: the default colors, with the demo team's name
 THEME = {"name": TEAM, "team": "Demo season · made-up matches", "primary": "#52d5f2", "secondary": "#f6be4f",
