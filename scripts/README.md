@@ -238,8 +238,9 @@ a sentence, a table (downloadable as CSV) and, for trends and rankings, a chart.
 It understands:
 
 - **stats**: K/D, kills, deaths, assists, EPS, KPR, headshot %, KOST, survival,
-  entry kills and deaths, clutches, multikills, aces, trades, plants, defuses,
-  win rate, wins and losses;
+  entry kills and deaths and the opening duel ("who wins the first fight", "who
+  dies first"), clutches, multikills, aces, trades, plants, defuses, win rate,
+  wins and losses;
 - **who**: you (the player who recorded the replays), any player by name or
   part of it ("Paltry" for Paltry.FBRD; typos are forgiven), your teammates,
   your opponents, everyone, or a team you built;

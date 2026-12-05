@@ -302,6 +302,19 @@ class TestRoundLevel(EngineTest):
             self.assertAlmostEqual(answer.rows[0]["Opening duel %"], 100 * won / (won + lost), places=1)
         self.assertEqual(self.ask("who dies first the most?").query.metrics, ["entry_deaths"])
         self.assertEqual(self.ask("who wins the most opening duels?").query.metrics, ["entry_kills"])
+        # the duel said as won or lost; and dying first, said as something done, is who does it most
+        for question, metric, order in (("who gets the first kill?", "entry_kills", None),
+                                        ("who wins the opening duel?", "entry_rate", None),
+                                        ("who won first fights", "entry_rate", None),
+                                        ("who dies first?", "entry_deaths", "high"),
+                                        ("who loses the first fight?", "entry_deaths", "high"),
+                                        ("who has the best entry deaths?", "entry_deaths", "best"),
+                                        ("who dies first the least?", "entry_deaths", "low")):
+            answer = self.ask(question)
+            self.assertEqual((answer.query.metrics, answer.query.order), ([metric], order), question)
+        deaths = [r["Entry deaths"] for r in self.ask("who dies first?").rows]
+        self.assertEqual(deaths, sorted(deaths, reverse=True))
+        self.assertGreater(deaths[0], deaths[-1])
 
     def test_attack_vs_defense(self):
         answer = self.ask("attack vs defense win rate")

@@ -114,6 +114,9 @@ SUMMARY_MATCH = ["matches", "wins", "losses", "win_rate", "kd", "kpr", "hs", "ko
                  "eps"]
 SUMMARY_ROUND = ["rounds", "win_rate", "kd", "kpr", "hs", "kost", "survival", "entry", "clutches"]
 
+# the opening duel, said as winning or losing it: "who wins the first fight", "who lost opening duels"
+_DUELS = ("the opening duel", "opening duels", "the first duel", "first duels", "the first fight", "first fights")
+
 # everyday words for each metric; the longest wording in a question wins
 METRIC_WORDS: dict[str, list[str]] = {
     "eps": ["eps", "rating", "performance score", "performance", "impact", "overall rating"],
@@ -126,16 +129,18 @@ METRIC_WORDS: dict[str, list[str]] = {
     "headshots": ["headshot kills", "headshot kill", "kills by headshot", "kills with a headshot"],
     "kost": ["kost"],
     "survival": ["survival rate", "survival", "survive", "surviving", "srv", "stay alive"],
-    "entry_kills": ["entry kills", "entry kill", "opening kills", "opening kill", "first kills", "first bloods",
-                    "first blood", "wins the most opening duels", "won the most opening duels",
+    "entry_kills": ["entry kills", "entry kill", "opening kills", "opening kill", "first kills", "first kill",
+                    "first bloods", "first blood", "wins the most opening duels", "won the most opening duels",
                     "win the most opening duels", "most opening duels"],
     "entry_deaths": ["entry deaths", "entry death", "opening deaths", "opening death", "first deaths", "die first",
-                     "died first", "dies first", "dying first", "first to die", "first one to die"],
+                     "died first", "dies first", "dying first", "first to die", "first one to die"]
+                    + [f"{lose} {duel}" for lose in ("lose", "loses", "lost", "losing") for duel in _DUELS],
     "entry_rate": ["opening duel win rate", "opening duel win percentage", "opening duel percentage",
                    "opening duel percent", "opening duels won", "opening duel win",
-                   "entry win rate", "entry success", "entry rate", "first kill rate", "win the first kill",
-                   "win the opening duel", "win opening duels", "win the first duel", "first duel",
-                   "first duels", "first fight", "first fights", "win the first fight"],
+                   "entry win rate", "entry success", "entry rate", "first kill rate", "first duel",
+                   "first duels", "first fight", "first fights"]
+                  + [f"{win} {duel}" for win in ("win", "wins", "won", "winning")
+                     for duel in _DUELS + ("the first kill",)],
     "entry": ["entry differential", "entry diff", "entries", "entry", "entrying", "opening duels", "opening duel"],
     "clutches": ["clutches", "clutch", "clutched", "1vx"],
     "multikills": ["multikill rounds", "multikills", "multikill", "multi kills", "multi kill"],
@@ -316,6 +321,9 @@ _BEST = r"\b(best|top|strongest|greatest|better|good|great|leading|mvp)\b"
 _WORST = r"\b(worst|bottom|weakest|worse|bad|poor|poorest|struggl\w*)\b"
 _HIGH = r"\b(most|highest|max|maximum|more|largest|biggest|higher)\b"
 _LOW = r"\b(least|lowest|min|minimum|fewest|fewer|less|smallest|lower)\b"
+# dying first said as something done: "who dies first" is who does it most, not who has the fewest entry deaths
+_DIES_FIRST = (r"\b(die|dies|died|dying) first\b|\bfirst (one )?to die\b|"
+               r"\b(lose|loses|lost|losing) (the )?(opening|first) (duels?|fights?)\b")
 
 # ------------------------------------------------------------------ helpers --
 
@@ -920,7 +928,7 @@ def _read_order(r: _Reading, q: Query) -> None:
         q.order = "high"
     elif _has(_LOW, text):
         q.order = "low"
-    if q.most_played:
+    if q.most_played or (q.order is None and q.metrics[:1] == ["entry_deaths"] and _has(_DIES_FIRST, text)):
         q.order = "high"
     if r.group == "opponent":  # a hard opponent is one you win little against, an easy one much
         if _has(r"\b(hardest|toughest|strongest|struggle|lose to|lost to)\b", text):
