@@ -71,8 +71,12 @@ On the public website only **Upload** is offered: folder paths would read the
 web server's disk, so they're only available to someone on the same computer
 as the app.
 
-Below the scoreboards you'll find the downloads and a round-by-round section:
+Below the scoreboards you'll find the downloads, the matchups and a
+round-by-round section:
 
+- **Matchups**: every player against every enemy, with the kills each way
+  (3–1: the player on the left killed the one above three times and died to
+  them once), green where they came out ahead and red where they didn't.
 - **Rounds**: every round, with the side each team played (⚔ attack, ♜ defense),
   who won, the score after the round, the opening duel (who killed whom first,
   each name in its side's color), how it was won and the site.

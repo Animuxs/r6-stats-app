@@ -14,6 +14,7 @@ from __future__ import annotations
 import html
 import json
 import os
+from collections import Counter
 from pathlib import Path
 
 import streamlit as st
@@ -23,9 +24,9 @@ import rosters
 from app_info import APP_NAME, APP_VERSION, NOTICE, is_windows_app
 from matchday_data import head_to_head
 from metrics_engine import (
-    PRO_LEAGUE_COLUMNS, SIDE_ICONS, SIDE_NAMES, compute_match_metrics, leaderboard_rows, pro_league_rows,
-    opening_duel_label, opening_duels, round_player_rows, round_rows, rounds_text, rows_csv, running_scores,
-    scoreboard_text, side_split, team_side, win_condition_label,
+    PRO_LEAGUE_COLUMNS, SIDE_ICONS, SIDE_NAMES, compute_match_metrics, kills_between, leaderboard_rows,
+    pro_league_rows, opening_duel_label, opening_duels, round_player_rows, round_rows, rounds_text, rows_csv,
+    running_scores, scoreboard_text, side_split, team_side, win_condition_label,
 )
 from ask_engine import named_team
 from branding import current_theme
@@ -89,6 +90,25 @@ def side_badge(side: str | None) -> str:
         return '<span class="side unknown" title="The replay doesn\'t say which side">—</span>'
     return (f'<span class="side {side}" title="{SIDE_NAMES[side]}"><span class="ico" aria-hidden="true">'
             f'{SIDE_ICONS[side]}</span>{SIDE_NAMES[side]}</span>')
+
+
+def matchups_html(match: dict, rows: list[dict], kills: Counter) -> str:
+    """Every player against every enemy (kills_between), the first team's down the side in scoreboard order and
+    the second's across: the kills each way, green where the one on the left came out ahead, red where behind."""
+    names = match["team_names"][:2]
+    side, across = ([r["Player"] for r in rows if r["Team"] == team] for team in (0, 1))
+    head = "".join(f"<th>{html.escape(p)}</th>" for p in across)
+    body = []
+    for mine in side:
+        cells = [f"<td>{html.escape(mine)}</td>"]
+        for theirs in across:
+            got, gave = kills[mine, theirs], kills[theirs, mine]
+            tone = "pos" if got > gave else "neg" if got < gave else "" if got else "none"
+            cells.append(f'<td class="{tone}">{got}–{gave}</td>' if tone else f"<td>{got}–{gave}</td>")
+        body.append("<tr>" + "".join(cells) + "</tr>")
+    corner = f"{html.escape(names[0])} ↓ · {html.escape(names[1])} →"
+    return (f'<div class="pl-wrap"><table class="pl matchups"><caption>Matchups</caption>'
+            f"<thead><tr><th>{corner}</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>")
 
 
 def _duel_html(duel: tuple[str | None, str] | None, stats: dict, attack_team: int | None) -> str:
@@ -558,6 +578,7 @@ class DashboardTab(Tab):
         else:
             st.caption("The demo match is only for trying the app, so it can't be added to your stats.")
         self.exports(match, stats, rows)
+        self.matchups(match, stats, rows)
         self.breakdown(match, stats, rows)
 
     def head_to_head(self, match: dict, mine: int | None) -> None:
@@ -605,6 +626,16 @@ class DashboardTab(Tab):
         picture.download_button("⬇ Scoreboard image", _scoreboard_image(key, match, rows, accent),
                                 file_name=f"{match['match_id']}_scoreboard.png", mime="image/png", width="stretch",
                                 help="The scoreboard as a picture, in your Team Theme's color, to post in a team chat.")
+
+    def matchups(self, match: dict, stats: dict, rows: list[dict]) -> None:
+        """Who killed whom: every player against every enemy, once anyone has killed an enemy."""
+        kills = kills_between(stats)
+        if not kills:
+            return
+        st.subheader("Matchups")
+        st.markdown(matchups_html(match, rows, kills), unsafe_allow_html=True)
+        st.caption("The kills each way between two players on opposite teams: **3–1** means the player on the left "
+                   "killed the one above three times and died to them once.")
 
     def breakdown(self, match: dict, stats: dict, rows: list[dict]) -> None:
         team_names = match["team_names"]

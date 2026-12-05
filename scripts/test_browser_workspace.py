@@ -10,6 +10,17 @@ import bridge
 import demo_season
 
 
+class TestReport(unittest.TestCase):
+    def test_matchups(self):
+        """The page's matchups are the Windows app's: (killer, victim, kills) for every pair with a kill."""
+        from metrics_engine import compute_match_metrics, kills_between
+        from sample_data import SAMPLE_MATCH
+
+        matchups = json.loads(json.dumps(bridge.report(SAMPLE_MATCH)["matchups"]))  # as the page gets them
+        kills = kills_between(compute_match_metrics(SAMPLE_MATCH))
+        self.assertEqual({(killer, victim): n for killer, victim, n in matchups}, dict(kills))
+
+
 class TestBrowserWorkspace(unittest.TestCase):
     def setUp(self):
         key, match = next(iter(demo_season.season().items()))

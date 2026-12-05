@@ -122,6 +122,7 @@ class RoundBreakdown:
     clutch_attempt: str | None = None  # e.g. "1v3" -- left alone vs 1+ enemies, won or not
     headshots: int = 0
     kost: bool = False
+    victims: list[str] = field(default_factory=list)  # the enemies this player killed, in order
 
     def highlights(self) -> list[tuple[str, str]]:
         """What stood out this round, as (label, tone) pairs, tone "pos", "neg" or "" (neutral):
@@ -257,6 +258,7 @@ def _process_round(rnd: dict, team_of: dict[str, int], stats: dict[str, PlayerSt
                 continue  # team kill: no kill credit; the victim's death is its own event
             rb[actor].kills += 1
             rb[actor].headshots += bool(e.get("headshot"))
+            rb[actor].victims.append(victim)
             kills.append((t, actor, victim))
 
         elif etype == "death":
@@ -516,6 +518,12 @@ def opening_duel_label(duel: tuple[str | None, str] | None, name: Callable[[str]
         return ""
     killer, victim = duel
     return f"{name(killer)} killed {name(victim)}" if killer else f"{name(victim)} died"
+
+
+def kills_between(stats: dict[str, PlayerStats]) -> Counter[tuple[str, str]]:
+    """How many times each player killed each enemy over the match, (killer, victim) -> kills: the matchups. A team
+    kill is no one's kill, as in the K column."""
+    return Counter((s.name, victim) for s in stats.values() for rb in s.round_breakdown for victim in rb.victims)
 
 
 def round_rows(match: dict, stats: dict[str, PlayerStats]) -> list[dict]:

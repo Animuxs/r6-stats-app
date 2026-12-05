@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import io
+from collections import Counter
 import json
 import subprocess
 import sys
@@ -17,9 +18,9 @@ from unittest import mock
 import file_guard
 import parser as replay_parser
 from metrics_engine import (
-    ATTACK, DEFENSE, PRO_LEAGUE_COLUMNS, RoundBreakdown, compute_match_metrics, leaderboard_rows, opening_duel_label,
-    opening_duels, pro_league_rows, eps_from_rating, round_eps, round_player_rows, round_rows, rounds_text, rows_csv,
-    running_scores, side_label, side_split, win_condition_label,
+    ATTACK, DEFENSE, PRO_LEAGUE_COLUMNS, RoundBreakdown, compute_match_metrics, kills_between, leaderboard_rows,
+    opening_duel_label, opening_duels, pro_league_rows, eps_from_rating, round_eps, round_player_rows, round_rows,
+    rounds_text, rows_csv, running_scores, side_label, side_split, win_condition_label,
 )
 from parser import (
     ReplayParseError, _stage_match_folder, collect_rec_files, group_by_match, normalize_from_r6_dissect, save_uploads,
@@ -72,6 +73,17 @@ class TestRoundStats(unittest.TestCase):
         s = metrics(rnd(0, [kill(170, "a1", "a2")]))
         self.assertEqual((s["a1"].kills, s["a2"].deaths), (0, 1))
         self.assertEqual((s["a2"].entry_deaths, s["a1"].entry_kills), (1, 0))
+
+    def test_kills_between(self):
+        """Who killed whom over the match: each kill once, from its killer to its victim, and never a team kill."""
+        s = metrics(rnd(1, [kill(170, "b1", "a1"), kill(166, "a2", "b1"), kill(160, "a3", "a4")]),
+                    rnd(2, [kill(170, "b1", "a2"), kill(150, "b1", "a1")]))
+        self.assertEqual(kills_between(s), Counter({("b1", "a1"): 2, ("a2", "b1"): 1, ("b1", "a2"): 1}))
+        self.assertEqual([rb.victims for rb in s["b1"].round_breakdown], [["a1"], ["a2", "a1"]])  # in order
+        demo = compute_match_metrics(SAMPLE_MATCH)  # every kill in the K column, and no other
+        between = kills_between(demo)
+        self.assertEqual({name: sum(n for (killer, _), n in between.items() if killer == name) for name in demo},
+                         {name: player.kills for name, player in demo.items()})
 
     def test_opening_duels(self):
         """Each round's first death: who killed whom, a victim alone for a team kill, nothing when no one died. The

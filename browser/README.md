@@ -1,7 +1,7 @@
 # R6 Match Stats in the browser
 
 The browser edition is R6 Match Stats as one HTML page: open it in any browser, drop a match's
-`.rec` files, its folder or a `.zip`, and get the same Pro League-style scoreboards and
+`.rec` files, its folder or a `.zip`, and get the same Pro League-style scoreboards, matchups and
 round-by-round breakdown as the Windows app. It also has the League & Team picker (Liquipedia's
 S- to D-Tier events, NECC's divisions, or a league of your own) a separate twelve-match demo season, saved Match History, Ask, Team Analytics, Operator Analytics, Replays, Season Tracker, and Team Theme.
 

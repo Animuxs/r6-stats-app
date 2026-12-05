@@ -167,6 +167,36 @@ class TestReportPage(unittest.TestCase):
         self.assertIn('class="chip pos">Entry kill<', player)
         self.assertEqual(at.selectbox(key="r6_round_player").format_func(picked), f"{picked} · Team Liquid")
 
+    def test_matchups(self):
+        """Every player against every enemy, in the scoreboards' order: the kills each way, green for the player on
+        the left ahead, red for behind, plain for even and dim for neither killing the other."""
+        import re
+
+        from metrics_engine import compute_match_metrics, kills_between, pro_league_rows
+        from sample_data import SAMPLE_MATCH
+
+        at = run_app(R6_HOSTED="1")
+        demo_toggle(at).set_value(True).run()
+        self.assertFalse(at.exception)
+        self.assertIn("Matchups", [h.value for h in at.subheader])
+        table = next(m.value for m in at.markdown if 'class="pl matchups"' in m.value)
+        stats = compute_match_metrics(SAMPLE_MATCH)
+        rows = pro_league_rows(stats)
+        side, across = ([r["Player"] for r in rows if r["Team"] == team] for team in (0, 1))
+        self.assertIn("<th>Team Liquid ↓ · Spacestation Gaming →</th>" + "".join(f"<th>{p}</th>" for p in across),
+                      table)
+        grid = {}
+        for mine, cells in re.findall(r"<tr><td>([^<]+)</td>(.*?)</tr>", table):
+            for theirs, (tone, got, gave) in zip(across, re.findall(r'<td(?: class="(\w+)")?>(\d+)–(\d+)</td>', cells),
+                                                 strict=True):
+                grid[mine, theirs] = (tone, int(got), int(gave))
+        self.assertEqual(list(dict.fromkeys(mine for mine, _ in grid)), side)
+        kills = kills_between(stats)
+        self.assertEqual({pair: (got, gave) for pair, (_, got, gave) in grid.items()},
+                         {(a, b): (kills[a, b], kills[b, a]) for a in side for b in across})
+        self.assertEqual([grid[pair][0] for pair in (("Fabian", "Bosco"), ("BC", "Nyx"), ("Sens", "Nyx"),
+                                                     ("Sens", "Bosco"))], ["pos", "neg", "", "none"])
+
     def test_a_round_the_player_missed_is_listed(self):
         from sample_data import SAMPLE_MATCH, TEAM0, TEAM1
 
