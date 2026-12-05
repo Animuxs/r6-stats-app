@@ -136,6 +136,32 @@ func TestReadPositions(t *testing.T) {
 	}
 }
 
+// The tenth player's account id can be misread in a new season: they get the one character left.
+func TestMatchLastPlayer(t *testing.T) {
+	pawns := map[uint64]recformat.PawnVote{1: {Pawn: 11}, 2: {Pawn: 12}, 3: {Pawn: 13}}
+	for _, c := range []struct {
+		name      string
+		ids, want []uint64
+	}{
+		{"one misread", []uint64{1, 2, 999}, []uint64{1, 2, 3}},
+		{"one missing", []uint64{1, 0, 3}, []uint64{1, 2, 3}},
+		{"none", []uint64{3, 2, 1}, []uint64{3, 2, 1}},
+		{"two: a guess", []uint64{1, 998, 999}, []uint64{1, 998, 999}},
+		{"two characters left: a guess", []uint64{1, 999}, []uint64{1, 999}},
+	} {
+		r := &Reader{}
+		for _, id := range c.ids {
+			r.Header.Players = append(r.Header.Players, Player{ID: id})
+		}
+		r.matchLastPlayer(pawns)
+		for i, p := range r.Header.Players {
+			if p.ID != c.want[i] {
+				t.Errorf("%s: player %d has id %d, want %d", c.name, i, p.ID, c.want[i])
+			}
+		}
+	}
+}
+
 // Replays from before Y11 have another layout: no positions, a warning, and nothing else changes.
 func TestReadPositionsOldSeason(t *testing.T) {
 	files, _ := filepath.Glob("test/data/replays/valid/*/*.rec")

@@ -24,6 +24,8 @@ const (
 	// 2xf32 0x0400 (wire-before 0x0100), pawn 0x0100, spectated 0x0200,
 	// variable list 0x0800.
 	ControllerLayoutY11S4
+	// controllerLayoutShifted + n is a season not listed above with n one-byte fields (see shifted.go).
+	controllerLayoutShifted ControllerLayout = 100
 )
 
 // String returns the human-readable season tag for the layout.
@@ -232,7 +234,7 @@ func parseControllerLayout(b []byte, p, e, tick int, layout ControllerLayout, ou
 			}
 
 		default:
-			c.bad = true
+			readShifted(c, &el, flags, int(layout-controllerLayoutShifted))
 		}
 		if !c.bad {
 			out = append(out, el)
@@ -316,18 +318,29 @@ func playerSpawnRefs(b []byte, f *File) map[uint64]bool {
 // DetectControllerLayout selects the single seasonal ControllerChannel layout
 // for a framed file. It scores Y11S1, Y11S3, and Y11S4 file-wide by
 // (distinct accounts whose pawn ref hits an EntityChannel player SPAWN,
-// exact entries read), avoiding per-entry ambiguity across seasons.
+// exact entries read), avoiding per-entry ambiguity across seasons. When none of them finds a
+// player's pawn (a newer season), the shifted layouts are tried too.
 func DetectControllerLayout(b []byte, f *File) ControllerLayout {
 	sc := f.Section(ControllerChannel)
 	if sc == nil {
 		return ControllerLayoutUnknown
 	}
 	spawns := playerSpawnRefs(b, f)
-	candidates := [3]ControllerLayout{
+	best, pawns := bestLayout(b, f, sc, spawns, []ControllerLayout{
 		ControllerLayoutY11S1,
 		ControllerLayoutY11S3,
 		ControllerLayoutY11S4,
+	})
+	if pawns <= 0 && len(spawns) > 0 {
+		if shifted, n := bestLayout(b, f, sc, spawns, shiftedLayouts()); n > 0 {
+			return shifted
+		}
 	}
+	return best
+}
+
+// bestLayout returns the candidate that reads the file best, and how many accounts' pawns it finds.
+func bestLayout(b []byte, f *File, sc *Section, spawns map[uint64]bool, candidates []ControllerLayout) (ControllerLayout, int) {
 	best := ControllerLayoutUnknown
 	bestPawns := -1
 	bestExact := 0
@@ -392,12 +405,12 @@ func DetectControllerLayout(b []byte, f *File) ControllerLayout {
 			bestExact = exact
 		}
 	}
-	return best
+	return best, bestPawns
 }
 
 // ControllerElems returns the ControllerChannel elements of the prelude block
 // (Tick = -1) and of every section entry that reads exactly under the file's
-// detected seasonal layout (Y11S1, Y11S3, or Y11S4).
+// detected seasonal layout (Y11S1, Y11S3, Y11S4, or a shifted one).
 func ControllerElems(b []byte, f *File) []ControllerElem {
 	sc := f.Section(ControllerChannel)
 	if sc == nil {

@@ -13,8 +13,9 @@ import (
 var controllerIndicator = []byte{0x84, 0x1D, 0x24, 0xAB, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x1B}
 
 // accountIDIndicator comes right before a player's account id (the header's playerid), with its
-// size byte. It is looked for in the accountIDWindow bytes after the player's profile id.
-var accountIDIndicator = []byte{0x22, 0xEE, 0xD4, 0x45, 0xC8, 0x08}
+// size byte. It is looked for in the accountIDWindow bytes after the player's profile id. Most
+// seasons have a 0x22 before it, Y11S3 doesn't.
+var accountIDIndicator = []byte{0xEE, 0xD4, 0x45, 0xC8, 0x08}
 
 const accountIDWindow = 512
 

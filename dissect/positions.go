@@ -122,6 +122,36 @@ func newRoundClock(f *recformat.File, marks []timerMark) (roundClock, [][2]float
 
 func round(v, n float64) float64 { return math.Round(v*n)/n + 0 }
 
+// matchLastPlayer gives the one player without a character the one character without a player. The
+// tenth player is missing from the replay's header, so their account id is read from bytes a new
+// season can move. With more than one of either left it would be a guess, and nothing changes.
+func (r *Reader) matchLastPlayer(pawns map[uint64]recformat.PawnVote) {
+	taken := map[uint64]bool{}
+	last := -1
+	for i, p := range r.Header.Players {
+		if p.ID != 0 && pawns[p.ID].Pawn != 0 {
+			taken[p.ID] = true
+		} else if last >= 0 {
+			return
+		} else {
+			last = i
+		}
+	}
+	var account uint64
+	for id := range pawns {
+		if id == 0 || taken[id] {
+			continue
+		}
+		if account != 0 {
+			return
+		}
+		account = id
+	}
+	if last >= 0 && account != 0 {
+		r.Header.Players[last].ID = account
+	}
+}
+
 func (r *Reader) readPositions() *RoundPositions {
 	out := &RoundPositions{Hz: PositionHz, Clock: [][2]float64{}, Players: []PlayerTrack{}, Events: []PositionEvent{}}
 	warn := func(msg string) {
@@ -141,6 +171,7 @@ func (r *Reader) readPositions() *RoundPositions {
 	out.Clock = marks
 
 	pawns := recformat.PawnsByAccount(recformat.ControllerElems(r.b, f))
+	r.matchLastPlayer(pawns)
 	byPawn := map[uint64]int{} // pawn -> index in out.Players
 	shared := map[uint64]bool{}
 	set := map[uint64]bool{}
