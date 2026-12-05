@@ -54,7 +54,7 @@ On macOS/Linux, use `go build` (it produces `r6-dissect`), `source
 
 The top navigation has **Dashboard**, **Ask** and **Charts**, then four menus:
 **Stats** (Players, Match History, Team Analytics, Operator Analytics), **Replays** (Round
-replay, Heat maps), **Team** (Match day, Team hub, League & Team, Team Theme) and **App** (Get
+replay, Heat maps), **Team** (Team board, Match day, Team hub, League & Team, Team Theme) and **App** (Get
 the Windows app). Dashboard takes a **Replay source**:
 
 - **Folder or zip on this computer**: a path to one match folder, a `.zip`, or
@@ -127,15 +127,27 @@ Dashboard:
   page opens a chat (see below). Turn it off with the **Assistant** switch in the
   sidebar.
 - **Match History**: every match you've added, newest first, with your record,
-  K/D and EPS, who it was against, and who's **Tracked** in each. Select a match to open its
-  scoreboards on the Dashboard, to remove it from your stats, or to write about
-  it: a **tag** (Official, Scrim, Practice or Casual), a note and a link to its
-  video. Once a match is tagged, **Show** lists just one tag's matches, and Ask
-  understands the tags ("my K/D in scrims"). Notes stay when a match is added
-  again and go when it's removed. Below the list, **Session recap** groups the
+  K/D and EPS, who it was against, and who's **Tracked** in each. Tick a match to open its
+  scoreboards on the Dashboard, to remove it from your stats, or to write a note
+  and link its video. Notes stay when a match is added again and go when it's
+  removed. Below the list, **Session recap** groups the
   matches played in one sitting (less than 4 hours apart): your record that
   session, each match, and every player's numbers over it, with the top EPS
   named. Pick an earlier session from its list.
+- **Match types**: tick any number of matches on Match History (or rows on Team
+  Analytics) and pick **Set match type** to say what they were: a **type** (Game
+  day, Scrim, Practice, Ranked, Casual), a **stage** of the season (Regular
+  season, Round robin, Swiss stage, Play-ins, Playoffs: Finals...) and the
+  **league or tournament** they were for. Type a name of your own for any of
+  them. The event is never guessed from the date, so a tournament played during a
+  league stays separate. The Dashboard asks too when you add a match. Then
+  one click on Match History, a team, a season or the map pool shows just those,
+  and Ask and Charts understand them ("our record in playoffs", "win rate by stage").
+- **A season, any way you like**: Build a team and Season teams list the whole
+  season by day, match type, stage, league or tournament, opponent, map, month or
+  match, with the record and rounds won on each side. Tick rows to see the
+  team's and players' stats for just those: one night, the playoffs, one
+  opponent. Nothing is taken out of the season.
 - **Team Analytics > Build a team**: up to five players, filled in with you and
   the four teammates you play with most. Every match where enough of them (you
   choose how many) were tracked on the same side is found. Teams are saved: pick one
@@ -159,7 +171,8 @@ Dashboard:
   team gets the same team stats, from the matches saved to the season, and
   each player's EPS is recalculated from those matches, alongside their
   all-time EPS. Under **Choose … matches**, tick the matches that count toward
-  the season (your Game Day matches) and untick practice. A ticked match is
+  the season (your game days) and untick practice, or tick just one match type,
+  league or tournament with a click. A ticked match is
   read from its replay and saved; an unticked one is taken out and the
   season's totals are worked out again without it. Teams you've tracked show
   up here before any of their matches are saved.
@@ -215,8 +228,8 @@ It understands:
   your opponents, everyone, or a team you built;
 - **filters**: a map, an opponent by its team name ("vs Metro Tech",
   "against Harbor State"), an operator ("as Ash"), attack or defense, Ranked,
-  Unranked, Quick Match or custom games, a Match History tag ("in scrims",
-  "in official matches"), wins or losses, dates ("this week",
+  Unranked, Quick Match or custom games, a match type, stage, league or tournament you've set
+  ("in scrims", "on game days", "in the semifinals", "in NECC"), wins or losses, dates ("this week",
   "since Sep 20", "in September", "yesterday"), your last or first N matches,
   and conditions ("matches where I had at least 3 kills");
 - **answers**: a single number, rankings ("top 5 players by EPS", "best map",
@@ -261,7 +274,7 @@ menus (a request fills them in, so it can be adjusted):
 
 Every stat Ask knows, for you, any players, saved teams, everyone, your teammates or
 your opponents (each player or team its own line or bar), filtered by map, side,
-operator, match type, tag, dates or your last N matches. **The numbers** shows the
+operator, match type, stage, league or tournament, dates or your last N matches. **The numbers** shows the
 table (and a CSV); **Keep this chart** keeps it in a list for the session. Ask and
 the assistant draw charts too ("chart my K/D over time"), with a button to change
 it on Charts. The numbers come from the same queries as Ask (`chart_engine.py`),
@@ -612,6 +625,19 @@ What they cover:
 - **A map shows as `Map(123...)`**: the map is newer than this r6-dissect
   build; add its ID to `dissect/header.go` and re-run `stringer -type=Map`.
 
+
+### Team boards
+
+**Team board** (in the **Team** menu) is a page a team puts together itself. Start from a template or an empty
+board, then turn on **Edit** to add, move, resize and remove panels: an answer to any question, any chart, a player,
+the map pool, a scouting report, upcoming matches, who's available, the last session or a note. **Pin to a board** on
+Ask and Charts adds what's on screen. A panel keeps what it's about, never its numbers, so it's always up to date, and
+"my K/D" is the K/D of whoever opens it.
+
+A signed-in team shares its boards. Without a team login they're saved in `boards.json` next to the stats database (on
+the website, in the browser session), and **Download this board** makes a file a teammate can open in their own app.
+`boards.py` holds and saves them, and `team_board.py` draws them: a new kind of panel is a line in `boards.KINDS` and a
+`draw_` method on the page.
 
 ### Full-width match-day workspace (1.6.3)
 

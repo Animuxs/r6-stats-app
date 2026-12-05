@@ -79,7 +79,8 @@ page = st.navigation({
               st.Page("operators.py", title="Operator Analytics", icon=":material/target:")],
     "Replays": [st.Page("replay.py", title="Round replay", icon=":material/play_circle:"),
                 st.Page("heatmaps.py", title="Heat maps", icon=":material/blur_on:")],
-    "Team": [st.Page("matchday.py", title="Match day", icon=":material/event:"),
+    "Team": [st.Page("team_board.py", title="Team board", icon=":material/dashboard_customize:"),
+             st.Page("matchday.py", title="Match day", icon=":material/event:"),
              st.Page("team_hub.py", title="Team hub", icon=":material/badge:"),
              st.Page("league.py", title="League & Team", icon=":material/emoji_events:"),
              st.Page("appearance.py", title="Team Theme", icon=":material/palette:")],
@@ -131,7 +132,7 @@ if demo_active():
 session = Session()
 # the assistant floats over every page, and keeps its conversation when the page changes
 render_assistant(session, page.title)
-if session.get("show_matchday", True) and page.title != 'Team hub':
+if session.get("show_matchday", True) and page.title not in ('Team hub', 'Team board'):
     content, companion = st.columns([4, 1.15], gap="large")
     # Draw the companion first: a page can legitimately stop (e.g. demo season tracker).
     with companion:

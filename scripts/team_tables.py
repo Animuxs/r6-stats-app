@@ -21,17 +21,19 @@ def player_table(records: list[dict]) -> list[dict]:
     return table
 
 
-def season_player_table(db, manager, team: str) -> list[dict]:
+def season_player_table(db, manager, team: str, match_ids: list[str] | None = None) -> list[dict]:
+    """A season team's players over the matches counted for them, or only those of match_ids."""
     stats = manager.get_team_stats(team)
     if not stats:
         return []
     rows = []
     for p in stats.member_stats:
-        ids = [r["match_id"] for r in manager.match_history([p.username])]
+        ids = [r["match_id"] for r in manager.match_history([p.username])
+               if match_ids is None or r["match_id"] in match_ids]
         row = player_report(db, p.username, ids)
         if row:
             rows.append(row)
-        else:
+        elif match_ids is None:
             # Preserve historic totals when old replay data predates the main stats database.
             rounds, t = p.totals["rounds_played"], p.totals
             rows.append(dict(name=p.username, matches=len(ids), eps=p.eps, all_time_eps=None,

@@ -40,6 +40,11 @@ your trends ("What's my best map?"), and an opt-in season tracker. Tell it where
 your team competes: any [Liquipedia](https://liquipedia.net/rainbowsix) event from
 S- to D-Tier, a NECC division, or a league of your own (see
 [Leagues and tournaments](scripts/README.md#leagues-and-tournaments)).
+Say what each match was (game day, scrim, practice, ranked or a name of your
+own), its stage (play-ins, Swiss stage, playoffs, finals...) and the league or
+tournament it was for, then look at your team's whole season by day, stage,
+tournament or opponent, or filter it to one in a click. Team boards keep the
+questions, charts and scouting your team uses on one page of its own.
 
 A React/R3F web client and Unity Windows client now share the local FastAPI
 service and SQLite season database. See [web/README.md](web/README.md) and

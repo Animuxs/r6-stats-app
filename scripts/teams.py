@@ -9,6 +9,7 @@ import re
 
 import streamlit as st
 
+import match_types
 import team_finder
 from ask_engine import rate, team_report, team_summary
 from map_pool import MIN_SITE_ROUNDS, MIN_VETO_MAPS, map_pool, site_table, veto_hint
@@ -190,6 +191,11 @@ def _picker_key(season: str, match_id: str) -> str:
     return f"in_season_{season}_{match_id}"
 
 
+def _tick(ticks: dict[str, bool]) -> None:
+    for key, on in ticks.items():
+        Session().set(key, on)
+
+
 def _season_matches(season: str, team: str, players: list[str], counted: set[str]) -> None:
     """Pick which of a team's matches count toward the season: tick Game Day, untick practice.
     Ticking a match reads its replay again and saves it to the season; unticking takes it out."""
@@ -213,18 +219,26 @@ def _season_matches(season: str, team: str, players: list[str], counted: set[str
             st.info("No matches with that many of the team yet. Add them on **Dashboard**, picking these players, "
                     "or lower the number above.")
             return
+        session, key = Session(), lambda match_id: _picker_key(season, match_id)
+        for match_id in [r["match_id"] for r in rows] + gone:
+            session.setdefault(key(match_id), match_id in counted)
+        kinds = [(name, v) for name in ("type", "event") for v in dict.fromkeys(r[name] for r in rows) if v]
+        with st.container(horizontal=True):
+            for label, on in [("Tick all", lambda r: True), ("Untick all", lambda r: False),
+                              *((f"Only {v}", lambda r, name=name, v=v: r[name] == v) for name, v in kinds)]:
+                st.button(md(label), key=f"season_tick_{label}", on_click=_tick,
+                          args=({key(r["match_id"]): on(r) for r in rows},))
         with st.form(f"season_matches_{season}_{team}", border=False):
             box = st.container(height=min(420, 44 * (len(rows) + len(gone)) + 10))
             for r in rows:
-                label = " · ".join(bit for bit in (match_label(r["source"], r), r["match_type"],
+                label = " · ".join(bit for bit in (match_label(r["source"], r), r["type"], r["stage"], r["event"],
                                                    f"{r['n']} of the team") if bit)
-                box.checkbox(md(label), value=r["match_id"] in counted, key=_picker_key(season, r["match_id"]))
+                box.checkbox(md(label), key=key(r["match_id"]))
             for match_id in gone:
-                box.checkbox(f"{md(match_id)} · saved earlier, not in your stats database",
-                             value=True, key=_picker_key(season, match_id))
+                box.checkbox(f"{md(match_id)} · saved earlier, not in your stats database", key=key(match_id))
             saved = st.form_submit_button("Save season matches", type="primary", disabled=bool(Session().tracker_off))
         if saved:
-            ticked = {m for m in listed | set(gone) if Session().get(_picker_key(season, m))}
+            ticked = {m for m in listed | set(gone) if session.get(key(m))}
             _apply_season_matches(season, [r for r in rows if r["match_id"] in ticked - counted],
                                   sorted((listed | set(gone)) & counted - ticked))
 
@@ -318,16 +332,19 @@ class TeamsTab(Tab):
             need = shown[1] if shown and shown[0] == choice else self.session.get(f"roster_min_{choice}", 3)
             shown = (choice, need) if choice in teams else None
             if shown:
-                with self.stats() as db:
-                    report = team_report(db, *shown)
                 team, need = shown
+                with self.stats() as db:
+                    every = db.team_matches(teams[team], min(need, len(teams[team])))
                 _find_matches(team, teams[team], need)
-                if not report["matches"]:
+                if not every:
                     st.warning(f"No match had {need}+ of {md(team)}'s players on the same side. Check the spelling of "
                                f"the names, or lower the number in **Edit {md(team)}**.")
                 else:
+                    rows = match_types.season("built", every)
+                    with self.stats() as db:
+                        report = team_report(db, team, need, [r["match_id"] for r in rows])
                     _team_stats(report["summary"])
-                    if report["missing"]:
+                    if report["missing"] and len(rows) == len(every):
                         st.warning(f"Not found in {md(team)}'s matches: {md(', '.join(report['missing']))}. "
                                    "Check the spelling.")
                     table = player_table(report["players"])
@@ -337,12 +354,7 @@ class TeamsTab(Tab):
                                "the other side isn't included for them. **All-time EPS** is from every match they've "
                                "played. Both are rounds-weighted averages of their per-match EPS.")
                     st.subheader("Matches")
-                    matches = []
-                    for r in report["matches"]:
-                        own, other = (r["score0"], r["score1"]) if r["team"] == 0 else (r["score1"], r["score0"])
-                        matches.append({"When": nice_time(r["played_at"]), "Map": r["map"], "Score": f"{own}–{other}",
-                                        "Result": {1: "Win", 0: "Loss"}.get(r["won"], "Draw"), "Players": r["players"]})
-                    st.dataframe(matches, hide_index=True)
+                    match_types.matches_table(rows)
                     dl, track = st.columns([1, 2])
                     safe_name = re.sub(r"[^\w\- ]+", "", team).strip() or "team"  # a usable file name
                     dl.download_button("⬇ CSV", rows_csv(table).encode("utf-8"), file_name=f"{safe_name}_team_stats.csv",
@@ -397,14 +409,20 @@ class TeamsTab(Tab):
             if team is None:
                 st.info(f"No matches count for {md(selected)} in {md(season)} yet: tick them above.")
             else:
-                _team_stats(summaries[team.team])
+                with self.stats() as db:
+                    every = [r for r in db.team_matches(rosters[selected]) if r["match_id"] in counted_by[selected]]
+                rows = match_types.season("season", every) if every else []
+                ids = [r["match_id"] for r in rows] if len(rows) < len(every) else None  # None: the whole season
+                with self.stats() as db:
+                    _team_stats(summaries[selected] if ids is None else team_summary(db, team.players, 1, ids))
                 if in_db < len(season_ids):
                     st.caption(f"{len(season_ids) - in_db} of the {len(season_ids)} matches saved to {md(season)} aren't "
                                "in your stats database (their replays are gone), so these numbers leave them out.")
                 st.subheader("Roster performance")
                 with self.stats() as db, self.session.tracker(season) as manager:
-                    detail = season_player_table(db, manager, selected)
+                    detail = season_player_table(db, manager, selected, ids)
                 st.dataframe(detail, hide_index=True)
+                match_types.matches_table(rows)
                 st.download_button("Download season players CSV", rows_csv(detail).encode("utf-8"),
                                    file_name="season_players.csv", mime="text/csv")
             if season_teams:
@@ -460,7 +478,10 @@ class TeamsTab(Tab):
             need = st.slider("Count a match when at least this many of them were on the same side", 1,
                              min(ROSTER_SIZE, len(players)), min(3, len(players)), key=f"pool_need_{whose}")
         with self.stats() as db:
-            pool = map_pool(db, players, need)
+            every = db.team_matches(players, need)
+        ids = [r["match_id"] for r in match_types.filtered(every, "pool")]
+        with self.stats() as db:
+            pool = map_pool(db, players, need, ids)
             if not pool:
                 st.info("No matches with that many of the team on one side yet. Lower the number above, or add "
                         "matches on **Dashboard**, picking these players.")
@@ -483,7 +504,7 @@ class TeamsTab(Tab):
                        f"and weakest need {MIN_VETO_MAPS}+ maps played, and a best or worst site {MIN_SITE_ROUNDS}+ "
                        "rounds on that side: a few rounds say little, so check how many before a veto.")
             picked = st.selectbox("Sites on", [p["map"] for p in pool], key=f"pool_map_{whose}")
-            sites = site_table(db, players, picked, need)
+            sites = site_table(db, players, picked, need, ids)
         if sites:
             st.dataframe([{"Site": s["site"], "Attack rounds": s["attack"],
                            "Attack W–L": f"{s['attack_won']}–{s['attack'] - s['attack_won']}",

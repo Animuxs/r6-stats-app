@@ -4,23 +4,23 @@ menus in, so it can be adjusted from there. Charts come from chart_engine.py and
 
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import asdict, fields
 
 import streamlit as st
 
 from ask_engine import METRICS, Vocab
-from chart_engine import AXES, CHART_METRICS, KINDS, SPLITS, ChartSpec, build, describe, parse
+from boards import panel, pin_button
+from chart_engine import AXES, CHART_METRICS, KINDS, SPLITS, WHO, ChartSpec, build, describe, parse
 from chart_view import draw
 from metrics_engine import rows_csv
 from session import Session
+from stats_db import EVENT
 from tab import Tab
 from ui import md
 
 EXAMPLES = ["My K/D over time", "Pie of the operators I play", "Heatmap of win rate by map and side",
             "Scatter K/D vs KOST for every player", "Rolling average of my EPS", "Win rate by map",
             "Box plot of kills by side", "Running total of my kills"]
-WHO = {"me": "You", "players": "Players I pick", "team": "Teams I pick", "everyone": "Everyone",
-       "teammates": "My teammates", "opponents": "My opponents", "my_team": "My side (we)"}
 SIDES = {"": "Both sides", "attack": "Attack", "defense": "Defense"}
 STATS = {k: METRICS[k].label for k in CHART_METRICS}
 DOTS = {k: AXES[k] for k in ("player", "operator", "map")}
@@ -47,11 +47,11 @@ def _put(session: Session, spec: ChartSpec) -> None:
     for name in ("kind", "metric", "x", "split", "who", "side"):
         _show(session, name, getattr(spec, name))
     _show(session, "metric2", spec.metric2 or "kost")
-    for name in ("players", "teams", "maps", "operators", "opponents", "rolling", "cumulative"):
+    for name in ("players", "teams", "maps", "operators", "opponents", "events", "stage", "rolling", "cumulative"):
         session.set(_KEY + name, getattr(spec, name))
     session.set(_KEY + "match_type", spec.match_type or EVERY_TYPE)
     session.set(_KEY + "last_n", spec.last_matches or 0)
-    for name in ("since", "until", "tag"):
+    for name in ("since", "until"):
         session.set(_KEY + name, getattr(spec, name))
     session.set(_KEY + "notes", list(spec.notes))
 
@@ -92,9 +92,9 @@ def _forget(index: int) -> None:
 
 def _edited() -> None:
     """A menu was changed by hand: it's no longer just the request's chart, and the filters a request set
-    without a menu (dates, a tag) go."""
+    without a menu (dates) go."""
     session = Session()
-    for name in ("since", "until", "tag", "notes"):
+    for name in ("since", "until", "notes"):
         session.set(_KEY + name, None if name != "notes" else [])
     session.set("chart_asked", None)
     session.set("chart_customizing", True)  # keep the menus open while they're being used
@@ -145,11 +145,16 @@ class ChartsTab(Tab):
             _put(s, ChartSpec())
         names = {key: vocab.players[key] for key in sorted(vocab.players, key=lambda k: vocab.players[k].casefold())}
         known = {"players": names, "teams": vocab.rosters, "maps": vocab.maps, "operators": vocab.operators,
-                 "opponents": vocab.opponents}
+                 "opponents": vocab.opponents, "events": vocab.events}
         for key, values in known.items():  # drop what this database doesn't have
             s.set(_KEY + key, [v for v in s.get(_KEY + key) or [] if v in values])
-        if s.get(_KEY + "match_type") not in [EVERY_TYPE, *vocab.match_types]:
+        # what you've set a match to be, or what its replay says
+        types = [EVERY_TYPE, *dict.fromkeys(vocab.types + vocab.match_types)]
+        stages = list(dict.fromkeys(v for stage in vocab.stages for v in (stage.split(": ")[0], stage)))
+        if s.get(_KEY + "match_type") not in types:
             s.set(_KEY + "match_type", EVERY_TYPE)
+        if s.get(_KEY + "stage") not in stages:
+            s.set(_KEY + "stage", None)
         kind = _value(s, "kind")
         if kind == "scatter" and _value(s, "x") not in DOTS:
             _show(s, "x", "player")  # a scatter's dots are players, operators or maps
@@ -191,12 +196,16 @@ class ChartsTab(Tab):
             if o is not None:  # the teams you've played, by name ("vs Metro Tech")
                 o.multiselect("Opponents", vocab.opponents, key=_KEY + "opponents", placeholder="Every opponent",
                               on_change=_edited)
-            j.selectbox("Match type", [EVERY_TYPE, *vocab.match_types], key=_KEY + "match_type", on_change=_edited)
+            j.selectbox("Match type", types, key=_KEY + "match_type", on_change=_edited)
             k.number_input("Last N matches (0 = all)", min_value=0, max_value=500, step=1, key=_KEY + "last_n",
                            on_change=_edited)
             if kind in ("line", "area"):
                 m.slider("Smooth over", 0, 10, key=_KEY + "rolling", help="A moving average over this many points")
                 m.checkbox("Running total", key=_KEY + "cumulative", help="Add each point to the ones before (counts)")
+            if stages or vocab.events:
+                n, p = st.columns(2)
+                n.selectbox("Stage", stages, index=None, key=_KEY + "stage", placeholder="Every stage", on_change=_edited)
+                p.multiselect(EVENT, vocab.events, key=_KEY + "events", placeholder="Every match", on_change=_edited)
         match_type = s.get(_KEY + "match_type")
         spec = ChartSpec(kind=kind, metric=_value(s, "metric"), metric2=_value(s, "metric2"),
                          x=_value(s, "x") if kind != "histogram" else "match", split=_value(s, "split"),
@@ -204,7 +213,8 @@ class ChartsTab(Tab):
                          maps=s.get(_KEY + "maps") or [], operators=s.get(_KEY + "operators") or [],
                          side=_value(s, "side") or None, match_type=None if match_type == EVERY_TYPE else match_type,
                          last_matches=s.get(_KEY + "last_n") or None, since=s.get(_KEY + "since"),
-                         until=s.get(_KEY + "until"), tag=s.get(_KEY + "tag"),
+                         until=s.get(_KEY + "until"), stage=s.get(_KEY + "stage"),
+                         events=list(s.get(_KEY + "events") or []),
                          opponents=list(s.get(_KEY + "opponents") or []),
                          rolling=(s.get(_KEY + "rolling") or 0) if kind in ("line", "area") else 0,
                          cumulative=bool(s.get(_KEY + "cumulative")) and kind in ("line", "area"),
@@ -223,6 +233,9 @@ class ChartsTab(Tab):
             st.dataframe(table, hide_index=True)
             st.download_button("⬇ CSV", rows_csv(table).encode("utf-8"), file_name="r6_chart.csv", mime="text/csv",
                                key="chart_csv")
+        # as asked, so "this month" moves on with the months; or exactly as set in the menus
+        asked = self.session.get("chart_asked")
+        pin_button(self.session, "chart_pin", panel("chart", asked or "", None if asked else asdict(spec)))
         if st.button("Keep this chart", icon=":material/bookmark_add:", key="chart_keep",
                      help="Keep it in the list below for this session, to come back to"):
             saved = list(self.session.get(_SAVED, []))

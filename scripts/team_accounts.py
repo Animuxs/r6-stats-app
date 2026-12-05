@@ -208,7 +208,7 @@ class TeamStore:
         return (json.loads(row['payload']), row['revision']) if row else ({}, 0)
 
     def save_document(self, token, name, value, revision):
-        if name not in ('planning', 'theme', 'competition'):
+        if name not in ('planning', 'theme', 'competition', 'boards'):
             raise AccountError('Unknown team document.')
         payload = json.dumps(value, ensure_ascii=False, allow_nan=False)
         if len(payload.encode()) > 4_000_000:

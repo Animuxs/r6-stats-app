@@ -584,7 +584,7 @@ def _situations(text: str, db: StatsDB, vocab: Vocab, q: Query | None = None) ->
     else:
         return Reply("I need to know which player is you first: add a match you recorded.", "stats", answered=False)
     ids, where = None, ""
-    if q and (q.maps or q.opponents or q.since or q.until or q.match_type or q.tag or q.last_matches
+    if q and (q.maps or q.opponents or q.since or q.until or q.match_type or q.tag or q.stage or q.events or q.last_matches
               or q.won is not None):
         scope = replace(q, who="me", side=None, kind="value", group=None, conditions=[])
         ids = _match_ids(db, scope, vocab, "match")
@@ -1100,7 +1100,7 @@ class Asked:
         """Whether it says whose stats or which matches: then "what is KOST?" wants a number."""
         q = self.q
         return bool(q and (q.players or q.team or q.won is not None or q.since or q.maps or q.side or q.operators
-                           or q.match_type or q.tag or q.last_matches)) or bool(_STATS_CONTEXT.search(self.text))
+                           or q.match_type or q.tag or q.stage or q.events or q.last_matches)) or bool(_STATS_CONTEXT.search(self.text))
 
     @cached_property
     def who(self) -> tuple[str | None, str | None]:
@@ -1485,6 +1485,7 @@ PAGE_STARTERS: dict[str, list[str]] = {
     "teams": ["Analyze my team", "Who do I win most with?", "What's my best map?"],
     "operators": ["My best operators", "Which operators do I play most?", "My K/D on attack"],
     "matchday": ["Analyze my team", "What's my best map?", "How does match day work?"],
+    "board": ["How does the team board work?", "Analyze my team", "What's my best map?"],
     "team": ["How does the team hub work?", "Analyze my team"],
     "league": ["How do I pick my team?", "Analyze my team"],
     "theme": ["How do I change the colors?", "Analyze my stats"],
