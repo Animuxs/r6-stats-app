@@ -150,6 +150,11 @@ class TestReportPage(unittest.TestCase):
         self.assertIn('class="side attack"', overview)
         self.assertIn('class="side defense"', overview)
         self.assertIn("Elimination", overview)
+        # the opening duel, each name in the color of its side: team Liquid attacked in round 1, defended in round 2
+        self.assertIn("<th>Opening duel</th>", overview)
+        self.assertIn('<td class="left duel"><b class="attack">Fabian</b> killed <b class="defense">Bosco</b></td>',
+                      overview)
+        self.assertIn('<b class="attack">HotShot</b> killed <b class="defense">Sens</b>', overview)
         from sample_data import ATTACK_OPS, DEFENSE_OPS
 
         picked = at.selectbox(key="r6_round_player").value

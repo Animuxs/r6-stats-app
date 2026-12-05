@@ -29,7 +29,7 @@ def report(match: dict, warnings: list[str] | tuple = ()) -> dict:
         "top": {"name": top.name, "eps": top.eps} if top else None,
         "any_kills": any(s.kills for s in stats.values()),
         "scoreboard_text": me.scoreboard_text(match, rows),
-        "rounds_text": me.rounds_text(match),
+        "rounds_text": me.rounds_text(match, stats),
         "csv": me.rows_csv(rows),
         "warnings": list(warnings),
         "data": match,

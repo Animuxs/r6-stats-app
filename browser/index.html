@@ -101,6 +101,7 @@ td.eps { color:var(--accent); font-weight:700; }
 .side.attack { color:var(--atk); border-color:rgba(232,146,74,.5); background:rgba(232,146,74,.1); }
 .side.defense { color:var(--def); border-color:rgba(106,164,221,.5); background:rgba(106,164,221,.1); }
 .won-tag { margin-left:6px; font:700 9px var(--mono); color:var(--accent); }
+.duel b { font-weight:600; } .duel .attack { color:var(--atk); } .duel .defense { color:var(--def); }
 .exports { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .copied { font:500 12px var(--mono); color:var(--pos); }
 
@@ -573,9 +574,13 @@ body.matchday-off #matchday-panel {display:none;}
     const rows = report.rounds.map((r) => {
       const side = (team) => r.attack === team ? "attack" : r.defense === team ? "defense" : null;
       const cell = (team) => `${sideBadge(side(team))}${r.winner === team ? '<span class="won-tag">WIN</span>' : ""}`;
-      return `<tr><td class="mono">${r.round}</td><td>${cell(t0)}</td><td>${cell(t1)}</td><td class="mono">${r.score[0]}–${r.score[1]}</td><td>${esc(r.win_condition || "—")}</td><td>${esc(r.site || "—")}</td></tr>`;
+      // the opening duel (metrics_engine.opening_duels), each name in the color of its side
+      const sides = Object.fromEntries(r.players.map((p) => [p.player, p.side]));
+      const named = (player) => `<b class="${sides[player] || ""}">${esc(player)}</b>`;
+      const duel = r.opening_duel ? (r.opening_duel.killer ? `${named(r.opening_duel.killer)} killed ${named(r.opening_duel.victim)}` : `${named(r.opening_duel.victim)} died`) : "—";
+      return `<tr><td class="mono">${r.round}</td><td>${cell(t0)}</td><td>${cell(t1)}</td><td class="mono">${r.score[0]}–${r.score[1]}</td><td class="duel">${duel}</td><td>${esc(r.win_condition || "—")}</td><td>${esc(r.site || "—")}</td></tr>`;
     }).join("");
-    return `<div class="table-wrap"><table><caption>Round by round</caption><thead><tr><th scope="col">Round</th><th scope="col">${esc(t0)}</th><th scope="col">${esc(t1)}</th><th scope="col">Score</th><th scope="col">How it was won</th><th scope="col">Site</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return `<div class="table-wrap"><table><caption>Round by round</caption><thead><tr><th scope="col">Round</th><th scope="col">${esc(t0)}</th><th scope="col">${esc(t1)}</th><th scope="col">Score</th><th scope="col">Opening duel</th><th scope="col">How it was won</th><th scope="col">Site</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   let current = null;
   function renderReport(report, { label, demo }) {

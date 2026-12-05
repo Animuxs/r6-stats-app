@@ -44,6 +44,7 @@ import csv
 import io
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import Callable
 
 TRADE_WINDOW_SECONDS = 10.0
 
@@ -493,12 +494,37 @@ def running_scores(match: dict) -> list[tuple[int, int]]:
     return out
 
 
+def opening_duels(stats: dict[str, PlayerStats]) -> dict[int, tuple[str | None, str]]:
+    """Each round's opening duel, by round_num: (who got the entry kill, who died first). A team kill or a fall is
+    no one's entry kill (None), though it's still the victim's team that's a player down. A round no one died in
+    isn't in it."""
+    killers: dict[int, str] = {}
+    victims: dict[int, str] = {}
+    for s in stats.values():
+        for rb in s.round_breakdown:
+            if rb.entry_kill:
+                killers[rb.round_num] = s.name
+            if rb.entry_death:
+                victims[rb.round_num] = s.name
+    return {n: (killers.get(n), victim) for n, victim in victims.items()}
+
+
+def opening_duel_label(duel: tuple[str | None, str] | None, name: Callable[[str], str] = str) -> str:
+    """An opening duel in words, each player's name written by `name`: "Ace killed Bob", "Bob died" (a team kill
+    or a fall), or "" when no one died."""
+    if not duel:
+        return ""
+    killer, victim = duel
+    return f"{name(killer)} killed {name(victim)}" if killer else f"{name(victim)} died"
+
+
 def round_rows(match: dict, stats: dict[str, PlayerStats]) -> list[dict]:
     """One row per round, numbered from 1 in play order (for the JSON export): which
-    team attacked and defended, who won and how, the site, and each player's side,
-    operator and result that round."""
+    team attacked and defended, who won and how, the opening duel, the site, and each
+    player's side, operator and result that round."""
     names = match["team_names"]
     scores = running_scores(match)
+    duels = opening_duels(stats)
     played: dict[int, list] = {}
     for s in sorted(stats.values(), key=lambda s: (s.team, s.name.lower())):
         for rb in s.round_breakdown:
@@ -506,12 +532,14 @@ def round_rows(match: dict, stats: dict[str, PlayerStats]) -> list[dict]:
     rows = []
     for number, rnd in enumerate(match["rounds"], 1):
         attackers, winner = rnd.get("attack_team"), rnd.get("winner_team")
+        duel = duels.get(rnd["round_num"])
         rows.append({
             "round": number,
             "site": rnd.get("site") or "",
             "attack": names[attackers] if attackers in (0, 1) else None,
             "defense": names[1 - attackers] if attackers in (0, 1) else None,
             "winner": names[winner] if winner in (0, 1) else None,
+            "opening_duel": {"killer": duel[0], "victim": duel[1]} if duel else None,  # killer None: no one's kill
             "win_condition": win_condition_label(rnd.get("win_condition")),
             "score": list(scores[number - 1]),  # after this round, in the order of the match's teams
             "players": [{
@@ -534,16 +562,18 @@ def round_player_rows(rounds: list[dict]) -> list[dict]:
     } for r in rounds for p in r["players"]]
 
 
-def rounds_text(match: dict) -> str:
+def rounds_text(match: dict, stats: dict[str, PlayerStats]) -> str:
     """Plain-text list of the match's rounds: each team's side (ATK/DEF) with WIN on the winner,
-    the score after the round, how it was won and the site."""
+    the score after the round, the opening duel, how it was won and the site."""
     names = match["team_names"][:2]
-    header = ["Round", *names, "Score", "How it was won", "Site"]
+    duels = opening_duels(stats)
+    header = ["Round", *names, "Score", "Opening duel", "How it was won", "Site"]
     lines = []
     for number, (rnd, score) in enumerate(zip(match["rounds"], running_scores(match)), 1):
         sides = [SIDE_SHORT.get(team_side(team, rnd.get("attack_team")), "-")
                  + (" WIN" if rnd.get("winner_team") == team else "") for team in range(len(names))]
         lines.append([str(number), *sides, f"{score[0]}-{score[1]}",
+                      opening_duel_label(duels.get(rnd["round_num"])) or "-",
                       win_condition_label(rnd.get("win_condition")) or "-", rnd.get("site") or "-"])
     widths = [max(len(h), *(len(line[i]) for line in lines)) if lines else len(h) for i, h in enumerate(header)]
     return "\n".join(["Rounds"] + ["  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip()

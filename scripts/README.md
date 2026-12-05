@@ -74,7 +74,8 @@ as the app.
 Below the scoreboards you'll find the downloads and a round-by-round section:
 
 - **Rounds**: every round, with the side each team played (⚔ attack, ♜ defense),
-  who won, the score after the round, how it was won and the site.
+  who won, the score after the round, the opening duel (who killed whom first,
+  each name in its side's color), how it was won and the site.
 - **Each player's rounds**: their side, operator, whether their team won, K-D-A
   (a green dot if they survived, red if they died) and highlights: multikills
   (2K to ACE), entry kills and deaths, trade kills, traded deaths, plants,

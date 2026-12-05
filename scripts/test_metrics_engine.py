@@ -17,9 +17,9 @@ from unittest import mock
 import file_guard
 import parser as replay_parser
 from metrics_engine import (
-    ATTACK, DEFENSE, PRO_LEAGUE_COLUMNS, RoundBreakdown, compute_match_metrics, leaderboard_rows, pro_league_rows,
-    eps_from_rating, round_eps, round_player_rows, round_rows, rounds_text, rows_csv, running_scores, side_label,
-    side_split, win_condition_label,
+    ATTACK, DEFENSE, PRO_LEAGUE_COLUMNS, RoundBreakdown, compute_match_metrics, leaderboard_rows, opening_duel_label,
+    opening_duels, pro_league_rows, eps_from_rating, round_eps, round_player_rows, round_rows, rounds_text, rows_csv,
+    running_scores, side_label, side_split, win_condition_label,
 )
 from parser import (
     ReplayParseError, _stage_match_folder, collect_rec_files, group_by_match, normalize_from_r6_dissect, save_uploads,
@@ -72,6 +72,24 @@ class TestRoundStats(unittest.TestCase):
         s = metrics(rnd(0, [kill(170, "a1", "a2")]))
         self.assertEqual((s["a1"].kills, s["a2"].deaths), (0, 1))
         self.assertEqual((s["a2"].entry_deaths, s["a1"].entry_kills), (1, 0))
+
+    def test_opening_duels(self):
+        """Each round's first death: who killed whom, a victim alone for a team kill, nothing when no one died. The
+        round list, its plain text and the JSON export all show it."""
+        match = normalize_from_r6_dissect({"rounds": [
+            rnd(1, [kill(170, "b1", "a1"), kill(166, "a2", "b1")], winner=1),  # b1 opens, a2 trades: still b1's
+            rnd(2, [kill(160, "a3", "a4"), kill(150, "b2", "a5")], winner=1),  # a team kill opens it
+            rnd(3, [], winner=0)]})
+        stats = compute_match_metrics(match)
+        duels = opening_duels(stats)
+        self.assertEqual(duels, {1: ("b1", "a1"), 2: (None, "a4")})
+        self.assertEqual([opening_duel_label(duels.get(n)) for n in (1, 2, 3)], ["b1 killed a1", "a4 died", ""])
+        self.assertEqual(opening_duel_label(duels[1], str.upper), "B1 killed A1")  # names written the caller's way
+        self.assertEqual([r["opening_duel"] for r in round_rows(match, stats)],
+                         [{"killer": "b1", "victim": "a1"}, {"killer": None, "victim": "a4"}, None])
+        text = rounds_text(match, stats).splitlines()
+        start = text[1].index("Opening duel")
+        self.assertEqual([line[start:].split("  ")[0] for line in text[2:]], ["b1 killed a1", "a4 died", "-"])
 
     def test_clutch_won_and_lost(self):
         feed = [kill(170 - i, "b1", a) for i, a in enumerate(A[1:])]  # a1 alone vs 5
@@ -212,9 +230,10 @@ class TestSidesAndOperators(unittest.TestCase):
         self.assertEqual({k: flat[0][k] for k in ("Round", "Player", "Team", "Side", "Result", "Survived")},
                          {"Round": 1, "Player": "a1", "Team": "Alpha", "Side": "Attack", "Result": "Lost",
                           "Survived": "Yes"})
-        text = rounds_text(match).splitlines()
+        text = rounds_text(match, compute_match_metrics(match)).splitlines()
         self.assertEqual(text[0], "Rounds")
-        self.assertEqual(text[1].split(), ["Round", "Alpha", "Bravo", "Score", "How", "it", "was", "won", "Site"])
+        self.assertEqual(text[1].split(),
+                         ["Round", "Alpha", "Bravo", "Score", "Opening", "duel", "How", "it", "was", "won", "Site"])
         self.assertEqual(text[2].split()[:5], ["1", "ATK", "DEF", "WIN", "0-1"])
         self.assertEqual(text[4].split()[:5], ["3", "DEF", "WIN", "ATK", "2-1"])
 
