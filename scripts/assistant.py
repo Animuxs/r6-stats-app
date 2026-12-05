@@ -674,8 +674,9 @@ def _situations(text: str, db: StatsDB, vocab: Vocab, q: Query | None = None) ->
         r["%"] = None if r["%"] is None else round(r["%"])
     note = "" if team else " Save your team on Team Analytics to count just its matches."
     if "opening" in order and s["maps_without_openings"]:
-        note += (f" Matches added before opening duels were counted ({s['maps_without_openings']} here) count "
-                 "theirs once you open them on the Dashboard and click Update players.")
+        older = s["maps_without_openings"]
+        note += (f" {_plural(older, 'match')} here {'was' if older == 1 else 'were'} added before opening duels "
+                 f"were counted: count {'its' if older == 1 else 'theirs'} in one click on Team Analytics.")
     span = f"your last {_plural(q.last_matches, 'match')}" if q and q.last_matches else _plural(s["maps"], "match")
     head = f"Over {span}{where}: " if ids is not None else ""
     return Reply(head + " ".join(_cap(lines[k]) for k in order) + note, "stats", rows=rows, columns=["Situation", "%", "Rounds"],

@@ -274,7 +274,8 @@ class TestEverydayQuestions(unittest.TestCase):
         self.assertEqual(self.answer("what is momentum").kind, "define")
         # matches added before opening duels were counted: how to count theirs, only when it's about them
         with mock.patch("assistant.team_summary", return_value={**s, "maps_without_openings": 2}):
-            self.assertIn("(2 here)", self.answer("do we win after the opening kill").text)
+            self.assertIn("2 matches here were added before opening duels were counted: count theirs in one click "
+                          "on Team Analytics.", self.answer("do we win after the opening kill").text)
             self.assertNotIn("opening", self.answer("our retakes").text)
         self.assertEqual(self.answer("what is a retake").kind, "define")
         self.assertEqual(self.answer("how many plants do I have").text[:12], "You have 4 p"[:12])

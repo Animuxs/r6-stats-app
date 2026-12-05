@@ -677,7 +677,18 @@ class TestAnalyticsPages(unittest.TestCase):
             db._conn.execute("UPDATE team_rounds SET opening = NULL WHERE match_id = 'demo-1'")
         at = at.run()
         self.assertAlmostEqual(pool(at)["Opening duel %"][0], 100 * 5 / 9)
-        self.assertTrue(any("before opening duels were counted (1 of these)" in c.value for c in at.caption))
+        self.assertTrue(any("1 of these maps was added before opening duels were counted" in c.value
+                            for c in at.caption))
+        # one click counts them from the replays, and changes nothing else
+        with StatsDB() as db:
+            players = db.query("SELECT * FROM match_players ORDER BY match_id, player_key")
+        at = at.button(key="pool_\x00you_openings").click().run()
+        self.assertFalse(at.exception)
+        self.assertAlmostEqual(pool(at)["Opening duel %"][0], 100 * 10 / 18)
+        self.assertIn("Counted the opening duels of 1 match.", [s.value for s in at.success])
+        self.assertFalse(any("before opening duels" in c.value for c in at.caption))
+        with StatsDB() as db:
+            self.assertEqual(db.query("SELECT * FROM match_players ORDER BY match_id, player_key"), players)
         # a built team, with how many of it must have played
         with StatsDB() as db:
             db.save_roster("Liquid", ["Fabian", "Kanto", "Sens"])

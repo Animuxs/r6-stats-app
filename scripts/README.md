@@ -167,9 +167,9 @@ Dashboard:
       the whole team, even if a player disconnected during it;
     - **opening duel**: how often the team wins the round's first fight (the
       team that loses the round's first player loses it), and how often it
-      then wins the round, after winning the duel and after losing it. A match
-      added by an earlier version counts once you open it on the Dashboard
-      and click **Update players**;
+      then wins the round, after winning the duel and after losing it. Matches
+      added by an earlier version count theirs with one click on **Count**
+      under the table, which reads their replays again and changes nothing else;
     - **after a won or lost round**: how often the team won the very next
       round of the map: its momentum, and how well it bounces back;
     - **man down**: how often the team went two or more players down, and of

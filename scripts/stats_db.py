@@ -432,6 +432,30 @@ class StatsDB:
             self._conn.executemany(_INSERT_TEAM_ROUND, [(match_id, *row) for row in team_rounds(match)])
         return match_id
 
+    def without_openings(self) -> list[dict[str, Any]]:
+        """The matches added before opening duels were counted (data version 5): their rounds are saved, none with
+        an opening duel. Newest first, each with the replay folder (source) it was read from."""
+        return self.query(
+            "SELECT m.match_id, m.source, m.played_at, m.map FROM matches m"
+            " WHERE EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = m.match_id)"
+            " AND NOT EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = m.match_id AND r.opening IS NOT NULL)"
+            " ORDER BY m.played_at DESC, m.match_id")
+
+    def fill_openings(self, match_id: str, match: dict[str, Any]) -> int:
+        """Count the opening duels of match `match_id`, one of without_openings(), from its replay read again
+        (parser.parse_match's MatchData), and change nothing else: its players, picks and numbers stay as they
+        were confirmed. Returns how many of its rounds got one (0 when `match` is another match)."""
+        if str(match.get("match_id") or "") not in (match_id, "", "unknown"):
+            return 0
+        filled = set()
+        with self._conn:  # one transaction: all of the match's rounds or none
+            for index, team, *_, opening in team_rounds(match):
+                if opening is not None and self._conn.execute(
+                        "UPDATE team_rounds SET opening = ? WHERE match_id = ? AND round = ? AND team = ?"
+                        " AND opening IS NULL", (opening, match_id, index, team)).rowcount:
+                    filled.add(index)
+        return len(filled)
+
     def remove_match(self, *match_ids: str) -> None:
         """Take matches out of your stats (or out of the ones waiting to be checked), and their
         types and notes, all at once."""

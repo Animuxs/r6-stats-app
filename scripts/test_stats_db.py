@@ -189,6 +189,26 @@ class TestImport(unittest.TestCase):
                 self.assertGreater(every, 0)
                 self.assertEqual({r["match_id"]: r["n"] for r in known}, {"m0": every, "m1": every})
 
+    def test_older_matches_count_their_opening_duels_from_their_replays(self):
+        """fill_openings counts a match's opening duels from its replay read again, and touches nothing else."""
+        picked = [TEAM0[0], TEAM1[0]]
+        self.db.import_match("Match-0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0"), files=1, players=picked)
+        self.db.import_match("Match-1", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1"), files=1, players=picked)
+        self.assertEqual(self.db.without_openings(), [])
+        with self.db._conn:  # as a match added before data version 5 has it
+            self.db._conn.execute("UPDATE team_rounds SET opening = NULL WHERE match_id = 'm0'")
+        self.assertEqual([(r["match_id"], r["source"]) for r in self.db.without_openings()], [("m0", "Match-0")])
+        before = {t: self.db.query(f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in ("match_players", "round_players")}
+        rounds = {r for r, _team, *_, opening in team_rounds(SAMPLE_MATCH) if opening is not None}
+        self.assertEqual(self.db.fill_openings("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1")), 0)  # not it
+        self.assertEqual(self.db.fill_openings("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")), len(rounds))
+        self.assertEqual(self.db.without_openings(), [])
+        self.assertEqual(self.db.fill_openings("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")), 0)  # once
+        filled = self.db.query("SELECT round, team, opening FROM team_rounds WHERE match_id = 'm0' ORDER BY 1, 2")
+        other = self.db.query("SELECT round, team, opening FROM team_rounds WHERE match_id = 'm1' ORDER BY 1, 2")
+        self.assertEqual(filled, other)  # the same as a match added now
+        self.assertEqual({t: self.db.query(f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in before}, before)
+
     def test_only_the_picked_players_are_kept(self):
         picked = [TEAM0[0], TEAM0[1].upper(), TEAM1[0]]  # any case
         self.db.import_match("demo", SAMPLE_MATCH, files=9, players=picked)
