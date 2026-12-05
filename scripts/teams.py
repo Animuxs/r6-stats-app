@@ -37,9 +37,9 @@ def _pct(part: int, whole: int) -> str:
     return "—" if value is None else f"{value:.0f}%"
 
 
-def _team_stats(summary: dict) -> None:
+def _team_stats(summary: dict, key: str) -> None:
     """A team's stats as a team: its maps and rounds, and how it does in the situations that
-    decide rounds. Never its players' numbers added together."""
+    decide rounds. Never its players' numbers added together. `key` tells its buttons apart."""
     s = summary
     played = s["rounds_won"] + s["rounds_lost"]
     m = st.columns(4)
@@ -48,9 +48,13 @@ def _team_stats(summary: dict) -> None:
     m[2].metric("Round W–L", f"{s['rounds_won']}–{s['rounds_lost']}")
     m[3].metric("Round win %", _pct(s["rounds_won"], played))
     stopped = s["defense_rounds"] - s["enemy_plants"]
-    # (situation, how many, out of how many): the man-down rows after the first count only the
-    # rounds where the team went down 2+ players
+    # (situation, how many, out of how many): the rows after the first of each kind count only the
+    # rounds that first row counts, or (opening duel lost) the rest of its rounds; the last two, the
+    # rounds right after a won and a lost one
     rows = [
+        ("Opening duel: won it", s["first_blood"], s["first_blood"] + s["first_death"]),
+        ("Opening duel won: won the round", s["first_blood_won"], s["first_blood"]),
+        ("Opening duel lost: won the round anyway", s["first_death_won"], s["first_death"]),
         ("Man down: went down 2+ players", s["man_down"], played),
         ("Man down: got back to even numbers", s["man_down_even"], s["man_down"]),
         ("Man down: won the round anyway", s["man_down_won"], s["man_down"]),
@@ -58,17 +62,70 @@ def _team_stats(summary: dict) -> None:
         ("Attack: won after planting", s["post_plant_won"], s["post_plant"]),
         ("Defense: stopped the plant", stopped, s["defense_rounds"]),
         ("Defense: won after their plant", s["retakes_won"], s["retakes"]),
+        ("After a won round: won the next", s["after_win_won"], s["after_win"]),
+        ("After a lost round: won the next", s["after_loss_won"], s["after_loss"]),
     ]
     st.dataframe([{"Situation": name, "%": rate(part, whole), "Rounds": f"{part} of {whole}"}
-                  for name, part, whole in rows], hide_index=True,
+                  for name, part, whole in rows], hide_index=True, height=35 * (len(rows) + 1) + 3,  # every row in sight
                  column_config={"%": st.column_config.ProgressColumn("%", format="%.0f%%", min_value=0, max_value=100)})
     st.caption(f"{s['rounds']} rounds, each counted once for the whole team, even if a player disconnected. "
+               "**Opening duel**: the round's first death; the team that lost that player lost it. "
                "Man down: the team had two or more fewer players alive than the other team. "
                "**Got back to even** counts those rounds where both teams later had the same number alive, won or "
-               "not; **won the round anyway** counts those it won.")
+               "not; **won the round anyway** counts those it won. **After a lost round**: how often the team "
+               "bounced back and won the very next round of the map.")
     if s["maps_without_rounds"]:
         st.caption(f"{s['maps_without_rounds']} of these maps were read by an earlier version and their replays are "
                    "gone, so their rounds aren't in the round numbers.")
+    _openings_hint(s["maps_without_openings"], key)
+
+
+def _openings_hint(maps: int, key: str) -> None:
+    """Says how many of the maps counted were added before opening duels were, if any, with a button to count theirs
+    from their replays in one go (or, when their replays aren't open here, where to open them)."""
+    session = Session()
+    if note := session.take_note(f"openings_{key}"):
+        getattr(st, note[0])(md(note[1]))
+    if not maps:
+        return
+    source = session.replays
+    with session.stats() as db:
+        older = [r for r in db.without_openings() if source is not None and source.has(r["source"])]
+    said = (f"{maps} of these maps {'was' if maps == 1 else 'were'} added before opening duels were counted, so the "
+            f"opening duel numbers leave {'it' if maps == 1 else 'them'} out.")
+    if not older:
+        st.caption(f"{said} To count them, open the replay folder they're in on the **Dashboard**, then come back here.")
+        return
+    text, button = st.columns([3, 1], vertical_alignment="center")
+    text.caption(f"{said} Count them from their replays: nothing else about those matches changes.")
+    if button.button(f"Count {match_types.matches(len(older))}", key=f"{key}_openings", icon=":material/calculate:",
+                     help="Reads the replays of your matches added before opening duels were counted, and counts "
+                          "theirs. The players and numbers you confirmed stay as they are."):
+        _count_openings(older, key)
+        st.rerun()
+
+
+def _count_openings(older: list[dict], key: str) -> None:
+    """Read again the replays of these matches (StatsDB.without_openings' rows), count their opening duels, and say how
+    it went on the next run."""
+    session = Session()
+    source = session.replays
+    bar = st.progress(0.0, text="Counting opening duels from your replays…")
+    counted, failed = 0, []
+    with session.stats() as db:
+        for done, r in enumerate(older, 1):
+            parsed = source.open(r["source"])
+            if not isinstance(parsed, Exception) and db.fill_openings(r["match_id"], parsed[0]):
+                counted += 1
+            else:
+                failed.append(match_label(r["source"], r))
+            bar.progress(done / len(older))
+    bar.empty()
+    text = f"Counted the opening duels of {match_types.matches(counted)}." if counted else "No opening duels were counted."
+    if failed:
+        text += f" Couldn't read {match_types.matches(len(failed))}: " + "; ".join(failed[:5]) + (
+            "…" if len(failed) > 5 else ".")
+    session.leave_note(f"openings_{key}", "warning" if failed else "success", text)
 
 
 def _names(choice: str) -> list[str]:
@@ -343,7 +400,7 @@ class TeamsTab(Tab):
                     rows = match_types.season("built", every)
                     with self.stats() as db:
                         report = team_report(db, team, need, [r["match_id"] for r in rows])
-                    _team_stats(report["summary"])
+                    _team_stats(report["summary"], "built")
                     if report["missing"] and len(rows) == len(every):
                         st.warning(f"Not found in {md(team)}'s matches: {md(', '.join(report['missing']))}. "
                                    "Check the spelling.")
@@ -414,7 +471,8 @@ class TeamsTab(Tab):
                 rows = match_types.season("season", every) if every else []
                 ids = [r["match_id"] for r in rows] if len(rows) < len(every) else None  # None: the whole season
                 with self.stats() as db:
-                    _team_stats(summaries[selected] if ids is None else team_summary(db, team.players, 1, ids))
+                    _team_stats(summaries[selected] if ids is None else team_summary(db, team.players, 1, ids),
+                                "season")
                 if in_db < len(season_ids):
                     st.caption(f"{len(season_ids) - in_db} of the {len(season_ids)} matches saved to {md(season)} aren't "
                                "in your stats database (their replays are gone), so these numbers leave them out.")
@@ -434,6 +492,7 @@ class TeamsTab(Tab):
                     "Map W–L": f"{s['maps_won']}–{s['maps_lost']}",
                     "Round W–L": f"{s['rounds_won']}–{s['rounds_lost']}",
                     "Round win %": _pct(s["rounds_won"], s["rounds_won"] + s["rounds_lost"]),
+                    "Opening duel %": _pct(s["first_blood"], s["first_blood"] + s["first_death"]),
                     "Man-down rounds": s["man_down"],
                     "Back to even %": _pct(s["man_down_even"], s["man_down"]),
                     "Man-down win %": _pct(s["man_down_won"], s["man_down"]),
@@ -441,6 +500,7 @@ class TeamsTab(Tab):
                     "Plant stopped %": _pct(s["defense_rounds"] - s["enemy_plants"], s["defense_rounds"]),
                     "Post-plant win %": _pct(s["post_plant_won"], s["post_plant"]),
                     "Retake win %": _pct(s["retakes_won"], s["retakes"]),
+                    "Bounce-back %": _pct(s["after_loss_won"], s["after_loss"]),
                 } for t in season_teams.values()], hide_index=True)
                 st.caption("**EPS** is each player's over the matches counted in this season, and **All-time EPS** "
                            "over every match they've played: both rounds-weighted averages of their per-match EPS.")
@@ -460,7 +520,7 @@ class TeamsTab(Tab):
 
     def map_pool(self) -> None:
         st.caption("How you, or a team you built, do on each map: the record, the rounds won on attack and defense, "
-                   "and the bomb sites won most and least often. Use it to pick and ban maps.")
+                   "the opening duels won and the bomb sites won most and least often. Use it to pick and ban maps.")
         with self.stats() as db:
             me = db.me()
             teams = db.rosters()
@@ -495,14 +555,17 @@ class TeamsTab(Tab):
                             f"{worst['maps']} maps.")
             table = [{"Map": p["map"], "Maps": p["maps"], "Map W–L": f"{p['maps_won']}–{p['maps_lost']}",
                       "Round win %": p["round_win"], "Attack win %": p["attack_win"], "Defense win %": p["defense_win"],
+                      "Opening duel %": p["opening_win"],
                       "Best defense site": p["best_defense"], "Worst defense site": p["worst_defense"],
                       "Best attack site": p["best_attack"], "Worst attack site": p["worst_attack"]} for p in pool]
             percent = {c: st.column_config.ProgressColumn(c, format="%.0f%%", min_value=0, max_value=100)
-                       for c in ("Round win %", "Attack win %", "Defense win %")}
+                       for c in ("Round win %", "Attack win %", "Defense win %", "Opening duel %")}
             st.dataframe(table, hide_index=True, column_config=percent)
-            st.caption(f"Every round counts once for the whole team. A site is where the defenders set up. Strongest "
-                       f"and weakest need {MIN_VETO_MAPS}+ maps played, and a best or worst site {MIN_SITE_ROUNDS}+ "
-                       "rounds on that side: a few rounds say little, so check how many before a veto.")
+            st.caption(f"Every round counts once for the whole team. **Opening duel**: the round's first death; the "
+                       f"team that lost that player lost it. A site is where the defenders set up. Strongest and "
+                       f"weakest need {MIN_VETO_MAPS}+ maps played, and a best or worst site {MIN_SITE_ROUNDS}+ rounds "
+                       "on that side: a few rounds say little, so check how many before a veto.")
+            _openings_hint(sum(p["maps_without_openings"] for p in pool), f"pool_{whose}")
             picked = st.selectbox("Sites on", [p["map"] for p in pool], key=f"pool_map_{whose}")
             sites = site_table(db, players, picked, need, ids)
         if sites:

@@ -163,7 +163,7 @@ class TestOddReplays(_Database):
         me.scoreboard_text(match, rows)
         me.leaderboard_rows(stats)
         me.round_player_rows(me.round_rows(match, stats))
-        me.rounds_text(match)
+        me.rounds_text(match, stats)
         me.running_scores(match)
         for player in stats.values():
             me.side_split(player.round_breakdown)

@@ -85,6 +85,7 @@ class TestAnswers(unittest.TestCase):
         self.assertIn("Sacri's analysis", self.answer("analyze Sacri").text)
         team = self.answer("analyze my team")
         self.assertIn("Lakeside Varsity: team analysis", team.text)
+        self.assertIn("**Opening duels won 63%**", team.text)  # the demo team wins most first fights
         self.assertEqual(team.columns[0], "Player")
         match = self.answer("analyze my last match")
         self.assertIn("Border", match.text)
@@ -233,7 +234,7 @@ class TestEverydayQuestions(unittest.TestCase):
 
     def test_round_situations(self):
         """Post-plant, retakes and man down: your side's numbers, the one asked about first."""
-        from ask_engine import team_summary
+        from ask_engine import fmt, rate, team_summary
 
         s = team_summary(self.db, [self.db.me()], 1)
         reply = self.answer("how often do we win when we plant")
@@ -245,6 +246,37 @@ class TestEverydayQuestions(unittest.TestCase):
         self.assertTrue(self.answer("plant rate").text.startswith("On attack, "))
         self.assertEqual([r["Situation"] for r in reply.rows][:2], ["Attack: planted the defuser",
                                                                      "Attack: won after planting"])
+        # after the opening duel: the duel won or lost, never the match ("when we lose" isn't "in our losses")
+        for question in ("how often do we win after the opening kill", "round win % after first blood",
+                         "do we win rounds when we lose the opening duel"):
+            with self.subTest(question):
+                opening = self.answer(question)
+                self.assertRegex(opening.text, r"^[^:]+ won the opening duel in ")
+                self.assertIn(f"({s['first_blood']} of {s['first_blood'] + s['first_death']}) of rounds", opening.text)
+                lost = fmt(rate(s["first_death_won"], s["first_death"]), "pct")
+                self.assertIn(f"after losing it, Lakeside Varsity won {lost} ({s['first_death_won']} of "
+                              f"{s['first_death']})", opening.text)
+        self.assertTrue(self.answer("my opening duel %").text.startswith("Your opening duel win rate is"))  # a player's
+        self.assertIn("Opening duel: won it", [r["Situation"] for r in reply.rows])
+        # the round after a lost one, and after a won one ("after losing a round" isn't "in our losses")
+        for question in ("do we bounce back after losing a round", "how often do we win after a lost round",
+                         "our momentum", "win % when we lose a round"):
+            with self.subTest(question):
+                momentum = self.answer(question)
+                self.assertTrue(momentum.text.startswith("After a lost round, "), momentum.text)
+                self.assertIn(f"won the next {fmt(rate(s['after_loss_won'], s['after_loss']), 'pct')} "
+                              f"({s['after_loss_won']} of {s['after_loss']}); after a won round, ", momentum.text)
+        self.assertIn("After a lost round: won the next", [r["Situation"] for r in reply.rows])
+        self.assertTrue(self.answer("how often do we win after winning a round").text.startswith(
+            f"After a won round, Lakeside Varsity won the next {fmt(rate(s['after_win_won'], s['after_win']), 'pct')} "
+            f"({s['after_win_won']} of {s['after_win']}); after a lost round, "))
+        self.assertIn("After a lost round, ", self.answer("our round situations").text)
+        self.assertEqual(self.answer("what is momentum").kind, "define")
+        # matches added before opening duels were counted: how to count theirs, only when it's about them
+        with mock.patch("assistant.team_summary", return_value={**s, "maps_without_openings": 2}):
+            self.assertIn("2 matches here were added before opening duels were counted: count theirs in one click "
+                          "on Team Analytics.", self.answer("do we win after the opening kill").text)
+            self.assertNotIn("opening", self.answer("our retakes").text)
         self.assertEqual(self.answer("what is a retake").kind, "define")
         self.assertEqual(self.answer("how many plants do I have").text[:12], "You have 4 p"[:12])
 

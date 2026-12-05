@@ -7,10 +7,11 @@ from __future__ import annotations
 import copy
 import random
 import unittest
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from ask_engine import Vocab, ask, fmt, interpret, suggestions, team_report
+from ask_engine import Vocab, ask, fmt, interpret, operator_table, suggestions, team_report, team_summary
 from metrics_engine import compute_match_metrics, round_eps
 from stats_db import StatsDB, nice_day, nice_time
 
@@ -113,14 +114,19 @@ def team_truth(roster, min_players):
     return matches, per
 
 
-def team_rounds_truth(roster, min_players):
+def team_rounds_truth(roster, min_players, no_openings=()):
     """A team's own stats, worked out here from the matches themselves: every round of every map it
     played counts once for the team; it was man down when, with both sides still alive, it had two
-    or more fewer players standing, and got back to even when both later had as many standing."""
-    t = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "man_down",
+    or more fewer players standing, and got back to even when both later had as many standing; it
+    lost the opening duel when the round's first death was one of its players; after a won or lost
+    round is the map's next round. The maps named in no_openings were added before opening duels
+    were counted."""
+    t = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "first_blood",
+                       "first_blood_won", "first_death", "first_death_won", "after_win", "after_win_won",
+                       "after_loss", "after_loss_won", "man_down",
                        "man_down_even", "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won",
                        "defense_rounds",
-                       "enemy_plants", "retakes", "retakes_won", "maps_without_rounds"), 0)
+                       "enemy_plants", "retakes", "retakes_won", "maps_without_rounds", "maps_without_openings"), 0)
     for name, team in team_truth(roster, min_players)[0]:
         m = MATCHES[name]
         side_of = {p["name"]: p["team"] for p in m["players"]}
@@ -128,6 +134,8 @@ def team_rounds_truth(roster, min_players):
         t["maps"] += 1
         t["maps_won"] += ours > theirs
         t["maps_lost"] += ours < theirs
+        t["maps_without_openings"] += name in no_openings
+        before = None  # whether the team won the map's round before
         for rnd in m["rounds"]:
             standing = [sum(side_of[n] == side for n in rnd["players"]) for side in (0, 1)]
             down = even = False
@@ -138,6 +146,16 @@ def team_rounds_truth(roster, min_players):
                         even = even or (down and standing[0] == standing[1])
                         down = down or standing[team] - standing[1 - team] <= -2
             won = rnd["winner_team"] == team
+            if before is not None:
+                after = "after_win" if before else "after_loss"
+                t[after] += 1
+                t[f"{after}_won"] += won
+            before = won
+            first = next((side_of[e["actor"]] for e in rnd["events"] if e["type"] == "death"), None)
+            if first is not None and name not in no_openings:
+                opening = "first_death" if first == team else "first_blood"
+                t[opening] += 1
+                t[f"{opening}_won"] += won
             planted = any(e["type"] == "plant" for e in rnd["events"])
             attacking = rnd["attack_team"] == team
             t["rounds"] += 1
@@ -284,6 +302,19 @@ class TestRoundLevel(EngineTest):
             self.assertAlmostEqual(answer.rows[0]["Opening duel %"], 100 * won / (won + lost), places=1)
         self.assertEqual(self.ask("who dies first the most?").query.metrics, ["entry_deaths"])
         self.assertEqual(self.ask("who wins the most opening duels?").query.metrics, ["entry_kills"])
+        # the duel said as won or lost; and dying first, said as something done, is who does it most
+        for question, metric, order in (("who gets the first kill?", "entry_kills", None),
+                                        ("who wins the opening duel?", "entry_rate", None),
+                                        ("who won first fights", "entry_rate", None),
+                                        ("who dies first?", "entry_deaths", "high"),
+                                        ("who loses the first fight?", "entry_deaths", "high"),
+                                        ("who has the best entry deaths?", "entry_deaths", "best"),
+                                        ("who dies first the least?", "entry_deaths", "low")):
+            answer = self.ask(question)
+            self.assertEqual((answer.query.metrics, answer.query.order), ([metric], order), question)
+        deaths = [r["Entry deaths"] for r in self.ask("who dies first?").rows]
+        self.assertEqual(deaths, sorted(deaths, reverse=True))
+        self.assertGreater(deaths[0], deaths[-1])
 
     def test_attack_vs_defense(self):
         answer = self.ask("attack vs defense win rate")
@@ -491,6 +522,12 @@ class TestTeamsAndComparisons(EngineTest):
         self.assertEqual(row["Man-down rounds"], team["man_down"])
         self.assertEqual(row["Man-down back to even %"], round(100 * team["man_down_even"] / team["man_down"], 1))
         self.assertEqual(row["Man-down win %"], round(100 * team["man_down_won"] / team["man_down"], 1))
+        for column, part, whole in (("Opening duel %", "first_blood", ("first_blood", "first_death")),
+                                    ("Opening won: round win %", "first_blood_won", ("first_blood",)),
+                                    ("Opening lost: round win %", "first_death_won", ("first_death",)),
+                                    ("After a won round: win %", "after_win_won", ("after_win",)),
+                                    ("After a lost round: win %", "after_loss_won", ("after_loss",))):
+            self.assertEqual(row[column], round(100 * team[part] / sum(team[k] for k in whole), 1))
         self.assertNotIn("EPS", row)
         self.assertNotIn("K/D", row)
         self.assertIn(f"of the {team['man_down']} rounds it went down 2+ players, it got back to even in "
@@ -519,6 +556,19 @@ class TestTeamsAndComparisons(EngineTest):
                 self.assertEqual({r["name"]: r["all_time_eps"] for r in report["players"]},
                                  {p: t.eps for p, t in career.items()})
                 self.assertEqual(report["missing"], [])
+
+    def test_maps_added_before_opening_duels_were_counted(self):
+        """Their rounds count, but not toward the opening duel, and they're counted to say so."""
+        roster = ["Alpha.TAG", "Bravo.TAG", "Charlie"]
+        db = StatsDB(":memory:")
+        self.addCleanup(db.close)
+        for name, match in MATCHES.items():
+            db.import_match(name, match, files=len(match["rounds"]))
+        with db._conn:  # as the version before left it: no opening duels
+            db._conn.execute("UPDATE team_rounds SET opening = NULL WHERE match_id = 'm0'")
+        got = team_summary(db, roster, 3)
+        self.assertEqual(got["maps_without_openings"], 1)
+        self.assertEqual(got, team_rounds_truth(roster, 3, no_openings={"Match-0"}))
 
     def test_compare_two_players(self):
         everyone = truth()
@@ -659,6 +709,14 @@ class TestTypesAndStages(unittest.TestCase):
                                 ("my kills in the swiss stage", self.game_days[:1])):
             with self.subTest(question=question):
                 self.assertEqual(self.ask(question).rows[0]["Kills"], truth(["Alpha.TAG"], names)["Alpha.TAG"].kills)
+
+    def test_operators_over_some_matches(self):
+        """Operator Analytics with only the scrims picked: each operator's rounds in those matches alone."""
+        picks = Counter(rnd["operators"]["Alpha.TAG"] for name in self.scrims for rnd in MATCHES[name]["rounds"])
+        ids = [MATCHES[name]["match_id"] for name in self.scrims]
+        self.assertEqual({r["Operator"]: r["Rounds"] for r in operator_table(self.db, "alpha.tag", ids)}, picks)
+        self.assertEqual(operator_table(self.db, "Alpha.TAG", None), operator_table(self.db, "Alpha.TAG"))
+        self.assertEqual(operator_table(self.db, "Alpha.TAG", []), [])  # none picked: no operators
 
     def test_a_type_or_stage_nothing_has(self):
         for question, name in (("my kd in practice", "Practice"), ("my kd in round robin", "Round robin"),

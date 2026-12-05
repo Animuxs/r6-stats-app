@@ -62,7 +62,10 @@ table.pl.rounds td.score { font:600 .9rem var(--mono); color:var(--text); }
 table.pl.rounds td.score span { color:var(--dim); margin:0 3px; }
 table.pl.rounds td.op { font-weight:600; }
 table.pl.rounds td.kda { font-family:var(--mono); }
+table.pl.rounds td.duel b { font-weight:600; } table.pl.rounds td.duel .attack { color:var(--atk); }
+table.pl.rounds td.duel .defense { color:var(--def); }
 table.pl.rounds tr.missed td { color:var(--dim); font-style:italic; }
+table.pl.matchups td:not(:first-child) { font:600 .9rem var(--mono); }
 table.pl caption .cap-sub { margin-left:10px; color:var(--dim); font:500 11px var(--mono); text-transform:uppercase; letter-spacing:.06em; }
 .dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:8px; vertical-align:1px; }
 .dot.alive { background:var(--pos); box-shadow:0 0 6px rgba(134,185,159,.55); }

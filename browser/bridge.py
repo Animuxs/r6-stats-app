@@ -15,7 +15,7 @@ import parser as replay_parser
 
 def report(match: dict, warnings: list[str] | tuple = ()) -> dict:
     """Everything the page shows for a match: the scorecard, both scoreboards (the 12 Pro League
-    columns), every round, and the plain-text and CSV exports."""
+    columns), the matchups (killer, victim, kills), every round, and the plain-text and CSV exports."""
     stats = me.compute_match_metrics(match)
     rows = me.pro_league_rows(stats)
     top = max(stats.values(), key=lambda p: (p.eps, p.kills), default=None)
@@ -29,7 +29,8 @@ def report(match: dict, warnings: list[str] | tuple = ()) -> dict:
         "top": {"name": top.name, "eps": top.eps} if top else None,
         "any_kills": any(s.kills for s in stats.values()),
         "scoreboard_text": me.scoreboard_text(match, rows),
-        "rounds_text": me.rounds_text(match),
+        "rounds_text": me.rounds_text(match, stats),
+        "matchups": [[killer, victim, n] for (killer, victim), n in me.kills_between(stats).items()],
         "csv": me.rows_csv(rows),
         "warnings": list(warnings),
         "data": match,

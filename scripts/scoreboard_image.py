@@ -210,7 +210,7 @@ def player_card_png(name: str, subtitle: str, stats: list[tuple[str, str]], best
     draw = ImageDraw.Draw(image)
     draw.rectangle([0, 0, 6, height], fill=accent)
     draw.text((PAD, PAD), _fit(draw, name, title, CARD_WIDTH - 2 * PAD), font=title, fill=TEXT, anchor="lt")
-    draw.text((PAD, PAD + 50), subtitle, font=regular, fill=DIM, anchor="lt")
+    draw.text((PAD, PAD + 50), _fit(draw, subtitle, regular, CARD_WIDTH - 2 * PAD), font=regular, fill=DIM, anchor="lt")
     y = PAD + 96
     tile = (CARD_WIDTH - 2 * PAD - 3 * 12) / 4
     for i, (label, value) in enumerate(stats):

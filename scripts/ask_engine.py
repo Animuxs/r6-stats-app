@@ -114,6 +114,9 @@ SUMMARY_MATCH = ["matches", "wins", "losses", "win_rate", "kd", "kpr", "hs", "ko
                  "eps"]
 SUMMARY_ROUND = ["rounds", "win_rate", "kd", "kpr", "hs", "kost", "survival", "entry", "clutches"]
 
+# the opening duel, said as winning or losing it: "who wins the first fight", "who lost opening duels"
+_DUELS = ("the opening duel", "opening duels", "the first duel", "first duels", "the first fight", "first fights")
+
 # everyday words for each metric; the longest wording in a question wins
 METRIC_WORDS: dict[str, list[str]] = {
     "eps": ["eps", "rating", "performance score", "performance", "impact", "overall rating"],
@@ -126,16 +129,18 @@ METRIC_WORDS: dict[str, list[str]] = {
     "headshots": ["headshot kills", "headshot kill", "kills by headshot", "kills with a headshot"],
     "kost": ["kost"],
     "survival": ["survival rate", "survival", "survive", "surviving", "srv", "stay alive"],
-    "entry_kills": ["entry kills", "entry kill", "opening kills", "opening kill", "first kills", "first bloods",
-                    "first blood", "wins the most opening duels", "won the most opening duels",
+    "entry_kills": ["entry kills", "entry kill", "opening kills", "opening kill", "first kills", "first kill",
+                    "first bloods", "first blood", "wins the most opening duels", "won the most opening duels",
                     "win the most opening duels", "most opening duels"],
     "entry_deaths": ["entry deaths", "entry death", "opening deaths", "opening death", "first deaths", "die first",
-                     "died first", "dies first", "dying first", "first to die", "first one to die"],
+                     "died first", "dies first", "dying first", "first to die", "first one to die"]
+                    + [f"{lose} {duel}" for lose in ("lose", "loses", "lost", "losing") for duel in _DUELS],
     "entry_rate": ["opening duel win rate", "opening duel win percentage", "opening duel percentage",
                    "opening duel percent", "opening duels won", "opening duel win",
-                   "entry win rate", "entry success", "entry rate", "first kill rate", "win the first kill",
-                   "win the opening duel", "win opening duels", "win the first duel", "first duel",
-                   "first duels", "first fight", "first fights", "win the first fight"],
+                   "entry win rate", "entry success", "entry rate", "first kill rate", "first duel",
+                   "first duels", "first fight", "first fights"]
+                  + [f"{win} {duel}" for win in ("win", "wins", "won", "winning")
+                     for duel in _DUELS + ("the first kill",)],
     "entry": ["entry differential", "entry diff", "entries", "entry", "entrying", "opening duels", "opening duel"],
     "clutches": ["clutches", "clutch", "clutched", "1vx"],
     "multikills": ["multikill rounds", "multikills", "multikill", "multi kills", "multi kill"],
@@ -316,6 +321,9 @@ _BEST = r"\b(best|top|strongest|greatest|better|good|great|leading|mvp)\b"
 _WORST = r"\b(worst|bottom|weakest|worse|bad|poor|poorest|struggl\w*)\b"
 _HIGH = r"\b(most|highest|max|maximum|more|largest|biggest|higher)\b"
 _LOW = r"\b(least|lowest|min|minimum|fewest|fewer|less|smallest|lower)\b"
+# dying first said as something done: "who dies first" is who does it most, not who has the fewest entry deaths
+_DIES_FIRST = (r"\b(die|dies|died|dying) first\b|\bfirst (one )?to die\b|"
+               r"\b(lose|loses|lost|losing) (the )?(opening|first) (duels?|fights?)\b")
 
 # ------------------------------------------------------------------ helpers --
 
@@ -920,7 +928,7 @@ def _read_order(r: _Reading, q: Query) -> None:
         q.order = "high"
     elif _has(_LOW, text):
         q.order = "low"
-    if q.most_played:
+    if q.most_played or (q.order is None and q.metrics[:1] == ["entry_deaths"] and _has(_DIES_FIRST, text)):
         q.order = "high"
     if r.group == "opponent":  # a hard opponent is one you win little against, an easy one much
         if _has(r"\b(hardest|toughest|strongest|struggle|lose to|lost to)\b", text):
@@ -1458,6 +1466,11 @@ def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     row = {"Maps": s["maps"], "Maps won": s["maps_won"], "Maps lost": s["maps_lost"],
            "Rounds won": s["rounds_won"], "Rounds lost": s["rounds_lost"],
            "Round win %": rate(s["rounds_won"], s["rounds_won"] + s["rounds_lost"]),
+           "Opening duel %": rate(s["first_blood"], s["first_blood"] + s["first_death"]),
+           "Opening won: round win %": rate(s["first_blood_won"], s["first_blood"]),
+           "Opening lost: round win %": rate(s["first_death_won"], s["first_death"]),
+           "After a won round: win %": rate(s["after_win_won"], s["after_win"]),
+           "After a lost round: win %": rate(s["after_loss_won"], s["after_loss"]),
            "Man-down rounds": s["man_down"],
            "Man-down back to even %": rate(s["man_down_even"], s["man_down"]),
            "Man-down win %": rate(s["man_down_won"], s["man_down"]),
@@ -1821,15 +1834,22 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
     min_players of `players` on one side, the side with the most of them) and its record, and from
     those maps' rounds, each counted once for the whole team:
     - rounds won and lost;
+    - the opening duel (the round's first death): rounds where the other team lost the first player
+      (first_blood) and where this team did (first_death), and how many of each it won;
+    - momentum: the rounds right after one it won (after_win) and right after one it lost
+      (after_loss) on the same map, and how many of each it won;
     - man down: rounds where it was two or more players down at some point, and of those, how many
       it brought back to even numbers (won or not) and how many it won;
     - on attack, how often it planted the defuser, and won once it was down (post-plant);
     - on defense, how often it stopped the plant, and won once the defuser was down (retake).
-    match_ids limits it to those matches; side to attack or defense rounds."""
+    match_ids limits it to those matches; side to attack or defense rounds. maps_without_openings
+    counts the maps added before opening duels were (data version 5): their rounds have none."""
     keys = list(dict.fromkeys(p.strip().casefold() for p in players if p.strip()))
-    empty = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "man_down",
-                           "man_down_even", "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won",
-                           "defense_rounds", "enemy_plants", "retakes", "retakes_won", "maps_without_rounds"), 0)
+    empty = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "first_blood",
+                           "first_blood_won", "first_death", "first_death_won", "after_win", "after_win_won",
+                           "after_loss", "after_loss_won", "man_down", "man_down_even",
+                           "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won", "defense_rounds",
+                           "enemy_plants", "retakes", "retakes_won", "maps_without_rounds", "maps_without_openings"), 0)
     if not keys or match_ids == []:
         return empty
     sides, params = team_sides(keys, min_players, match_ids)
@@ -1837,11 +1857,17 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
         f"WITH sides AS ({sides}) SELECT COUNT(*) AS maps,"
         " SUM(CASE WHEN s.team = 0 THEN m.score0 > m.score1 ELSE m.score1 > m.score0 END) AS maps_won,"
         " SUM(CASE WHEN s.team = 0 THEN m.score0 < m.score1 ELSE m.score1 < m.score0 END) AS maps_lost,"
-        " SUM(NOT EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = s.match_id)) AS maps_without_rounds"
+        " SUM(NOT EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = s.match_id)) AS maps_without_rounds,"
+        " SUM(EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = s.match_id) AND NOT EXISTS (SELECT 1 FROM"
+        " team_rounds r WHERE r.match_id = s.match_id AND r.opening IS NOT NULL)) AS maps_without_openings"
         " FROM sides s JOIN matches m ON m.match_id = s.match_id", params)[0]
     rounds = db.query(
         f"WITH sides AS ({sides}) SELECT COUNT(*) AS rounds, SUM(r.won = 1) AS rounds_won,"
         " SUM(r.won = 0) AS rounds_lost,"
+        " SUM(r.opening = 1 AND r.won IS NOT NULL) AS first_blood, SUM(r.opening = 1 AND r.won = 1) AS first_blood_won,"
+        " SUM(r.opening = 0 AND r.won IS NOT NULL) AS first_death, SUM(r.opening = 0 AND r.won = 1) AS first_death_won,"
+        " SUM(p.won = 1 AND r.won IS NOT NULL) AS after_win, SUM(p.won = 1 AND r.won = 1) AS after_win_won,"
+        " SUM(p.won = 0 AND r.won IS NOT NULL) AS after_loss, SUM(p.won = 0 AND r.won = 1) AS after_loss_won,"
         " SUM(r.man_down AND r.won IS NOT NULL) AS man_down, SUM(r.man_down AND r.won = 1) AS man_down_won,"
         " SUM(r.man_down AND r.back_to_even AND r.won IS NOT NULL) AS man_down_even,"
         " SUM(r.side = 'attack') AS attack_rounds, SUM(r.side = 'attack' AND r.planted) AS plants,"
@@ -1851,6 +1877,8 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
         " SUM(r.side = 'defense' AND r.planted AND r.won IS NOT NULL) AS retakes,"
         " SUM(r.side = 'defense' AND r.planted AND r.won = 1) AS retakes_won"
         " FROM sides s JOIN team_rounds r ON r.match_id = s.match_id AND r.team = s.team"
+        # the round before, by the table's key: one at most
+        " LEFT JOIN team_rounds p ON p.match_id = r.match_id AND p.round = r.round - 1 AND p.team = r.team"
         + (" WHERE r.side = ?" if side else ""), params + ([side] if side else []))[0]
     return {k: int((maps | rounds).get(k) or 0) for k in empty}
 
@@ -1911,11 +1939,12 @@ def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[st
             "missing": [p for p in roster if p.casefold() not in found]}
 
 
-def operator_table(db: StatsDB, player: str) -> list[dict[str, Any]]:
-    """Every operator a player has played, most played first, over all their matches."""
+def operator_table(db: StatsDB, player: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    """Every operator a player has played, most played first, over all their matches (or only match_ids)."""
     vocab = Vocab.from_db(db)
     q = Query(kind="rank", group="operator", who="players", players=[player.casefold()], most_played=True)
-    rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs"], "operator", level="round")
+    rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs"], "operator", ids=match_ids,
+                      level="round")
     return [{"Operator": r["key"], "Rounds": r["rounds"], "Round win %": _value(r["win_rate"], "pct"),
              "K/D": _value(r["kd"], "ratio"), "KPR": _value(r["kpr"], "ratio"), "Headshot %": _value(r["hs"], "pct")}
             for r in rows]

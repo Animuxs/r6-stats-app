@@ -264,7 +264,7 @@ class HistoryTab(Tab):
                     "KOST %": st.column_config.NumberColumn(format="%d%%")})
 
     def matches(self, rows: list[dict], tracked: dict[str, list[str]], notes: dict[str, dict]) -> None:
-        rows = match_types.filtered(rows, "history")
+        rows = match_types.filtered(rows, "history", maps=True)
         table = []
         for r in rows:
             row = {"When": nice_time(r["played_at"]), "Map": r["map"] or "", "Type": r["type"] or "",

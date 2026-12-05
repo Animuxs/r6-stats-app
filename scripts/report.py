@@ -14,6 +14,7 @@ from __future__ import annotations
 import html
 import json
 import os
+from collections import Counter
 from pathlib import Path
 
 import streamlit as st
@@ -23,9 +24,9 @@ import rosters
 from app_info import APP_NAME, APP_VERSION, NOTICE, is_windows_app
 from matchday_data import head_to_head
 from metrics_engine import (
-    PRO_LEAGUE_COLUMNS, SIDE_ICONS, SIDE_NAMES, compute_match_metrics, leaderboard_rows, pro_league_rows,
-    round_player_rows, round_rows, rounds_text, rows_csv, running_scores, scoreboard_text, side_split, team_side,
-    win_condition_label,
+    PRO_LEAGUE_COLUMNS, SIDE_ICONS, SIDE_NAMES, compute_match_metrics, kills_between, leaderboard_rows,
+    pro_league_rows, opening_duel_label, opening_duels, round_player_rows, round_rows, rounds_text, rows_csv,
+    running_scores, scoreboard_text, side_split, team_side, win_condition_label,
 )
 from ask_engine import named_team
 from branding import current_theme
@@ -91,11 +92,40 @@ def side_badge(side: str | None) -> str:
             f'{SIDE_ICONS[side]}</span>{SIDE_NAMES[side]}</span>')
 
 
-def rounds_html(match: dict) -> str:
-    """Every round of the match: the side each team played, who won, the score after it, how it
-    was won and the site."""
+def matchups_html(match: dict, rows: list[dict], kills: Counter) -> str:
+    """Every player against every enemy (kills_between), the first team's down the side in scoreboard order and
+    the second's across: the kills each way, green where the one on the left came out ahead, red where behind."""
     names = match["team_names"][:2]
-    head = "".join(f"<th>{html.escape(c)}</th>" for c in ("Round", *names, "Score", "How it was won", "Site"))
+    side, across = ([r["Player"] for r in rows if r["Team"] == team] for team in (0, 1))
+    head = "".join(f"<th>{html.escape(p)}</th>" for p in across)
+    body = []
+    for mine in side:
+        cells = [f"<td>{html.escape(mine)}</td>"]
+        for theirs in across:
+            got, gave = kills[mine, theirs], kills[theirs, mine]
+            tone = "pos" if got > gave else "neg" if got < gave else "" if got else "none"
+            cells.append(f'<td class="{tone}">{got}–{gave}</td>' if tone else f"<td>{got}–{gave}</td>")
+        body.append("<tr>" + "".join(cells) + "</tr>")
+    corner = f"{html.escape(names[0])} ↓ · {html.escape(names[1])} →"
+    return (f'<div class="pl-wrap"><table class="pl matchups"><caption>Kills each way</caption>'
+            f"<thead><tr><th>{corner}</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>")
+
+
+def _duel_html(duel: tuple[str | None, str] | None, stats: dict, attack_team: int | None) -> str:
+    """A round's opening duel, each name in the color of the side its player was on that round."""
+    def named(player: str) -> str:
+        return f'<b class="{team_side(stats[player].team, attack_team) or ""}">{html.escape(player)}</b>'
+
+    return opening_duel_label(duel, named) or "—"
+
+
+def rounds_html(match: dict, stats: dict) -> str:
+    """Every round of the match: the side each team played, who won, the score after it, the
+    opening duel (each name in its side's color), how it was won and the site."""
+    names = match["team_names"][:2]
+    duels = opening_duels(stats)
+    head = "".join(f"<th>{html.escape(c)}</th>"
+                   for c in ("Round", *names, "Score", "Opening duel", "How it was won", "Site"))
     body = []
     for number, (rnd, score) in enumerate(zip(match["rounds"], running_scores(match)), 1):
         cells = [f"<td>{number}</td>"]
@@ -103,6 +133,8 @@ def rounds_html(match: dict) -> str:
             won = '<span class="win-tag">WIN</span>' if rnd.get("winner_team") == team else ""
             cells.append(f"<td>{side_badge(team_side(team, rnd.get('attack_team')))}{won}</td>")
         cells.append(f'<td class="score">{score[0]}<span>–</span>{score[1]}</td>')
+        duel = _duel_html(duels.get(rnd["round_num"]), stats, rnd.get("attack_team"))
+        cells.append(f'<td class="left duel">{duel}</td>')
         how = win_condition_label(rnd.get("win_condition")) or "—"
         cells.append(f"<td>{html.escape(how)}</td>")
         cells.append(f'<td class="left">{html.escape(rnd.get("site") or "—")}</td>')
@@ -548,6 +580,7 @@ class DashboardTab(Tab):
         else:
             st.caption("The demo match is only for trying the app, so it can't be added to your stats.")
         self.exports(match, stats, rows)
+        self.matchups(match, stats, rows)
         self.breakdown(match, stats, rows)
 
     def head_to_head(self, match: dict, mine: int | None) -> None:
@@ -580,7 +613,8 @@ class DashboardTab(Tab):
             indent=2, ensure_ascii=False).encode("utf-8"),
             file_name=f"{match['match_id']}_stats.json", mime="application/json", width="stretch",
             help="The scoreboard and every round, for other programs.")
-        menu.download_button("⬇ TXT", (scoreboard_text(match, rows) + "\n\n" + rounds_text(match) + "\n").encode("utf-8"),
+        text = scoreboard_text(match, rows) + "\n\n" + rounds_text(match, stats) + "\n"
+        menu.download_button("⬇ TXT", text.encode("utf-8"),
                              file_name=f"{match['match_id']}_stats.txt", mime="text/plain", width="stretch",
                              help="The scoreboard and the round list as plain text.")
         menu.download_button("⬇ Rounds CSV", rows_csv(round_player_rows(rounds)).encode("utf-8"),
@@ -595,10 +629,20 @@ class DashboardTab(Tab):
                                 file_name=f"{match['match_id']}_scoreboard.png", mime="image/png", width="stretch",
                                 help="The scoreboard as a picture, in your Team Theme's color, to post in a team chat.")
 
+    def matchups(self, match: dict, stats: dict, rows: list[dict]) -> None:
+        """Who killed whom: every player against every enemy, once anyone has killed an enemy."""
+        kills = kills_between(stats)
+        if not kills:
+            return
+        st.subheader("Matchups")
+        st.markdown(matchups_html(match, rows, kills), unsafe_allow_html=True)
+        st.caption("The kills each way between two players on opposite teams: **3–1** means the player on the left "
+                   "killed the one above three times and died to them once.")
+
     def breakdown(self, match: dict, stats: dict, rows: list[dict]) -> None:
         team_names = match["team_names"]
         st.subheader("Round-by-round")
-        st.markdown(rounds_html(match), unsafe_allow_html=True)
+        st.markdown(rounds_html(match, stats), unsafe_allow_html=True)
         player = st.selectbox("Player", [r["Player"] for r in rows], key="r6_round_player",
                               format_func=lambda name: f"{name} · {team_names[stats[name].team]}")
         s = stats[player]
@@ -643,7 +687,8 @@ def scorecard_html(match: dict, sides: dict, my_name: str, kind: list[str] | Non
 
 STAT_DEFINITIONS = (
     "- **⚔︎ Attack / ♜ Defense**: the side the player's team played that round. "
-    "**Operator**: who they picked that round. **Score**: the score after that round.\n"
+    "**Operator**: who they picked that round. **Score**: the score after that round. **Opening duel**: the "
+    "round's first death, each name in the color of its side (a name alone when it was a team kill or a fall).\n"
     "- **Highlights**: a multikill (2K to ACE), the round's entry kill or death, trade kills, a death "
     "that was traded, the defuser planted or disabled, and clutches won (or lost) as the last one alive.\n"
     "- **EPS**: performance score centered on 100 (match average). Ubisoft hasn't published "
