@@ -134,6 +134,15 @@ Dashboard:
   matches played in one sitting (less than 4 hours apart): your record that
   session, each match, and every player's numbers over it, with the top EPS
   named. Pick an earlier session from its list.
+- **Missing rounds**: when a match's replay doesn't have all its rounds, the
+  Dashboard says which ones (rounds 2, 5 and 6, say), and Match History lists the
+  matches in your stats whose score says more rounds were played than they have.
+  A replay downloaded in parts (Google Drive splits a big download into several
+  zip files) is missing the rounds in the parts not unzipped: unzip every part
+  into the same folder, open it, and **Update** on Match History reads again, in
+  one click, every match whose replay has more rounds now, with the same players,
+  match type and notes, and in the seasons it's saved to. A replay that began
+  recording partway through its match says so: the rounds before can't be added.
 - **Match types**: tick any number of matches on Match History (or rows on Team
   Analytics) and pick **Set match type** to say what they were: a **type** (Game
   day, Scrim, Practice, Ranked, Casual), a **stage** of the season (Regular

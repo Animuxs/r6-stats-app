@@ -544,6 +544,12 @@ class StatsDB:
             (row["match_id"],))]
         return found
 
+    def round_files(self) -> list[dict[str, Any]]:
+        """Every match's replay folder, the round files it was read from, its rounds and the score its replay ends on,
+        newest first: what Match History goes by to find matches missing rounds."""
+        return self.query("SELECT match_id, source, files, rounds, score0, score1, played_at, map, team0, team1"
+                          " FROM matches ORDER BY played_at DESC, match_id")
+
     def players_by_match(self) -> dict[str, list[str]]:
         """{match id: the players kept in it}, each match's in team order."""
         found: dict[str, list[str]] = {}

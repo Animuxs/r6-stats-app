@@ -411,6 +411,53 @@ class TestAnalyticsPages(unittest.TestCase):
         # who each was against: Fabian plays for Team Liquid in the sample match
         self.assertEqual(set(at.dataframe[0].value["Opponent"]), {"Spacestation Gaming"})
 
+    def test_match_history_updates_matches_whose_replays_have_more_rounds(self):
+        """A match added from a replay folder missing some of its rounds (a download in parts, only some unzipped):
+        once they're there, Match History updates it in one click, here and in its season, keeping who was picked,
+        what it was and its team names; one whose replay is gone just says it's missing rounds."""
+        from stats_db import StatsDB
+
+        at = with_matches(run_app(), count=3)
+        found = at.session_state["source"]
+        newest, gone = "Match-2026-09-22_20-00-00-1", "Match-2026-09-20_20-00-00-1"
+        full = found["parsed"][newest][0]
+        picked = ["Fabian", "Kanto"]
+        with StatsDB() as db:
+            for name, match_id in ((newest, "part-22"), (gone, "part-20")):  # 4 of their 9 rounds, from 1 round file
+                db.import_match(name, dict(full, rounds=full["rounds"][:4], match_id=match_id,
+                                           team_names=["Liquid", "Spacestation"]), files=1, players=picked)
+            db.set_type(["part-22"], "Game day", "Playoffs", "Fall League")
+            db.save_note("part-22", "Comeback", "")
+        found["groups"] = dict(found["groups"], **{newest: [f"{newest}-R01.rec", f"{newest}-R05.rec"]})
+        del found["groups"][gone]  # the game deleted its replay
+        found["parsed"][newest] = (dict(full, match_id="part-22"), {}, [])
+        with season_stats.StatsManager(season="Fall") as tracker:
+            tracker.add_players(picked, team="Liquid")
+            tracker.log_match(dict(full, rounds=full["rounds"][:4], match_id="part-22"), players=picked)
+        at.switch_page("history.py").run()
+        self.assertFalse(at.exception)
+        self.assertIn("**1 match** in your stats has more rounds in your replay folder than when it was added",
+                      at.info[0].value)
+        self.assertEqual(len(at.warning), 1)  # the one whose replay is gone
+        self.assertTrue(at.warning[0].value.startswith("**1 match in your stats is missing rounds.**"))
+        self.assertEqual(at.dataframe[0].value.to_dict("records"),
+                         [{"When": "Sep 20, 8:00 PM", "Map": "Bank", "Score": "6–3", "Rounds": "4 of 9"}])
+
+        at = at.button(key="history_update_rounds").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.success[0].value, "Updated 1 match with every round its replay has now. Saved to Fall too.")
+        self.assertFalse(at.info)  # nothing left to update
+        with StatsDB() as db:
+            row = db.query("SELECT files, rounds, team0, team1 FROM matches WHERE match_id = 'part-22'")[0]
+            self.assertEqual(row, {"files": 2, "rounds": 9, "team0": "Liquid", "team1": "Spacestation"})
+            self.assertEqual(db.players_by_match()["part-22"], picked)
+            self.assertEqual(db.kind("part-22"), ["Game day", "Playoffs", "Fall League"])
+            self.assertEqual(db.notes()["part-22"]["note"], "Comeback")
+        with season_stats.StatsManager(season="Fall") as tracker:
+            self.assertEqual(tracker.seasons_of("part-22"), ["Fall"])
+            self.assertEqual({p.username: p.totals["rounds_played"] for p in tracker.all_player_stats()},
+                             {"Fabian": 9, "Kanto": 9})
+
     def test_match_types_and_notes(self):
         from stats_db import StatsDB
 

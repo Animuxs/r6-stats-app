@@ -431,7 +431,51 @@ def _read_match(rec_paths: list[str], positions: bool = False) -> tuple[dict[str
 def parse_match(rec_paths: list[str]) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
     """Parse a whole match (one .rec per round) -> (MatchData, raw JSON, warnings); see _read_match."""
     raw, warnings = _read_match(rec_paths)
-    return normalize_from_r6_dissect(raw), raw, warnings
+    return normalize_from_r6_dissect(raw), raw, warnings + missing_rounds(rec_paths, raw, warnings)
+
+
+def _round_list(numbers: list[int]) -> str:
+    """Round numbers as a person says them: [1, 2, 3, 7] -> "rounds 1–3 and 7", [4, 6] -> "rounds 4 and 6",
+    [5] -> "round 5"."""
+    runs: list[list[int]] = []
+    for n in sorted(numbers):
+        if runs and n == runs[-1][-1] + 1:
+            runs[-1].append(n)
+        else:
+            runs.append([n])
+    said = [s for r in runs for s in ([f"{r[0]}–{r[-1]}"] if len(r) > 2 else map(str, r))]
+    text = ", ".join(said[:-1]) + " and " + said[-1] if len(said) > 1 else said[0]
+    return ("round " if len(numbers) == 1 else "rounds ") + text
+
+
+def missing_rounds(rec_paths: list[str], raw: dict[str, Any], warnings: list[str] = ()) -> list[str]:
+    """What a match's replay is missing, from the number each round has in the match (r6-dissect's roundNumber,
+    counted from 0): rounds whose file isn't with the others (a download in parts with only some of them unzipped,
+    say), or a recording that started partway through the match. Rounds after its last one can't be told apart from
+    a match that ended there, so they aren't said."""
+    rounds = raw.get("rounds") if isinstance(raw.get("rounds"), list) else [raw]
+    have = {r.get("roundNumber") for r in rounds if isinstance(r, dict)}
+    if not have or not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in have):
+        return []  # an r6-dissect that doesn't number rounds: nothing to go by
+    missing = [n + 1 for n in range(max(have)) if n not in have]  # as people count them, from 1
+    if not missing:
+        return []
+    said = []
+    first = min(have)
+    skipped = any(w.startswith("Skipped ") for w in warnings)  # a round file that couldn't be read
+    named = sorted(Path(p).name.upper() for p in rec_paths)
+    if first and not skipped and named and named[0].endswith("-R01.REC"):  # its round 1 isn't the match's: recorded partway
+        late, missing = [n for n in missing if n <= first], [n for n in missing if n > first]
+        it = "it" if len(late) == 1 else "them"
+        said.append(f"This replay starts at round {first + 1}: {_round_list(late)} "
+                    f"{'was' if len(late) == 1 else 'were'} played before it began recording, so the stats leave "
+                    f"{it} out. If the game saved {it} as a replay of its own, that shows here as a separate match.")
+    if missing:
+        said.append(f"{_round_list(missing).capitalize()} of this match {'isn' if len(missing) == 1 else 'aren'}'t "
+                    f"in its replay, so the stats leave {'it' if len(missing) == 1 else 'them'} out."
+                    + ("" if skipped else " If you downloaded these replays in parts (Google Drive splits a big "
+                                          "download into several zip files), unzip every part into the same folder."))
+    return said
 
 
 def viewer_rounds(raw: dict[str, Any]) -> dict[str, Any]:
@@ -488,7 +532,8 @@ def parse_match_and_positions(rec_paths: list[str]) -> tuple[tuple[dict[str, Any
     except PositionsUnsupported as e:
         return parse_match(rec_paths), e
     stats = without_positions(raw)
-    return (normalize_from_r6_dissect(stats), stats, warnings), (viewer_rounds(raw), list(warnings))
+    return ((normalize_from_r6_dissect(stats), stats, warnings + missing_rounds(rec_paths, stats, warnings)),
+            (viewer_rounds(raw), list(warnings)))
 
 
 # ------------------------------------------------------ replay file input --
