@@ -430,6 +430,10 @@ class ReplaySource(ABC):
         """Match `name` in a picker; `row` is its StatsDB.match_list row, if it's in your stats."""
         return match_label(name, row)
 
+    def match_type(self, name: str) -> str | None:
+        """The kind of match `name`'s replay says it is ("Ranked", "Custom game"...) without reading it, or None."""
+        return None
+
     def describe(self, name: str, row: dict | None) -> str:
         """label(), in the Dashboard's picker: it says which matches are added already."""
         return self.label(name, row) + (" · ✓ added" if row else "")
@@ -451,13 +455,20 @@ class LoadedSource(ReplaySource):
     def matches(self) -> list[str]:
         return sorted(self.state.get("groups") or {}, key=lambda n: match_time(n) or n, reverse=True)
 
+    def _header(self, name: str) -> dict:
+        """What match `name`'s first round file says before it's read (replay_header.read)."""
+        files = (self.state.get("groups") or {}).get(name)
+        return replay_header.read(str(files[0])) if files else {}
+
     def label(self, name: str, row: dict | None = None) -> str:
         """When it was played, the map and who played, from the replay's own header: a match not read
         or added yet is named like the others. "Dec 2, 8:05 PM · Nighthaven Labs · Lakeside vs Metro Tech"."""
-        files = (self.state.get("groups") or {}).get(name)
-        header = replay_header.read(str(files[0])) if files else {}
+        header = self._header(name)
         teams = [t for t in header.get("teams", []) if t.upper() not in GENERIC_TEAM_NAMES]
         return match_label(name, row or {"map": header.get("map")}) + (f" · {' vs '.join(teams)}" if len(teams) == 2 else "")
+
+    def match_type(self, name: str) -> str | None:
+        return self._header(name).get("match_type") or None
 
     def open(self, name: str):
         return parse(self.state, name)

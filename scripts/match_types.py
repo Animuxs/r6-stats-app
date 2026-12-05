@@ -4,7 +4,7 @@ match_types.py
 What kind of match each one is (game day, scrim, practice...), its stage of the season (Swiss stage, playoffs,
 finals...) and the league or tournament it was for: the boxes to set them, the buttons to show only some, and a team's
 season by day, stage, opponent or map, to look at any part of it without changing what counts. Match History, Team
-Analytics, Players, Operator Analytics and the Dashboard use them.
+Analytics, Players, Operator Analytics, the Replays pages and the Dashboard use them.
 """
 
 from __future__ import annotations
@@ -75,8 +75,8 @@ def _in_order(values: Iterable[str], order: tuple[str, ...]) -> list[str]:
     return sorted(set(values), key=lambda v: (order.index(v) if v in order else len(order), v.casefold()))
 
 
-def _pick(rows: list[dict[str, Any]], key: str) -> tuple[list[dict[str, Any]], list[str]]:
-    """filtered's rows, and what was picked to get them."""
+def pick(rows: list[dict[str, Any]], key: str) -> tuple[list[dict[str, Any]], str]:
+    """filtered's rows, and what was picked to get them, in words ("Scrim · Playoffs", or "" for every match)."""
     session, picks = Session(), []
     for label, name, order, none in (("Match types", "type", MATCH_TYPES, "No type"),
                                      ("Leagues and tournaments", "event", (), "No league or tournament"),
@@ -95,20 +95,20 @@ def _pick(rows: list[dict[str, Any]], key: str) -> tuple[list[dict[str, Any]], l
             picks.append(picked)
             rows = [r for r in rows if (r[name] or none) == picked or
                     (name == "stage" and (r[name] or "").startswith(picked + ": "))]
-    return rows, picks
+    return rows, " · ".join(picks)
 
 
 def filtered(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
     """The rows (StatsDB.match_list's or team_matches') of the type, event and stage picked. A click switches from one
     to another, and another click shows every match again."""
-    return _pick(rows, key)[0]
+    return pick(rows, key)[0]
 
 
 def scope(rows: list[dict[str, Any]], key: str) -> tuple[list[str] | None, str]:
     """filtered's buttons, for a page that works its numbers out in SQL: the ids of the matches picked (None when
     that's every one, so a query needs no list of them), and what was picked, in words ("Scrim · Playoffs", or "")."""
-    shown, picks = _pick(rows, key)
-    return ([r["match_id"] for r in shown] if len(shown) < len(rows) else None), " · ".join(picks)
+    shown, picked = pick(rows, key)
+    return ([r["match_id"] for r in shown] if len(shown) < len(rows) else None), picked
 
 
 def rows_key(key: str, rows: list[Any]) -> str:

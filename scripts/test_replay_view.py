@@ -5,6 +5,7 @@ edition's Replays section (browser/build.py bundling the same viewer and maps)."
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import os
@@ -22,10 +23,14 @@ from streamlit.testing.v1 import AppTest
 import app_info
 import parse_cache
 import parser as replay_parser
+import replay_header
 import replay_view
 import season_stats
 import sources
 from parser import ReplayParseError
+from sample_data import SAMPLE_MATCH
+from stats_db import StatsDB
+from test_replay_header import round_file
 
 SCRIPTS = Path(__file__).parent
 SNEAKY = "</script><img src=x onerror=alert(1)> &amp;"
@@ -430,6 +435,44 @@ class TestReplayPages(unittest.TestCase):
         self.assertIn("corrupt", at.warning[0].value)
         at.multiselect(key="heat_matches").set_value([]).run()
         self.assertEqual(self.viewers(at), [])
+
+    def test_the_match_type_buttons_narrow_the_pickers(self):
+        """A match in your stats is the type and tournament you said, and one not added yet the kind of match its
+        replay says it is. On Heat maps each pick starts from its newest matches."""
+        at = self.start("heatmaps.py")
+        groups = at.session_state["source"]["groups"]
+        names = sorted(groups, reverse=True)  # newest first, as the pickers list them
+        self.assertEqual(at.multiselect(key="heat_matches").value, names[:3])
+        self.assertEqual(len(at.get("button_group")), 0, "nothing to tell apart yet: no buttons")
+        Path(groups[names[4]][0]).write_bytes(round_file(matchtype="2"))
+        replay_header.read.cache_clear()  # read before there was a file
+        with StatsDB() as db:
+            for i, kind in ((0, "Scrim"), (2, "Game day"), (3, "Scrim")):
+                db.import_match(names[i], {**copy.deepcopy(SAMPLE_MATCH), "match_id": f"m{i}"}, files=1)
+                db.set_type([f"m{i}"], kind, event="Spring League" if i == 0 else None)
+        at.run()
+        self.assertEqual(at.pills(key="heat_types").options, ["Game day", "Scrim", "Ranked", "No type"])
+        self.assertEqual(at.pills(key="heat_events").options, ["Spring League", "No league or tournament"])
+        for kind, shown in (("Scrim", [names[0], names[3]]), ("Ranked", [names[4]]), (None, names[:3])):
+            at.pills(key="heat_types").set_value(kind).run()
+            self.assertFalse(at.exception)
+            self.assertEqual(at.multiselect(key="heat_matches" + (f" · {kind}" if kind else "")).value, shown, kind)
+            self.assertEqual(len(self.viewers(at)), 1)
+        at.pills(key="heat_events").set_value("Spring League").run()
+        self.assertEqual(at.multiselect(key="heat_matches · Spring League").value, [names[0]])
+
+        at = self.start("replay.py")
+        groups = at.session_state["source"]["groups"]
+        names = sorted(groups, reverse=True)
+        with StatsDB() as db:
+            db.import_match(names[2], {**copy.deepcopy(SAMPLE_MATCH), "match_id": "game-day"}, files=1)
+            db.set_type(["game-day"], "Game day")
+        at.run()
+        self.assertEqual(at.selectbox(key="replay_match").value, names[0])
+        at.pills(key="replay_types").set_value("Game day").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.selectbox(key="replay_match").value, names[2])
+        self.assertEqual(len(self.viewers(at)), 1)
 
     def test_a_match_that_wont_read(self):
         at = self.start("replay.py", lambda paths: (_ for _ in ()).throw(ReplayParseError("corrupt")))

@@ -143,8 +143,8 @@ Dashboard:
   **league or tournament** they were for. Type a name of your own for any of
   them. The event is never guessed from the date, so a tournament played during a
   league stays separate. The Dashboard asks too when you add a match. Then
-  one click on Match History, Players, Operator Analytics, a team, a season or the
-  map pool shows just those,
+  one click on Match History, Players, Operator Analytics, the Replays pages, a team,
+  a season or the map pool shows just those,
   and Ask and Charts understand them ("our record in playoffs", "win rate by stage").
 - **A season, any way you like**: Build a team and Season teams list the whole
   season by day, match type, stage, league or tournament, opponent, map, month or
@@ -199,6 +199,10 @@ Dashboard:
 - **Replays > Heat maps**: where players spent their time over up to 10
   matches, by map, team, side, phase, round and player, with the time spent at
   each callout. Pick the matches against one opponent to scout them.
+  On both Replays pages the **match type**, **league or tournament** and
+  **stage** buttons narrow the list of matches: your game days, one tournament,
+  the playoffs. A match not in your stats yet goes by what its replay says
+  (Ranked, Unranked, Quick Match or Custom game).
   Bank, Clubhouse, Fortress, Kafe, Nighthaven and Villa are drawn on their floor
   plans, and other maps on a 5 m grid (see `viewer/README.md`).
 

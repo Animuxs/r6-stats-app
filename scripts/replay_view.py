@@ -190,6 +190,12 @@ def match_rows(db) -> dict[str, dict]:
     return {r["source"]: r for r in db.match_list(db.me())}
 
 
+def picker_rows(source: ReplaySource, names: list[str], rows: dict[str, dict]) -> list[dict]:
+    """A row for each of the replays `names`, for match_types' buttons: its type, league or tournament and stage
+    from your stats (rows: match_rows'), or for a match not added yet, the kind of match its replay says it is."""
+    return [rows.get(n) or {"source": n, "type": source.match_type(n), "stage": None, "event": None} for n in names]
+
+
 def open_match_name(names: list[str], last_match: dict | None) -> str | None:
     """Which of the replays is the match open on the Dashboard, if any."""
     played = (last_match or {}).get("played_at")
