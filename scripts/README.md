@@ -159,6 +159,11 @@ Dashboard:
   - **the team's own stats**, never its players' numbers added together:
     - maps played, map record, and rounds won and lost. A round counts once for
       the whole team, even if a player disconnected during it;
+    - **opening duel**: how often the team wins the round's first fight (the
+      team that loses the round's first player loses it), and how often it
+      then wins the round, after winning the duel and after losing it. A match
+      added by an earlier version counts once you open it on the Dashboard
+      and click **Update players**;
     - **man down**: how often the team went two or more players down, and of
       those rounds, how often it got back to even numbers (win or lose) and
       how often it won;

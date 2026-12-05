@@ -48,9 +48,12 @@ def _team_stats(summary: dict) -> None:
     m[2].metric("Round W–L", f"{s['rounds_won']}–{s['rounds_lost']}")
     m[3].metric("Round win %", _pct(s["rounds_won"], played))
     stopped = s["defense_rounds"] - s["enemy_plants"]
-    # (situation, how many, out of how many): the man-down rows after the first count only the
-    # rounds where the team went down 2+ players
+    # (situation, how many, out of how many): the rows after the first of each kind count only the
+    # rounds that first row counts, or (opening duel lost) the rest of its rounds
     rows = [
+        ("Opening duel: won it", s["first_blood"], s["first_blood"] + s["first_death"]),
+        ("Opening duel won: won the round", s["first_blood_won"], s["first_blood"]),
+        ("Opening duel lost: won the round anyway", s["first_death_won"], s["first_death"]),
         ("Man down: went down 2+ players", s["man_down"], played),
         ("Man down: got back to even numbers", s["man_down_even"], s["man_down"]),
         ("Man down: won the round anyway", s["man_down_won"], s["man_down"]),
@@ -63,12 +66,16 @@ def _team_stats(summary: dict) -> None:
                   for name, part, whole in rows], hide_index=True,
                  column_config={"%": st.column_config.ProgressColumn("%", format="%.0f%%", min_value=0, max_value=100)})
     st.caption(f"{s['rounds']} rounds, each counted once for the whole team, even if a player disconnected. "
+               "**Opening duel**: the round's first death; the team that lost that player lost it. "
                "Man down: the team had two or more fewer players alive than the other team. "
                "**Got back to even** counts those rounds where both teams later had the same number alive, won or "
                "not; **won the round anyway** counts those it won.")
     if s["maps_without_rounds"]:
         st.caption(f"{s['maps_without_rounds']} of these maps were read by an earlier version and their replays are "
                    "gone, so their rounds aren't in the round numbers.")
+    if s["maps_without_openings"]:
+        st.caption(f"Maps added before opening duels were counted ({s['maps_without_openings']} of these) aren't in "
+                   "the opening duel numbers: open each on the Dashboard and click **Update players** to count it.")
 
 
 def _names(choice: str) -> list[str]:
@@ -434,6 +441,7 @@ class TeamsTab(Tab):
                     "Map W–L": f"{s['maps_won']}–{s['maps_lost']}",
                     "Round W–L": f"{s['rounds_won']}–{s['rounds_lost']}",
                     "Round win %": _pct(s["rounds_won"], s["rounds_won"] + s["rounds_lost"]),
+                    "Opening duel %": _pct(s["first_blood"], s["first_blood"] + s["first_death"]),
                     "Man-down rounds": s["man_down"],
                     "Back to even %": _pct(s["man_down_even"], s["man_down"]),
                     "Man-down win %": _pct(s["man_down_won"], s["man_down"]),

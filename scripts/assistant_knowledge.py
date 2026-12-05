@@ -252,8 +252,11 @@ GLOSSARY: list[Topic] = [
           "- **Plant rate**: attack rounds where the defuser got planted.\n"
           "- **Post-plant**: attack rounds won after planting.\n"
           "- **Retake**: defense rounds won after the other team planted.\n"
-          "- **Man down**: rounds your side went 2+ players down, how often it got back to even, and won anyway.\n\n"
-          "Ask “how often do we win after planting?” or “our retakes”, or see them on Team Analytics."),
+          "- **Man down**: rounds your side went 2+ players down, how often it got back to even, and won anyway.\n"
+          "- **Opening duel**: rounds your side won the first fight (the other team lost the first player), and "
+          "how often it won the round after winning it and after losing it.\n\n"
+          "Ask “how often do we win after planting?”, “our retakes” or “do we win after the opening kill?”, or see "
+          "them on Team Analytics."),
     Topic("hs", "Headshot %", ("headshot", "headshots", "hs", "headshot rate", "headshot percentage"),
           "**Headshot %** is the share of your kills that were headshots. 40–50% is typical; higher usually means "
           "good crosshair placement."),

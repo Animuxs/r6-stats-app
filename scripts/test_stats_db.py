@@ -152,6 +152,42 @@ class TestImport(unittest.TestCase):
         self.assertEqual(rows[1, 0][:2], ("attack", 0))
         self.assertEqual(rows[1, 1][:2], ("defense", 1))
         self.assertEqual(rows[6, 0][:2], (None, None))
+        # the opening duel: lost by the team of the round's first death (a1 left round 5, so a2's was its first)
+        self.assertEqual([rows[r, 0][5] for r in range(1, 7)], [0, 0, 1, None, 0, None])
+        self.assertEqual([rows[r, 1][5] for r in range(1, 7)], [1, 1, 0, None, 1, None])
+
+    def test_the_opening_duel_is_the_players_entries(self):
+        """A team lost a round's opening duel exactly when one of its players has that round's entry death."""
+        team_of = {p["name"]: p["team"] for p in SAMPLE_MATCH["players"]}
+        entry_deaths = {(b.round_num, team_of[name]) for name, stats in compute_match_metrics(SAMPLE_MATCH).items()
+                        for b in stats.round_breakdown if b.entry_death}
+        numbers = [rnd["round_num"] for rnd in SAMPLE_MATCH["rounds"]]
+        openings = {(numbers[r - 1], team): opening for r, team, *_, opening in team_rounds(SAMPLE_MATCH)}
+        self.assertTrue(entry_deaths)
+        self.assertEqual({k for k, won in openings.items() if won == 0}, entry_deaths)
+        self.assertEqual({k for k, won in openings.items() if won == 1}, {(n, 1 - team) for n, team in entry_deaths})
+
+    def test_a_database_from_before_opening_duels(self):
+        """Its rounds stay, with no opening duel (NULL) until each match is added again."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stats.db"
+            with StatsDB(path) as db:
+                db.import_match("Match-0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0"), files=1)
+                db._conn.executescript(  # as data version 4 left it
+                    "CREATE TABLE old AS SELECT match_id, round, team, side, won, planted, man_down, back_to_even "
+                    "FROM team_rounds; DROP TABLE team_rounds; ALTER TABLE old RENAME TO team_rounds; "
+                    "UPDATE stats_meta SET value = '4' WHERE key = 'data';")
+            for _ in range(2):  # the column is added once
+                with StatsDB(path) as db:
+                    self.assertEqual(db.query("SELECT COUNT(*) AS n, COUNT(opening) AS known FROM team_rounds"),
+                                     [{"n": 2 * len(SAMPLE_MATCH["rounds"]), "known": 0}])
+            with StatsDB(path) as db:
+                db.import_match("Match-1", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1"), files=1)
+                db.import_match("Match-0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0"), files=1)  # again
+                known = db.query("SELECT match_id, COUNT(opening) AS n FROM team_rounds GROUP BY match_id")
+                every = sum(opening is not None for *_, opening in team_rounds(SAMPLE_MATCH))
+                self.assertGreater(every, 0)
+                self.assertEqual({r["match_id"]: r["n"] for r in known}, {"m0": every, "m1": every})
 
     def test_only_the_picked_players_are_kept(self):
         picked = [TEAM0[0], TEAM0[1].upper(), TEAM1[0]]  # any case

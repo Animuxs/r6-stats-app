@@ -1458,6 +1458,9 @@ def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     row = {"Maps": s["maps"], "Maps won": s["maps_won"], "Maps lost": s["maps_lost"],
            "Rounds won": s["rounds_won"], "Rounds lost": s["rounds_lost"],
            "Round win %": rate(s["rounds_won"], s["rounds_won"] + s["rounds_lost"]),
+           "Opening duel %": rate(s["first_blood"], s["first_blood"] + s["first_death"]),
+           "Opening won: round win %": rate(s["first_blood_won"], s["first_blood"]),
+           "Opening lost: round win %": rate(s["first_death_won"], s["first_death"]),
            "Man-down rounds": s["man_down"],
            "Man-down back to even %": rate(s["man_down_even"], s["man_down"]),
            "Man-down win %": rate(s["man_down_won"], s["man_down"]),
@@ -1821,15 +1824,19 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
     min_players of `players` on one side, the side with the most of them) and its record, and from
     those maps' rounds, each counted once for the whole team:
     - rounds won and lost;
+    - the opening duel (the round's first death): rounds where the other team lost the first player
+      (first_blood) and where this team did (first_death), and how many of each it won;
     - man down: rounds where it was two or more players down at some point, and of those, how many
       it brought back to even numbers (won or not) and how many it won;
     - on attack, how often it planted the defuser, and won once it was down (post-plant);
     - on defense, how often it stopped the plant, and won once the defuser was down (retake).
-    match_ids limits it to those matches; side to attack or defense rounds."""
+    match_ids limits it to those matches; side to attack or defense rounds. maps_without_openings
+    counts the maps added before opening duels were (data version 5): their rounds have none."""
     keys = list(dict.fromkeys(p.strip().casefold() for p in players if p.strip()))
-    empty = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "man_down",
-                           "man_down_even", "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won",
-                           "defense_rounds", "enemy_plants", "retakes", "retakes_won", "maps_without_rounds"), 0)
+    empty = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "first_blood",
+                           "first_blood_won", "first_death", "first_death_won", "man_down", "man_down_even",
+                           "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won", "defense_rounds",
+                           "enemy_plants", "retakes", "retakes_won", "maps_without_rounds", "maps_without_openings"), 0)
     if not keys or match_ids == []:
         return empty
     sides, params = team_sides(keys, min_players, match_ids)
@@ -1837,11 +1844,15 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
         f"WITH sides AS ({sides}) SELECT COUNT(*) AS maps,"
         " SUM(CASE WHEN s.team = 0 THEN m.score0 > m.score1 ELSE m.score1 > m.score0 END) AS maps_won,"
         " SUM(CASE WHEN s.team = 0 THEN m.score0 < m.score1 ELSE m.score1 < m.score0 END) AS maps_lost,"
-        " SUM(NOT EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = s.match_id)) AS maps_without_rounds"
+        " SUM(NOT EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = s.match_id)) AS maps_without_rounds,"
+        " SUM(EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = s.match_id) AND NOT EXISTS (SELECT 1 FROM"
+        " team_rounds r WHERE r.match_id = s.match_id AND r.opening IS NOT NULL)) AS maps_without_openings"
         " FROM sides s JOIN matches m ON m.match_id = s.match_id", params)[0]
     rounds = db.query(
         f"WITH sides AS ({sides}) SELECT COUNT(*) AS rounds, SUM(r.won = 1) AS rounds_won,"
         " SUM(r.won = 0) AS rounds_lost,"
+        " SUM(r.opening = 1 AND r.won IS NOT NULL) AS first_blood, SUM(r.opening = 1 AND r.won = 1) AS first_blood_won,"
+        " SUM(r.opening = 0 AND r.won IS NOT NULL) AS first_death, SUM(r.opening = 0 AND r.won = 1) AS first_death_won,"
         " SUM(r.man_down AND r.won IS NOT NULL) AS man_down, SUM(r.man_down AND r.won = 1) AS man_down_won,"
         " SUM(r.man_down AND r.back_to_even AND r.won IS NOT NULL) AS man_down_even,"
         " SUM(r.side = 'attack') AS attack_rounds, SUM(r.side = 'attack' AND r.planted) AS plants,"

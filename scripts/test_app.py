@@ -571,6 +571,7 @@ class TestAnalyticsPages(unittest.TestCase):
     def test_build_a_team(self):
         from metrics_engine import compute_match_metrics
         from sample_data import SAMPLE_MATCH
+        from stats_db import team_rounds
 
         at = with_matches(run_app())
         at.switch_page("teams.py").run()
@@ -587,11 +588,16 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(metrics["Round W–L"], f"{2 * won}–{2 * (rounds - won)}")  # each round once
         situations = table(at, "Situation")
         self.assertEqual(list(situations.columns), ["Situation", "%", "Rounds"])
-        self.assertEqual(len(situations), 7)
-        # the man-down rows after the first are out of the man-down rounds only
-        went_down = int(situations["Rounds"][0].split(" of ")[0])
-        self.assertTrue(situations["Rounds"][1].endswith(f" of {went_down}"))
-        self.assertTrue(situations["Rounds"][2].endswith(f" of {went_down}"))
+        self.assertEqual(len(situations), 10)
+        # the rows after the first of a kind are out of its rounds: the opening duels won, or lost; man down
+        openings = [opening for _, team, *_, opening in team_rounds(SAMPLE_MATCH) if team == 0 and opening is not None]
+        won_first = 2 * sum(openings)
+        self.assertEqual(situations["Rounds"][0], f"{won_first} of {2 * len(openings)}")
+        self.assertTrue(situations["Rounds"][1].endswith(f" of {won_first}"))
+        self.assertTrue(situations["Rounds"][2].endswith(f" of {2 * len(openings) - won_first}"))
+        went_down = int(situations["Rounds"][3].split(" of ")[0])
+        self.assertTrue(situations["Rounds"][4].endswith(f" of {went_down}"))
+        self.assertTrue(situations["Rounds"][5].endswith(f" of {went_down}"))
         stats = table(at, "K / D / A")
         self.assertEqual(sorted(stats["Player"]), sorted(players))
         self.assertEqual(set(stats["Matches"]), {2})

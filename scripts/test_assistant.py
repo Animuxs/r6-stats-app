@@ -85,6 +85,7 @@ class TestAnswers(unittest.TestCase):
         self.assertIn("Sacri's analysis", self.answer("analyze Sacri").text)
         team = self.answer("analyze my team")
         self.assertIn("Lakeside Varsity: team analysis", team.text)
+        self.assertIn("**Opening duels won 63%**", team.text)  # the demo team wins most first fights
         self.assertEqual(team.columns[0], "Player")
         match = self.answer("analyze my last match")
         self.assertIn("Border", match.text)
@@ -233,7 +234,7 @@ class TestEverydayQuestions(unittest.TestCase):
 
     def test_round_situations(self):
         """Post-plant, retakes and man down: your side's numbers, the one asked about first."""
-        from ask_engine import team_summary
+        from ask_engine import fmt, rate, team_summary
 
         s = team_summary(self.db, [self.db.me()], 1)
         reply = self.answer("how often do we win when we plant")
@@ -245,6 +246,22 @@ class TestEverydayQuestions(unittest.TestCase):
         self.assertTrue(self.answer("plant rate").text.startswith("On attack, "))
         self.assertEqual([r["Situation"] for r in reply.rows][:2], ["Attack: planted the defuser",
                                                                      "Attack: won after planting"])
+        # after the opening duel: the duel won or lost, never the match ("when we lose" isn't "in our losses")
+        for question in ("how often do we win after the opening kill", "round win % after first blood",
+                         "do we win rounds when we lose the opening duel"):
+            with self.subTest(question):
+                opening = self.answer(question)
+                self.assertRegex(opening.text, r"^[^:]+ won the opening duel in ")
+                self.assertIn(f"({s['first_blood']} of {s['first_blood'] + s['first_death']}) of rounds", opening.text)
+                lost = fmt(rate(s["first_death_won"], s["first_death"]), "pct")
+                self.assertIn(f"after losing it, Lakeside Varsity won {lost} ({s['first_death_won']} of "
+                              f"{s['first_death']})", opening.text)
+        self.assertTrue(self.answer("my opening duel %").text.startswith("Your opening duel win rate is"))  # a player's
+        self.assertIn("Opening duel: won it", [r["Situation"] for r in reply.rows])
+        # matches added before opening duels were counted: how to count theirs, only when it's about them
+        with mock.patch("assistant.team_summary", return_value={**s, "maps_without_openings": 2}):
+            self.assertIn("(2 here)", self.answer("do we win after the opening kill").text)
+            self.assertNotIn("opening", self.answer("our retakes").text)
         self.assertEqual(self.answer("what is a retake").kind, "define")
         self.assertEqual(self.answer("how many plants do I have").text[:12], "You have 4 p"[:12])
 
