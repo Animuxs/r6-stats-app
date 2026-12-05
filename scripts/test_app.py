@@ -921,6 +921,21 @@ class TestAddingMatches(unittest.TestCase):
     def confirm(at: AppTest):
         return next(b for b in at.button if b.label in ("Confirm match and players", "Update players"))
 
+    def test_the_scorecard_says_what_you_said_the_match_was(self):
+        """Under the score: what you set the match to be (type, stage, tournament), or else what its replay says."""
+        from stats_db import StatsDB
+
+        at = run_app()  # the newest match open
+        pill = lambda at: next(m.value for m in at.markdown if 'class="scorecard"' in m.value).split('map-pill">')[1]
+        self.assertTrue(pill(at).startswith("Bank · 9 rounds · Ranked<"), pill(at))
+        name, match = next((n, m) for n, m in self.matches.items() if m["match_id"] == "demo-1")
+        with StatsDB() as db:
+            db.import_match(name, match, files=1)
+            db.set_type(["demo-1"], "Game day", stage="Playoffs: Finals", event="Winter Cup")
+        at = at.run()
+        self.assertFalse(at.exception)
+        self.assertTrue(pill(at).startswith("Bank · 9 rounds · Game day · Playoffs: Finals · Winter Cup<"), pill(at))
+
     def test_opening_a_match_adds_nothing(self):
         at = run_app()
         self.assertFalse(at.exception)
@@ -1209,6 +1224,14 @@ class TestDockedView(unittest.TestCase):
         self.assertNotIn('<div class="identity-banner">', page)  # no school banner in the narrow panel
         self.assertNotIn("Not in your stats yet", page)
         self.assertEqual([b.label for b in at.button], ["⇱ Full window"])  # docking itself needs the Windows app
+        meta = lambda at: next(m.value for m in at.markdown if "Latest match" in m.value).split('dk-meta">')[1]
+        self.assertTrue(meta(at).startswith("Bank · Ranked · "), meta(at))  # what the replay says...
+        from stats_db import StatsDB
+
+        with StatsDB() as db:
+            db.set_type(["demo-1"], "Game day")
+        at = at.run()
+        self.assertTrue(meta(at).startswith("Bank · Game day · "), meta(at))  # ...until you say what it was
 
     def test_the_next_match_and_the_record_against_that_opponent(self):
         """The next fixture on Match day, and how you've done against that team (the sample matches' other side)."""

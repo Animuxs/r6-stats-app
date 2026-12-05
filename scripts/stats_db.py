@@ -463,6 +463,12 @@ class StatsDB:
         """The types your matches have, in MATCH_TYPES' order."""
         return self._in_use(TYPE_SQL, MATCH_TYPES)
 
+    def kind(self, match_id: str) -> list[str]:
+        """What you said match `match_id` was: the type, stage and league or tournament set for it, in that order
+        (only the ones set; [] for none, or for a match not in your stats)."""
+        row = self._conn.execute("SELECT type, stage, event FROM match_types WHERE match_id = ?", (match_id,)).fetchone()
+        return [v for v in (row or ()) if v]
+
     def stages(self) -> list[str]:
         """The stages your matches have, in the order a season plays them."""
         return self._in_use(STAGE_SQL, STAGES)
