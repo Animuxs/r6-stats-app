@@ -164,6 +164,8 @@ Dashboard:
       then wins the round, after winning the duel and after losing it. A match
       added by an earlier version counts once you open it on the Dashboard
       and click **Update players**;
+    - **after a won or lost round**: how often the team won the very next
+      round of the map: its momentum, and how well it bounces back;
     - **man down**: how often the team went two or more players down, and of
       those rounds, how often it got back to even numbers (win or lose) and
       how often it won;

@@ -258,6 +258,20 @@ class TestEverydayQuestions(unittest.TestCase):
                               f"{s['first_death']})", opening.text)
         self.assertTrue(self.answer("my opening duel %").text.startswith("Your opening duel win rate is"))  # a player's
         self.assertIn("Opening duel: won it", [r["Situation"] for r in reply.rows])
+        # the round after a lost one, and after a won one ("after losing a round" isn't "in our losses")
+        for question in ("do we bounce back after losing a round", "how often do we win after a lost round",
+                         "our momentum", "win % when we lose a round"):
+            with self.subTest(question):
+                momentum = self.answer(question)
+                self.assertTrue(momentum.text.startswith("After a lost round, "), momentum.text)
+                self.assertIn(f"won the next {fmt(rate(s['after_loss_won'], s['after_loss']), 'pct')} "
+                              f"({s['after_loss_won']} of {s['after_loss']}); after a won round, ", momentum.text)
+        self.assertIn("After a lost round: won the next", [r["Situation"] for r in reply.rows])
+        self.assertTrue(self.answer("how often do we win after winning a round").text.startswith(
+            f"After a won round, Lakeside Varsity won the next {fmt(rate(s['after_win_won'], s['after_win']), 'pct')} "
+            f"({s['after_win_won']} of {s['after_win']}); after a lost round, "))
+        self.assertIn("After a lost round, ", self.answer("our round situations").text)
+        self.assertEqual(self.answer("what is momentum").kind, "define")
         # matches added before opening duels were counted: how to count theirs, only when it's about them
         with mock.patch("assistant.team_summary", return_value={**s, "maps_without_openings": 2}):
             self.assertIn("(2 here)", self.answer("do we win after the opening kill").text)

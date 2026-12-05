@@ -588,7 +588,7 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(metrics["Round W–L"], f"{2 * won}–{2 * (rounds - won)}")  # each round once
         situations = table(at, "Situation")
         self.assertEqual(list(situations.columns), ["Situation", "%", "Rounds"])
-        self.assertEqual(len(situations), 10)
+        self.assertEqual(len(situations), 12)
         # the rows after the first of a kind are out of its rounds: the opening duels won, or lost; man down
         openings = [opening for _, team, *_, opening in team_rounds(SAMPLE_MATCH) if team == 0 and opening is not None]
         won_first = 2 * sum(openings)
@@ -598,6 +598,11 @@ class TestAnalyticsPages(unittest.TestCase):
         went_down = int(situations["Rounds"][3].split(" of ")[0])
         self.assertTrue(situations["Rounds"][4].endswith(f" of {went_down}"))
         self.assertTrue(situations["Rounds"][5].endswith(f" of {went_down}"))
+        # the round after a won one, and after a lost one: the same map's next round (both maps the same match)
+        results = [won for _, team, _, won, *_ in team_rounds(SAMPLE_MATCH) if team == 0]
+        for row, before in ((10, 1), (11, 0)):
+            after = [now for was, now in zip(results, results[1:]) if was == before]
+            self.assertEqual(situations["Rounds"][row], f"{2 * sum(after)} of {2 * len(after)}")
         stats = table(at, "K / D / A")
         self.assertEqual(sorted(stats["Player"]), sorted(players))
         self.assertEqual(set(stats["Matches"]), {2})
@@ -741,6 +746,7 @@ class TestAnalyticsPages(unittest.TestCase):
         from metrics_engine import compute_match_metrics
         from sample_data import SAMPLE_MATCH, TEAM0
         from season_stats import StatsManager
+        from stats_db import team_rounds
 
         at = with_matches(run_app())
         with StatsManager(season="current") as tracker:
@@ -759,6 +765,10 @@ class TestAnalyticsPages(unittest.TestCase):
         teams = table(at, "Team")
         self.assertIn("Back to even %", teams.columns)
         self.assertNotIn("K/D", teams.columns)
+        # the team's rounds right after a lost one: the same in both maps, as both are the sample match
+        results = [won for _, team, _, won, *_ in team_rounds(SAMPLE_MATCH) if team == 0]
+        after_loss = [now for was, now in zip(results, results[1:]) if was == 0]
+        self.assertEqual(list(teams["Bounce-back %"]), [f"{100 * sum(after_loss) / len(after_loss):.0f}%"])
 
     def test_pick_the_matches_that_count_for_the_season(self):
         from sample_data import SAMPLE_MATCH, TEAM0

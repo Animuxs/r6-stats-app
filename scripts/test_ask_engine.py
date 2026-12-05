@@ -118,10 +118,12 @@ def team_rounds_truth(roster, min_players, no_openings=()):
     """A team's own stats, worked out here from the matches themselves: every round of every map it
     played counts once for the team; it was man down when, with both sides still alive, it had two
     or more fewer players standing, and got back to even when both later had as many standing; it
-    lost the opening duel when the round's first death was one of its players. The maps named in
-    no_openings were added before opening duels were counted."""
+    lost the opening duel when the round's first death was one of its players; after a won or lost
+    round is the map's next round. The maps named in no_openings were added before opening duels
+    were counted."""
     t = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "first_blood",
-                       "first_blood_won", "first_death", "first_death_won", "man_down",
+                       "first_blood_won", "first_death", "first_death_won", "after_win", "after_win_won",
+                       "after_loss", "after_loss_won", "man_down",
                        "man_down_even", "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won",
                        "defense_rounds",
                        "enemy_plants", "retakes", "retakes_won", "maps_without_rounds", "maps_without_openings"), 0)
@@ -133,6 +135,7 @@ def team_rounds_truth(roster, min_players, no_openings=()):
         t["maps_won"] += ours > theirs
         t["maps_lost"] += ours < theirs
         t["maps_without_openings"] += name in no_openings
+        before = None  # whether the team won the map's round before
         for rnd in m["rounds"]:
             standing = [sum(side_of[n] == side for n in rnd["players"]) for side in (0, 1)]
             down = even = False
@@ -143,6 +146,11 @@ def team_rounds_truth(roster, min_players, no_openings=()):
                         even = even or (down and standing[0] == standing[1])
                         down = down or standing[team] - standing[1 - team] <= -2
             won = rnd["winner_team"] == team
+            if before is not None:
+                after = "after_win" if before else "after_loss"
+                t[after] += 1
+                t[f"{after}_won"] += won
+            before = won
             first = next((side_of[e["actor"]] for e in rnd["events"] if e["type"] == "death"), None)
             if first is not None and name not in no_openings:
                 opening = "first_death" if first == team else "first_blood"
@@ -503,7 +511,9 @@ class TestTeamsAndComparisons(EngineTest):
         self.assertEqual(row["Man-down win %"], round(100 * team["man_down_won"] / team["man_down"], 1))
         for column, part, whole in (("Opening duel %", "first_blood", ("first_blood", "first_death")),
                                     ("Opening won: round win %", "first_blood_won", ("first_blood",)),
-                                    ("Opening lost: round win %", "first_death_won", ("first_death",))):
+                                    ("Opening lost: round win %", "first_death_won", ("first_death",)),
+                                    ("After a won round: win %", "after_win_won", ("after_win",)),
+                                    ("After a lost round: win %", "after_loss_won", ("after_loss",))):
             self.assertEqual(row[column], round(100 * team[part] / sum(team[k] for k in whole), 1))
         self.assertNotIn("EPS", row)
         self.assertNotIn("K/D", row)

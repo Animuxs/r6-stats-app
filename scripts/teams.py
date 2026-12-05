@@ -49,7 +49,8 @@ def _team_stats(summary: dict) -> None:
     m[3].metric("Round win %", _pct(s["rounds_won"], played))
     stopped = s["defense_rounds"] - s["enemy_plants"]
     # (situation, how many, out of how many): the rows after the first of each kind count only the
-    # rounds that first row counts, or (opening duel lost) the rest of its rounds
+    # rounds that first row counts, or (opening duel lost) the rest of its rounds; the last two, the
+    # rounds right after a won and a lost one
     rows = [
         ("Opening duel: won it", s["first_blood"], s["first_blood"] + s["first_death"]),
         ("Opening duel won: won the round", s["first_blood_won"], s["first_blood"]),
@@ -61,6 +62,8 @@ def _team_stats(summary: dict) -> None:
         ("Attack: won after planting", s["post_plant_won"], s["post_plant"]),
         ("Defense: stopped the plant", stopped, s["defense_rounds"]),
         ("Defense: won after their plant", s["retakes_won"], s["retakes"]),
+        ("After a won round: won the next", s["after_win_won"], s["after_win"]),
+        ("After a lost round: won the next", s["after_loss_won"], s["after_loss"]),
     ]
     st.dataframe([{"Situation": name, "%": rate(part, whole), "Rounds": f"{part} of {whole}"}
                   for name, part, whole in rows], hide_index=True,
@@ -69,7 +72,8 @@ def _team_stats(summary: dict) -> None:
                "**Opening duel**: the round's first death; the team that lost that player lost it. "
                "Man down: the team had two or more fewer players alive than the other team. "
                "**Got back to even** counts those rounds where both teams later had the same number alive, won or "
-               "not; **won the round anyway** counts those it won.")
+               "not; **won the round anyway** counts those it won. **After a lost round**: how often the team "
+               "bounced back and won the very next round of the map.")
     if s["maps_without_rounds"]:
         st.caption(f"{s['maps_without_rounds']} of these maps were read by an earlier version and their replays are "
                    "gone, so their rounds aren't in the round numbers.")
@@ -449,6 +453,7 @@ class TeamsTab(Tab):
                     "Plant stopped %": _pct(s["defense_rounds"] - s["enemy_plants"], s["defense_rounds"]),
                     "Post-plant win %": _pct(s["post_plant_won"], s["post_plant"]),
                     "Retake win %": _pct(s["retakes_won"], s["retakes"]),
+                    "Bounce-back %": _pct(s["after_loss_won"], s["after_loss"]),
                 } for t in season_teams.values()], hide_index=True)
                 st.caption("**EPS** is each player's over the matches counted in this season, and **All-time EPS** "
                            "over every match they've played: both rounds-weighted averages of their per-match EPS.")

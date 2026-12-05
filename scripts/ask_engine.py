@@ -1461,6 +1461,8 @@ def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
            "Opening duel %": rate(s["first_blood"], s["first_blood"] + s["first_death"]),
            "Opening won: round win %": rate(s["first_blood_won"], s["first_blood"]),
            "Opening lost: round win %": rate(s["first_death_won"], s["first_death"]),
+           "After a won round: win %": rate(s["after_win_won"], s["after_win"]),
+           "After a lost round: win %": rate(s["after_loss_won"], s["after_loss"]),
            "Man-down rounds": s["man_down"],
            "Man-down back to even %": rate(s["man_down_even"], s["man_down"]),
            "Man-down win %": rate(s["man_down_won"], s["man_down"]),
@@ -1826,6 +1828,8 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
     - rounds won and lost;
     - the opening duel (the round's first death): rounds where the other team lost the first player
       (first_blood) and where this team did (first_death), and how many of each it won;
+    - momentum: the rounds right after one it won (after_win) and right after one it lost
+      (after_loss) on the same map, and how many of each it won;
     - man down: rounds where it was two or more players down at some point, and of those, how many
       it brought back to even numbers (won or not) and how many it won;
     - on attack, how often it planted the defuser, and won once it was down (post-plant);
@@ -1834,7 +1838,8 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
     counts the maps added before opening duels were (data version 5): their rounds have none."""
     keys = list(dict.fromkeys(p.strip().casefold() for p in players if p.strip()))
     empty = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "first_blood",
-                           "first_blood_won", "first_death", "first_death_won", "man_down", "man_down_even",
+                           "first_blood_won", "first_death", "first_death_won", "after_win", "after_win_won",
+                           "after_loss", "after_loss_won", "man_down", "man_down_even",
                            "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won", "defense_rounds",
                            "enemy_plants", "retakes", "retakes_won", "maps_without_rounds", "maps_without_openings"), 0)
     if not keys or match_ids == []:
@@ -1853,6 +1858,8 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
         " SUM(r.won = 0) AS rounds_lost,"
         " SUM(r.opening = 1 AND r.won IS NOT NULL) AS first_blood, SUM(r.opening = 1 AND r.won = 1) AS first_blood_won,"
         " SUM(r.opening = 0 AND r.won IS NOT NULL) AS first_death, SUM(r.opening = 0 AND r.won = 1) AS first_death_won,"
+        " SUM(p.won = 1 AND r.won IS NOT NULL) AS after_win, SUM(p.won = 1 AND r.won = 1) AS after_win_won,"
+        " SUM(p.won = 0 AND r.won IS NOT NULL) AS after_loss, SUM(p.won = 0 AND r.won = 1) AS after_loss_won,"
         " SUM(r.man_down AND r.won IS NOT NULL) AS man_down, SUM(r.man_down AND r.won = 1) AS man_down_won,"
         " SUM(r.man_down AND r.back_to_even AND r.won IS NOT NULL) AS man_down_even,"
         " SUM(r.side = 'attack') AS attack_rounds, SUM(r.side = 'attack' AND r.planted) AS plants,"
@@ -1862,6 +1869,8 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
         " SUM(r.side = 'defense' AND r.planted AND r.won IS NOT NULL) AS retakes,"
         " SUM(r.side = 'defense' AND r.planted AND r.won = 1) AS retakes_won"
         " FROM sides s JOIN team_rounds r ON r.match_id = s.match_id AND r.team = s.team"
+        # the round before, by the table's key: one at most
+        " LEFT JOIN team_rounds p ON p.match_id = r.match_id AND p.round = r.round - 1 AND p.team = r.team"
         + (" WHERE r.side = ?" if side else ""), params + ([side] if side else []))[0]
     return {k: int((maps | rounds).get(k) or 0) for k in empty}
 
