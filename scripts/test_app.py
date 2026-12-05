@@ -472,6 +472,7 @@ class TestAnalyticsPages(unittest.TestCase):
             db.save_roster("Squad", TEAM0)
             db.set_type(ids, "Game day")
             db.set_type(ids[2:], stage="Playoffs: Finals", event="Winter Cup")
+            db.set_type(ids[:1], event="Fall League")
         with StatsManager(season="current") as tracker:
             tracker.add_players(TEAM0, team="Squad")
             for match, _raw, _warnings in at.session_state["source"]["parsed"].values():
@@ -500,6 +501,9 @@ class TestAnalyticsPages(unittest.TestCase):
                     at = at.segmented_control(key=f"{key}_view").set_value(view).run()
                     self.assertFalse(at.exception)
                     self.assertEqual(shown(), "3")
+                    if view == "League or tournament":  # matches without one come last, not between the others
+                        events = next(d.value for d in at.dataframe if d.value.columns[0] == view)
+                        self.assertEqual(list(events[view]), ["Winter Cup", "Fall League", "No league or tournament"])
         with StatsManager(season="current") as tracker:
             self.assertEqual(len(tracker.match_history()), 3)  # looking at a day took nothing out
 

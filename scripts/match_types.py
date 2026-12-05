@@ -145,6 +145,8 @@ def season_table(db: StatsDB, rows: list[dict[str, Any]], view: str) -> list[tup
         groups.setdefault(VIEWS[view](r) if view != "Match" else r["match_id"], []).append(r)
     order = {"Match type": MATCH_TYPES, "Stage": STAGES}.get(view)
     names = _in_order(groups, order) if order else list(groups)
+    if view not in ("Day", "Match"):  # matches without one come after the rest, not between them
+        names.sort(key=lambda n: n.startswith(("No ", "Unknown ")))
     rounds: dict[tuple[str, int], list[dict[str, Any]]] = {}
     for r in db.query(f"SELECT match_id, team, side, SUM(won = 1) AS won, SUM(won = 0) AS lost FROM team_rounds WHERE "
                       f"match_id IN ({', '.join('?' * len(rows))}) GROUP BY match_id, team, side", [r["match_id"] for r in rows]):
@@ -192,7 +194,9 @@ def season(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     percent = {c: st.column_config.ProgressColumn(c, format="%.0f%%", min_value=0, max_value=100)
                for c in ("Round win %", "Attack win %", "Defense win %")}
     ids = [[r["match_id"] for r in group] for _, group in table]
-    picked = ticked([row for row, _ in table], rows_key(key, ids), column_config=percent)
+    # every row in sight up to ten, with room left under them for the scrollbar a narrow screen adds
+    height = 35 * (min(len(table), 10) + 1) + 18
+    picked = ticked([row for row, _ in table], rows_key(key, ids), column_config=percent, height=height)
     if picked:
         shown = [r for i in sorted(picked) for r in table[i][1]]
     say, setting = st.columns([3, 2], vertical_alignment="center")

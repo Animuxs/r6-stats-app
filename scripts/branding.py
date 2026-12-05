@@ -205,6 +205,7 @@ def render_identity(banner=True):
     [data-testid="stMetric"] {{background:linear-gradient(125deg,#17283b,#0c1624);border:1px solid #293b51;border-top:3px solid var(--school);border-radius:3px;}}
     [data-testid="stMetricValue"] {{color:var(--accent);font-size:clamp(20px,2.4vw,32px);}}
     [data-testid="stTabs"] button[aria-selected="true"] {{color:var(--accent);}}
+    .stButtonGroup > div {{flex-wrap:wrap;}} /* every filter in sight on a phone, not some scrolled out of it */
     button[kind="primary"],button[kind="primary"]:hover {{background:var(--accent);border-color:var(--accent);color:#080e19;}}
     .scorecard {{background:linear-gradient(115deg,#182a3f,#0d1725);border-left:4px solid var(--school);}}
     table.pl th {{background:#101d2c;color:#b3c4d7;}} table.pl td {{border-color:#293b51;}}
