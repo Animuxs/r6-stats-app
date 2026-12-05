@@ -107,7 +107,7 @@ def matchups_html(match: dict, rows: list[dict], kills: Counter) -> str:
             cells.append(f'<td class="{tone}">{got}–{gave}</td>' if tone else f"<td>{got}–{gave}</td>")
         body.append("<tr>" + "".join(cells) + "</tr>")
     corner = f"{html.escape(names[0])} ↓ · {html.escape(names[1])} →"
-    return (f'<div class="pl-wrap"><table class="pl matchups"><caption>Matchups</caption>'
+    return (f'<div class="pl-wrap"><table class="pl matchups"><caption>Kills each way</caption>'
             f"<thead><tr><th>{corner}</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>")
 
 
@@ -564,7 +564,9 @@ class DashboardTab(Tab):
         snapshot_columns[1].metric("Match score", f"{score[0]} : {score[1]}")
         snapshot_columns[2].metric("Top EPS", top_player.eps)
         snapshot_columns[3].metric("Top performer", top_player.name)
-        st.markdown(scorecard_html(match, sides, my_name), unsafe_allow_html=True)
+        with self.stats() as db:  # what you said it was, once it's in your stats: "Game day · Playoffs"
+            kind = db.kind(str(match.get("match_id") or ""))
+        st.markdown(scorecard_html(match, sides, my_name, kind), unsafe_allow_html=True)
         self.head_to_head(match, sides["mine"])
         for team_idx, team_name in enumerate(team_names[:2]):
             team_rows = [r for r in rows if r["Team"] == team_idx]
@@ -659,8 +661,9 @@ class DashboardTab(Tab):
             st.markdown(STAT_DEFINITIONS)
 
 
-def scorecard_html(match: dict, sides: dict, my_name: str) -> str:
-    """The match's score between its two sides, with each side's logo and which one is yours."""
+def scorecard_html(match: dict, sides: dict, my_name: str, kind: list[str] | None = None) -> str:
+    """The match's score between its two sides, with each side's logo and which one is yours. Under the score: the
+    map, the rounds and `kind`, what you said the match was (StatsDB.kind), or else what its replay says."""
     team_names, score = match["team_names"], match["final_score"]
 
     def side_html(side: int, align: str) -> str:
@@ -677,7 +680,7 @@ def scorecard_html(match: dict, sides: dict, my_name: str) -> str:
             f'<div style="text-align:center"><span class="score-big">{score[0]}</span>'
             f'<span style="color:#8b949e;font-size:1.6rem"> : </span><span class="score-big">{score[1]}</span><br>'
             f'<span class="map-pill">{html.escape(match["map"])} · {rounds} round{"s" if rounds != 1 else ""}'
-            f'{" · " + html.escape(match["match_type"]) if match.get("match_type") else ""}</span></div>'
+            f'{"".join(" · " + html.escape(k) for k in (kind or [match.get("match_type")]) if k)}</span></div>'
             f'{side_html(1, "flex-end")}'
             f'</div>')
 
