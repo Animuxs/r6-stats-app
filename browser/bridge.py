@@ -15,7 +15,7 @@ import parser as replay_parser
 
 def report(match: dict, warnings: list[str] | tuple = ()) -> dict:
     """Everything the page shows for a match: the scorecard, both scoreboards (the 12 Pro League
-    columns), every round, and the plain-text and CSV exports."""
+    columns), the matchups (killer, victim, kills), every round, and the plain-text and CSV exports."""
     stats = me.compute_match_metrics(match)
     rows = me.pro_league_rows(stats)
     top = max(stats.values(), key=lambda p: (p.eps, p.kills), default=None)
@@ -29,7 +29,8 @@ def report(match: dict, warnings: list[str] | tuple = ()) -> dict:
         "top": {"name": top.name, "eps": top.eps} if top else None,
         "any_kills": any(s.kills for s in stats.values()),
         "scoreboard_text": me.scoreboard_text(match, rows),
-        "rounds_text": me.rounds_text(match),
+        "rounds_text": me.rounds_text(match, stats),
+        "matchups": [[killer, victim, n] for (killer, victim), n in me.kills_between(stats).items()],
         "csv": me.rows_csv(rows),
         "warnings": list(warnings),
         "data": match,
@@ -39,10 +40,13 @@ def report(match: dict, warnings: list[str] | tuple = ()) -> dict:
     }
 
 
-def analyze(raw_json: str, warnings_json: str = "[]") -> str:
-    """r6-dissect's JSON for a match (from the WebAssembly parser) -> the page's report, as JSON."""
-    match = replay_parser.normalize_from_r6_dissect(json.loads(raw_json))
-    return json.dumps(report(match, json.loads(warnings_json)), ensure_ascii=False)
+def analyze(raw_json: str, warnings_json: str = "[]", files_json: str = "[]") -> str:
+    """r6-dissect's JSON for a match (from the WebAssembly parser) and the names of the round files it read -> the
+    page's report, as JSON, which says too which of the match's rounds aren't in them (parser.missing_rounds)."""
+    raw, warnings = json.loads(raw_json), json.loads(warnings_json)
+    match = replay_parser.normalize_from_r6_dissect(raw)
+    warnings += replay_parser.missing_rounds(json.loads(files_json), raw, warnings)
+    return json.dumps(report(match, warnings), ensure_ascii=False)
 
 
 def demo() -> str:

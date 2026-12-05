@@ -491,6 +491,11 @@ class StatsManager:
             args.append(username)
         return self._conn.execute(sql + " LIMIT 1", args).fetchone() is not None
 
+    def seasons_of(self, match_id: str) -> list[str]:
+        """The seasons a match's rounds are saved to: any of them, not just this one."""
+        return [r[0] for r in self._conn.execute(
+            "SELECT DISTINCT season FROM logged_rounds WHERE match_id = ? ORDER BY season", (str(match_id),))]
+
     def remove_match(self, match_id: str) -> int:
         """Take a match out of this season (a practice match saved by mistake, say): its logged
         rounds and EPS ratings go, and the season's totals are worked out again without it.

@@ -150,6 +150,11 @@ class TestReportPage(unittest.TestCase):
         self.assertIn('class="side attack"', overview)
         self.assertIn('class="side defense"', overview)
         self.assertIn("Elimination", overview)
+        # the opening duel, each name in the color of its side: team Liquid attacked in round 1, defended in round 2
+        self.assertIn("<th>Opening duel</th>", overview)
+        self.assertIn('<td class="left duel"><b class="attack">Fabian</b> killed <b class="defense">Bosco</b></td>',
+                      overview)
+        self.assertIn('<b class="attack">HotShot</b> killed <b class="defense">Sens</b>', overview)
         from sample_data import ATTACK_OPS, DEFENSE_OPS
 
         picked = at.selectbox(key="r6_round_player").value
@@ -161,6 +166,36 @@ class TestReportPage(unittest.TestCase):
         self.assertIn('<td class="score">6<span>–</span>3</td>', overview)  # the score after the last round
         self.assertIn('class="chip pos">Entry kill<', player)
         self.assertEqual(at.selectbox(key="r6_round_player").format_func(picked), f"{picked} · Team Liquid")
+
+    def test_matchups(self):
+        """Every player against every enemy, in the scoreboards' order: the kills each way, green for the player on
+        the left ahead, red for behind, plain for even and dim for neither killing the other."""
+        import re
+
+        from metrics_engine import compute_match_metrics, kills_between, pro_league_rows
+        from sample_data import SAMPLE_MATCH
+
+        at = run_app(R6_HOSTED="1")
+        demo_toggle(at).set_value(True).run()
+        self.assertFalse(at.exception)
+        self.assertIn("Matchups", [h.value for h in at.subheader])
+        table = next(m.value for m in at.markdown if 'class="pl matchups"' in m.value)
+        stats = compute_match_metrics(SAMPLE_MATCH)
+        rows = pro_league_rows(stats)
+        side, across = ([r["Player"] for r in rows if r["Team"] == team] for team in (0, 1))
+        self.assertIn("<th>Team Liquid ↓ · Spacestation Gaming →</th>" + "".join(f"<th>{p}</th>" for p in across),
+                      table)
+        grid = {}
+        for mine, cells in re.findall(r"<tr><td>([^<]+)</td>(.*?)</tr>", table):
+            for theirs, (tone, got, gave) in zip(across, re.findall(r'<td(?: class="(\w+)")?>(\d+)–(\d+)</td>', cells),
+                                                 strict=True):
+                grid[mine, theirs] = (tone, int(got), int(gave))
+        self.assertEqual(list(dict.fromkeys(mine for mine, _ in grid)), side)
+        kills = kills_between(stats)
+        self.assertEqual({pair: (got, gave) for pair, (_, got, gave) in grid.items()},
+                         {(a, b): (kills[a, b], kills[b, a]) for a in side for b in across})
+        self.assertEqual([grid[pair][0] for pair in (("Fabian", "Bosco"), ("BC", "Nyx"), ("Sens", "Nyx"),
+                                                     ("Sens", "Bosco"))], ["pos", "neg", "", "none"])
 
     def test_a_round_the_player_missed_is_listed(self):
         from sample_data import SAMPLE_MATCH, TEAM0, TEAM1
@@ -411,12 +446,66 @@ class TestAnalyticsPages(unittest.TestCase):
         # who each was against: Fabian plays for Team Liquid in the sample match
         self.assertEqual(set(at.dataframe[0].value["Opponent"]), {"Spacestation Gaming"})
 
+    def test_match_history_updates_matches_whose_replays_have_more_rounds(self):
+        """A match added from a replay folder missing some of its rounds (a download in parts, only some unzipped):
+        once they're there, Match History updates it in one click, here and in its season, keeping who was picked,
+        what it was and its team names; one whose replay is gone just says it's missing rounds."""
+        from stats_db import StatsDB
+
+        at = with_matches(run_app(), count=3)
+        found = at.session_state["source"]
+        newest, gone = "Match-2026-09-22_20-00-00-1", "Match-2026-09-20_20-00-00-1"
+        full = found["parsed"][newest][0]
+        picked = ["Fabian", "Kanto"]
+        with StatsDB() as db:
+            for name, match_id in ((newest, "part-22"), (gone, "part-20")):  # 4 of their 9 rounds, from 1 round file
+                db.import_match(name, dict(full, rounds=full["rounds"][:4], match_id=match_id,
+                                           team_names=["Liquid", "Spacestation"]), files=1, players=picked)
+            db.set_type(["part-22"], "Game day", "Playoffs", "Fall League")
+            db.save_note("part-22", "Comeback", "")
+        found["groups"] = dict(found["groups"], **{newest: [f"{newest}-R01.rec", f"{newest}-R05.rec"]})
+        del found["groups"][gone]  # the game deleted its replay
+        found["parsed"][newest] = (dict(full, match_id="part-22"), {}, [])
+        with season_stats.StatsManager(season="Fall") as tracker:
+            tracker.add_players(picked, team="Liquid")
+            tracker.log_match(dict(full, rounds=full["rounds"][:4], match_id="part-22"), players=picked)
+        at.switch_page("history.py").run()
+        self.assertFalse(at.exception)
+        self.assertIn("**1 match** in your stats has more rounds in your replay folder than when it was added",
+                      at.info[0].value)
+        self.assertEqual(len(at.warning), 1)  # the one whose replay is gone
+        self.assertTrue(at.warning[0].value.startswith("**1 match in your stats is missing rounds.**"))
+        self.assertEqual(at.dataframe[0].value.to_dict("records"),
+                         [{"When": "Sep 20, 8:00 PM", "Map": "Bank", "Score": "6–3", "Rounds": "4 of 9"}])
+
+        at = at.button(key="history_update_rounds").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.success[0].value, "Updated 1 match with every round its replay has now. Saved to Fall too.")
+        self.assertFalse(at.info)  # nothing left to update
+        with StatsDB() as db:
+            row = db.query("SELECT files, rounds, team0, team1 FROM matches WHERE match_id = 'part-22'")[0]
+            self.assertEqual(row, {"files": 2, "rounds": 9, "team0": "Liquid", "team1": "Spacestation"})
+            self.assertEqual(db.players_by_match()["part-22"], picked)
+            self.assertEqual(db.kind("part-22"), ["Game day", "Playoffs", "Fall League"])
+            self.assertEqual(db.notes()["part-22"]["note"], "Comeback")
+        with season_stats.StatsManager(season="Fall") as tracker:
+            self.assertEqual(tracker.seasons_of("part-22"), ["Fall"])
+            self.assertEqual({p.username: p.totals["rounds_played"] for p in tracker.all_player_stats()},
+                             {"Fabian": 9, "Kanto": 9})
+
     def test_match_types_and_notes(self):
         from stats_db import StatsDB
 
         at = with_matches(run_app(), count=3)
         at.switch_page("history.py").run()
         self.assertFalse(at.pills)  # they're all the same: nothing to filter
+        with StatsDB() as db, db._conn:
+            db._conn.execute("UPDATE matches SET map = 'Villa' WHERE match_id = 'demo-1'")
+        at.run()
+        self.assertEqual(at.pills(key="history_maps").options, ["Bank", "Villa"])
+        at = at.pills(key="history_maps").set_value("Villa").run()
+        self.assertEqual(list(at.dataframe[0].value["Map"]), ["Villa"])
+        at = at.pills(key="history_maps").set_value(None).run()
         self.assertEqual(list(at.dataframe[0].value.columns[2:4]), ["Type", "Stage"])
         newest = ["demo-2", "demo-1", "demo-0"]
 
@@ -571,6 +660,7 @@ class TestAnalyticsPages(unittest.TestCase):
     def test_build_a_team(self):
         from metrics_engine import compute_match_metrics
         from sample_data import SAMPLE_MATCH
+        from stats_db import team_rounds
 
         at = with_matches(run_app())
         at.switch_page("teams.py").run()
@@ -587,11 +677,21 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(metrics["Round W–L"], f"{2 * won}–{2 * (rounds - won)}")  # each round once
         situations = table(at, "Situation")
         self.assertEqual(list(situations.columns), ["Situation", "%", "Rounds"])
-        self.assertEqual(len(situations), 7)
-        # the man-down rows after the first are out of the man-down rounds only
-        went_down = int(situations["Rounds"][0].split(" of ")[0])
-        self.assertTrue(situations["Rounds"][1].endswith(f" of {went_down}"))
-        self.assertTrue(situations["Rounds"][2].endswith(f" of {went_down}"))
+        self.assertEqual(len(situations), 12)
+        # the rows after the first of a kind are out of its rounds: the opening duels won, or lost; man down
+        openings = [opening for _, team, *_, opening in team_rounds(SAMPLE_MATCH) if team == 0 and opening is not None]
+        won_first = 2 * sum(openings)
+        self.assertEqual(situations["Rounds"][0], f"{won_first} of {2 * len(openings)}")
+        self.assertTrue(situations["Rounds"][1].endswith(f" of {won_first}"))
+        self.assertTrue(situations["Rounds"][2].endswith(f" of {2 * len(openings) - won_first}"))
+        went_down = int(situations["Rounds"][3].split(" of ")[0])
+        self.assertTrue(situations["Rounds"][4].endswith(f" of {went_down}"))
+        self.assertTrue(situations["Rounds"][5].endswith(f" of {went_down}"))
+        # the round after a won one, and after a lost one: the same map's next round (both maps the same match)
+        results = [won for _, team, _, won, *_ in team_rounds(SAMPLE_MATCH) if team == 0]
+        for row, before in ((10, 1), (11, 0)):
+            after = [now for was, now in zip(results, results[1:]) if was == before]
+            self.assertEqual(situations["Rounds"][row], f"{2 * sum(after)} of {2 * len(after)}")
         stats = table(at, "K / D / A")
         self.assertEqual(sorted(stats["Player"]), sorted(players))
         self.assertEqual(set(stats["Matches"]), {2})
@@ -615,9 +715,27 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(list(table["Map"]), ["Bank"])
         self.assertEqual((table["Maps"][0], table["Map W–L"][0]), (2, "2–0"))  # see test_map_pool for the numbers
         self.assertEqual(table["Best attack site"][0], "CCTV/Archives (6–0)")
+        self.assertAlmostEqual(table["Opening duel %"][0], 100 * 10 / 18)
+        self.assertFalse(any("before opening duels" in c.value for c in at.caption))
         sites = next(d.value for d in at.dataframe if "Site" in d.value.columns)
         self.assertEqual(set(sites["Site"]), {"Kids/Rooms", "CCTV/Archives"})
         self.assertEqual(at.selectbox(key="pool_map_\x00you").value, "Bank")
+        with StatsDB() as db, db._conn:  # added before opening duels were counted
+            db._conn.execute("UPDATE team_rounds SET opening = NULL WHERE match_id = 'demo-1'")
+        at = at.run()
+        self.assertAlmostEqual(pool(at)["Opening duel %"][0], 100 * 5 / 9)
+        self.assertTrue(any("1 of these maps was added before opening duels were counted" in c.value
+                            for c in at.caption))
+        # one click counts them from the replays, and changes nothing else
+        with StatsDB() as db:
+            players = db.query("SELECT * FROM match_players ORDER BY match_id, player_key")
+        at = at.button(key="pool_\x00you_openings").click().run()
+        self.assertFalse(at.exception)
+        self.assertAlmostEqual(pool(at)["Opening duel %"][0], 100 * 10 / 18)
+        self.assertIn("Counted the opening duels of 1 match.", [s.value for s in at.success])
+        self.assertFalse(any("before opening duels" in c.value for c in at.caption))
+        with StatsDB() as db:
+            self.assertEqual(db.query("SELECT * FROM match_players ORDER BY match_id, player_key"), players)
         # a built team, with how many of it must have played
         with StatsDB() as db:
             db.save_roster("Liquid", ["Fabian", "Kanto", "Sens"])
@@ -676,6 +794,31 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(list(table.columns[:2]), ["Operator", "Side"])
         self.assertEqual(dict(zip(table["Operator"], table["Side"])), {"Ash": "⚔\ufe0e Attack", "Jäger": "♜ Defense"})
 
+    def test_operators_over_the_matches_picked(self):
+        from metrics_engine import compute_match_metrics
+        from sample_data import SAMPLE_MATCH
+        from stats_db import StatsDB
+
+        at = with_matches(run_app())
+        with StatsDB() as db, db._conn:
+            db.set_type(["demo-0"], "Scrim")
+            db._conn.execute("UPDATE matches SET map = 'Villa' WHERE match_id = 'demo-1'")
+        at.switch_page("operators.py").run()
+        self.assertEqual(at.pills(key="operators_types").options, ["Scrim", "Ranked"])
+        self.assertEqual(at.pills(key="operators_maps").options, ["Bank", "Villa"])
+        at = at.pills(key="operators_types").set_value("Scrim").run()
+        self.assertFalse(at.exception)
+        table = at.dataframe[0].value
+        picked = Counter(rb.operator for rb in compute_match_metrics(SAMPLE_MATCH)["Fabian"].round_breakdown)
+        self.assertEqual(dict(zip(table["Operator"], table["Rounds"])), dict(picked))  # the one scrim, not both
+        self.assertTrue(any("over their matches picked above (Scrim)" in c.value for c in at.caption))
+        self.assertNotIn("operators_maps", [p.key for p in at.pills])  # the scrims' one map: nothing to pick
+        at = at.pills(key="operators_types").set_value(None).run()
+        at = at.pills(key="operators_maps").set_value("Villa").run()
+        table = at.dataframe[0].value
+        self.assertEqual(dict(zip(table["Operator"], table["Rounds"])), dict(picked))  # the other match
+        self.assertTrue(any("over their matches picked above (Villa)" in c.value for c in at.caption))
+
     def test_operators_in_the_open_match(self):
         from sample_data import SAMPLE_MATCH, TEAM0, TEAM1
 
@@ -718,6 +861,7 @@ class TestAnalyticsPages(unittest.TestCase):
         from metrics_engine import compute_match_metrics
         from sample_data import SAMPLE_MATCH, TEAM0
         from season_stats import StatsManager
+        from stats_db import team_rounds
 
         at = with_matches(run_app())
         with StatsManager(season="current") as tracker:
@@ -736,6 +880,10 @@ class TestAnalyticsPages(unittest.TestCase):
         teams = table(at, "Team")
         self.assertIn("Back to even %", teams.columns)
         self.assertNotIn("K/D", teams.columns)
+        # the team's rounds right after a lost one: the same in both maps, as both are the sample match
+        results = [won for _, team, _, won, *_ in team_rounds(SAMPLE_MATCH) if team == 0]
+        after_loss = [now for was, now in zip(results, results[1:]) if was == 0]
+        self.assertEqual(list(teams["Bounce-back %"]), [f"{100 * sum(after_loss) / len(after_loss):.0f}%"])
 
     def test_pick_the_matches_that_count_for_the_season(self):
         from sample_data import SAMPLE_MATCH, TEAM0
@@ -920,6 +1068,21 @@ class TestAddingMatches(unittest.TestCase):
     @staticmethod
     def confirm(at: AppTest):
         return next(b for b in at.button if b.label in ("Confirm match and players", "Update players"))
+
+    def test_the_scorecard_says_what_you_said_the_match_was(self):
+        """Under the score: what you set the match to be (type, stage, tournament), or else what its replay says."""
+        from stats_db import StatsDB
+
+        at = run_app()  # the newest match open
+        pill = lambda at: next(m.value for m in at.markdown if 'class="scorecard"' in m.value).split('map-pill">')[1]
+        self.assertTrue(pill(at).startswith("Bank · 9 rounds · Ranked<"), pill(at))
+        name, match = next((n, m) for n, m in self.matches.items() if m["match_id"] == "demo-1")
+        with StatsDB() as db:
+            db.import_match(name, match, files=1)
+            db.set_type(["demo-1"], "Game day", stage="Playoffs: Finals", event="Winter Cup")
+        at = at.run()
+        self.assertFalse(at.exception)
+        self.assertTrue(pill(at).startswith("Bank · 9 rounds · Game day · Playoffs: Finals · Winter Cup<"), pill(at))
 
     def test_opening_a_match_adds_nothing(self):
         at = run_app()
@@ -1209,6 +1372,14 @@ class TestDockedView(unittest.TestCase):
         self.assertNotIn('<div class="identity-banner">', page)  # no school banner in the narrow panel
         self.assertNotIn("Not in your stats yet", page)
         self.assertEqual([b.label for b in at.button], ["⇱ Full window"])  # docking itself needs the Windows app
+        meta = lambda at: next(m.value for m in at.markdown if "Latest match" in m.value).split('dk-meta">')[1]
+        self.assertTrue(meta(at).startswith("Bank · Ranked · "), meta(at))  # what the replay says...
+        from stats_db import StatsDB
+
+        with StatsDB() as db:
+            db.set_type(["demo-1"], "Game day")
+        at = at.run()
+        self.assertTrue(meta(at).startswith("Bank · Game day · "), meta(at))  # ...until you say what it was
 
     def test_the_next_match_and_the_record_against_that_opponent(self):
         """The next fixture on Match day, and how you've done against that team (the sample matches' other side)."""

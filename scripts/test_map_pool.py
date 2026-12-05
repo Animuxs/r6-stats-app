@@ -12,6 +12,7 @@ from stats_db import StatsDB
 
 # The demo match, from team 0's side (Fabian's): 6-3 on Bank. On attack it won 5 of 6 rounds: on
 # Kids/Rooms 2-1, on CCTV/Archives 3-0. On defense it won 1 of 3: CCTV/Archives 0-1, Kids/Rooms 1-1.
+# It won 5 of the 9 opening duels (the round's first death was the other team's: rounds 1, 3, 6, 8, 9).
 
 
 def _match(i: int, **changes) -> dict:
@@ -40,6 +41,8 @@ class TestMapPool(unittest.TestCase):
         self.assertAlmostEqual(bank["round_win"], 100 * 12 / 18)
         self.assertAlmostEqual(bank["attack_win"], 100 * 10 / 12)
         self.assertAlmostEqual(bank["defense_win"], 100 * 2 / 6)
+        self.assertAlmostEqual(bank["opening_win"], 100 * 10 / 18)
+        self.assertEqual(bank["maps_without_openings"], 0)
         self.assertEqual(bank["best_attack"], "CCTV/Archives (6–0)")
         self.assertEqual(bank["worst_attack"], "Kids/Rooms (4–2)")
         # on defense only Kids/Rooms has enough rounds (CCTV/Archives has 2): no best or worst
@@ -51,6 +54,7 @@ class TestMapPool(unittest.TestCase):
         [bank] = map_pool(self.db, [TEAM1[0]])
         self.assertEqual((bank["maps_won"], bank["maps_lost"], bank["rounds_won"]), (0, 2, 6))
         self.assertAlmostEqual(bank["defense_win"], 100 * 2 / 12)  # team 0's attack is their defense
+        self.assertAlmostEqual(bank["opening_win"], 100 * 8 / 18)
         self.assertEqual(bank["best_defense"], "Kids/Rooms (2–4)")
         self.assertEqual(bank["worst_defense"], "CCTV/Archives (0–6)")
 
@@ -81,6 +85,20 @@ class TestMapPool(unittest.TestCase):
         self.assertEqual(unknown["map"], UNKNOWN_MAP)
         self.assertEqual(unknown["rounds_won"] + unknown["rounds_lost"], 17)  # the round without a winner is left out
         self.assertTrue(site_table(self.db, ["Fabian"], UNKNOWN_MAP))
+
+    def test_maps_added_before_opening_duels_were_counted(self):
+        self.add(0)
+        self.add(1)
+        with self.db._conn:
+            self.db._conn.execute("UPDATE team_rounds SET opening = NULL WHERE match_id = 'pool-1'")
+        [bank] = map_pool(self.db, ["Fabian"])
+        self.assertAlmostEqual(bank["opening_win"], 100 * 5 / 9)  # from the other map only
+        self.assertEqual(bank["maps_without_openings"], 1)
+        self.assertEqual(bank["rounds_won"], 12)  # everything else counts both
+        with self.db._conn:
+            self.db._conn.execute("UPDATE team_rounds SET opening = NULL")
+        [bank] = map_pool(self.db, ["Fabian"])
+        self.assertEqual((bank["opening_win"], bank["maps_without_openings"]), (None, 2))
 
     def test_nobody(self):
         self.add(0)

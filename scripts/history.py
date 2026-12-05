@@ -112,6 +112,94 @@ def check_earlier(waiting: list[dict]) -> None:
             st.button(f"Yes, remove all {n}", on_click=_remove_all_waiting, type="primary")
 
 
+def missing_rounds(found: list[dict]) -> None:
+    """The matches in your stats missing rounds (StatsDB.round_files' rows): those whose replay folder has more round
+    files now than when they were added, with a button to update them all, and those whose score says more rounds were
+    played than they have."""
+    source = Session().replays
+    grown = [r for r in found if source is not None and source.adds_to_stats and source.has(r["source"])
+             and source.round_files(r["source"]) > r["files"]]
+    short = [r for r in found if (r["score0"] or 0) + (r["score1"] or 0) > r["rounds"] and r not in grown]
+    if grown:
+        n, one = len(grown), len(grown) == 1
+        text, button = st.columns([3, 1], vertical_alignment="center")
+        text.info(f"**{match_types.matches(n).capitalize()}** in your stats {'has' if one else 'have'} more rounds in "
+                  f"your replay folder than when {'it was' if one else 'they were'} added. Update "
+                  f"{'it' if one else 'them'} to add the rest: the players you picked, what you said "
+                  f"{'it was' if one else 'they were'} and your notes stay.", icon=":material/library_add:")
+        if button.button(f"Update {match_types.matches(n)}", key="history_update_rounds", type="primary",
+                         icon=":material/sync:", width="stretch",
+                         help="Reads these matches again from their replays, with the same players, and in the "
+                              "seasons they're saved to."):
+            _update(grown)
+            st.rerun()
+    if short:
+        n, one = len(short), len(short) == 1
+        st.warning(f"**{match_types.matches(n).capitalize()} in your stats {'is' if one else 'are'} missing rounds.** "
+                   f"{'Its' if one else 'Their'} score says more rounds were played than "
+                   f"{'its replay has' if one else 'their replays have'}, so the stats leave those rounds out. If you "
+                   "downloaded your replays in parts (Google Drive splits a big download into several zip files), "
+                   "unzip every part into the same folder and open it on the **Dashboard**: then update them here in "
+                   "one click.", icon="⚠️")
+        with st.expander(f"Which {'one' if one else 'ones'}"):
+            st.dataframe([{"When": nice_time(r["played_at"]), "Map": r["map"] or "",
+                           "Score": f"{r['score0']}–{r['score1']}",
+                           "Rounds": f"{r['rounds']} of {r['score0'] + r['score1']}"} for r in short], hide_index=True)
+            st.caption("A replay that began recording partway through its match can't get the rounds before: the "
+                       "game may have saved those as a match of their own.")
+
+
+def _update(grown: list[dict]) -> None:
+    """Read these matches (StatsDB.round_files' rows) again from their replays, which have more rounds now: with the
+    players picked for each and the team names each was added with, and again in each season it's saved to. Says how
+    it went on the next run."""
+    session = Session()
+    source = session.replays
+    with session.stats() as db:
+        kept = db.players_by_match()
+    bar = st.progress(0.0, text="Reading the matches again from your replays…")
+    updated, failed, seasons = 0, [], set()
+    for done, r in enumerate(grown):
+        bar.progress(done / len(grown))
+        parsed, players = source.open(r["source"]), kept.get(r["match_id"], [])
+        if isinstance(parsed, Exception) or not players:
+            failed.append(match_label(r["source"], r))
+            continue
+        names = parsed[0].get("team_names") or ["", ""]
+        match = dict(parsed[0], team_names=[r["team0"] or names[0], r["team1"] or names[1]])
+        try:
+            with session.stats() as db:
+                db.import_match(r["source"], match, files=source.round_files(r["source"]), players=players)
+        except NotAdded:
+            failed.append(match_label(r["source"], r))
+            continue
+        updated += 1
+        seasons |= _save_again(r["match_id"], match, players)
+    bar.empty()
+    has = "its replay has" if updated == 1 else "their replays have"
+    text = f"Updated {match_types.matches(updated)} with every round {has} now." if updated else "No matches were updated."
+    if seasons:
+        text += f" Saved to {', '.join(sorted(seasons))} too."
+    if failed:
+        text += f" Couldn't update {match_types.matches(len(failed))}: " + "; ".join(failed[:5]) + (
+            "…" if len(failed) > 5 else ".")
+    _note("warning" if failed else "success", text)
+
+
+def _save_again(match_id: str, match: dict, players: list[str]) -> set[str]:
+    """Save a match again, with every round it has now, to each season it was saved to: those seasons' names."""
+    session = Session()
+    if session.tracker_off:
+        return set()
+    with session.tracker() as tracker:
+        seasons = tracker.seasons_of(match_id)
+    for season in seasons:
+        with session.tracker(season) as tracker:
+            tracker.remove_match(match_id)
+            tracker.log_match(match, match_id=match_id, players=players)
+    return set(seasons)
+
+
 class HistoryTab(Tab):
     """The matches in your stats, newest first, and the ones an earlier version added to check."""
 
@@ -124,11 +212,13 @@ class HistoryTab(Tab):
             tracked = db.players_by_match()
             waiting = db.to_check()
             notes = db.notes()
+            found = db.round_files()
             if not rows and not waiting:
                 self.has_matches(db)
                 return
         if waiting:
             check_earlier(waiting)
+        missing_rounds(found)
         if rows:
             self.summary(rows, me)
             self.matches(rows, tracked, notes)
@@ -174,7 +264,7 @@ class HistoryTab(Tab):
                     "KOST %": st.column_config.NumberColumn(format="%d%%")})
 
     def matches(self, rows: list[dict], tracked: dict[str, list[str]], notes: dict[str, dict]) -> None:
-        rows = match_types.filtered(rows, "history")
+        rows = match_types.filtered(rows, "history", maps=True)
         table = []
         for r in rows:
             row = {"When": nice_time(r["played_at"]), "Map": r["map"] or "", "Type": r["type"] or "",

@@ -16,9 +16,9 @@ Tables (SQLite, in the same file as the season tracker's tables):
                    and who recorded the replay ("you")
     match_players  one per player per match: the scoreboard's numbers, EPS rating, won or lost
     round_players  one per player per round: operator, side, site, kills, died, round won
-    team_rounds    one per team per round: side, round won, bomb planted, whether the team was
-                   ever two or more players down, and whether it then got back to even numbers.
-                   Every round of a match counts for both
+    team_rounds    one per team per round: side, round won, bomb planted, who won the opening duel,
+                   whether the team was ever two or more players down, and whether it then got back
+                   to even numbers. Every round of a match counts for both
                    teams, so a player who disconnected doesn't take rounds away from their team.
     rosters        the teams built on the Team page: team name -> players
     match_types    what kind of match each is (Game day, Scrim, Practice...), its stage of the season and
@@ -129,6 +129,8 @@ CREATE TABLE IF NOT EXISTS team_rounds (
     planted  INTEGER NOT NULL,  -- the defuser was planted this round (by the attackers)
     man_down INTEGER NOT NULL,  -- this team was two or more players down at some point
     back_to_even INTEGER NOT NULL,  -- ...and then got back to the same number alive as the other team
+    opening  INTEGER,           -- the round's first death: 1 the other team's, 0 this team's; NULL no one died
+                                -- (or the match was added before data version 5)
     PRIMARY KEY (match_id, round, team)
 );
 
@@ -176,10 +178,10 @@ _INSERT_PLAYER = _insert("match_players", "match_id player_key player team won r
 _INSERT_ROUND = _insert("round_players", "match_id round player_key player team side operator site won kills "
                                          "died headshots assists entry_kill entry_death traded trade_kills "
                                          "planted defused kost clutch")
-_INSERT_TEAM_ROUND = _insert("team_rounds", "match_id round team side won planted man_down back_to_even")
+_INSERT_TEAM_ROUND = _insert("team_rounds", "match_id round team side won planted man_down back_to_even opening")
 # 2: team_rounds. 3: only confirmed matches and players; what an earlier version added on its own waits in review_*.
-# 4: match_types, filled from the notes' tags
-DATA_VERSION = 4
+# 4: match_types, filled from the notes' tags. 5: team_rounds.opening (the matches added before have none)
+DATA_VERSION = 5
 MATCH_TABLES = ("matches", "match_players", "round_players", "team_rounds")
 _PLAYER_TABLES = {"match_players", "round_players"}
 # how a round ends once the defuser is down, even when the kill feed missed the plant itself
@@ -264,11 +266,14 @@ def nice_day(stamp: str | None) -> str:
     return f"{d:%b} {d.day}" + (f", {d.year}" if d.year != datetime.now().year else "")
 
 
-def team_rounds(match: dict[str, Any]) -> list[tuple[int, int, str | None, int | None, int, int, int]]:
-    """(round, team, side, won, planted, man_down, back_to_even) for both teams in every round of a
-    match. Man down: while both teams still had someone alive, the team had two or more fewer
-    players alive than the other one (from the start, if it began a round short). Back to even:
-    after that, the two teams had the same number alive again, both still in the round."""
+def team_rounds(match: dict[str, Any]) -> list[tuple[int, int, str | None, int | None, int, int, int, int | None]]:
+    """(round, team, side, won, planted, man_down, back_to_even, opening) for both teams in every
+    round of a match. Man down: while both teams still had someone alive, the team had two or more
+    fewer players alive than the other one (from the start, if it began a round short). Back to
+    even: after that, the two teams had the same number alive again, both still in the round.
+    Opening: the round's first death decides the opening duel, as it does a player's entry kill and
+    death (metrics_engine): 1 for the team that didn't lose the player, 0 for the team that did (a
+    team kill or a fall too: it's that team that's a player down); None for both when no one died."""
     team_of = {p["name"]: p["team"] for p in match.get("players") or []}
     rows = []
     for index, rnd in enumerate(match.get("rounds") or [], 1):
@@ -285,8 +290,10 @@ def team_rounds(match: dict[str, Any]) -> list[tuple[int, int, str | None, int |
                     down[side] = down[side] or len(alive[side]) <= len(alive[1 - side]) - 2
 
         check()
+        first = None  # the team that lost the round's first player
         for event in rnd.get("events") or []:
             if event.get("type") == "death" and event.get("actor") in alive[0] | alive[1]:
+                first = team_of[event["actor"]] if first is None else first
                 alive[team_of[event["actor"]]].discard(event["actor"])
                 check()
             elif event.get("type") == "plant":
@@ -295,7 +302,7 @@ def team_rounds(match: dict[str, Any]) -> list[tuple[int, int, str | None, int |
         for team in (0, 1):
             rows.append((index, team, None if attack not in (0, 1) else ("attack" if team == attack else "defense"),
                          None if winner not in (0, 1) else int(winner == team), int(planted), int(down[team]),
-                         int(even[team])))
+                         int(even[team]), None if first is None else int(first != team)))
     return rows
 
 
@@ -317,12 +324,17 @@ class StatsDB:
                 # CREATE TABLE ... AS copies no keys: without this, every lookup by match scans the table
                 self._conn.execute(f"CREATE INDEX IF NOT EXISTS review_{table}_match ON review_{table} (match_id)")
             data = self._conn.execute("SELECT value FROM stats_meta WHERE key = 'data'").fetchone()
-            if not data or int(data[0]) < 3:  # filled on its own by an earlier version
+            version = int(data[0]) if data else 0
+            # 5 added team_rounds.opening (not to review_team_rounds: its matches are from before 3, with none)
+            if version < 5 and "opening" not in self._table_columns("team_rounds"):
+                self._conn.execute("ALTER TABLE team_rounds ADD COLUMN opening INTEGER")
+                del self._columns["team_rounds"]  # kept for _move: read again, with the new column
+            if version < 3:  # filled on its own by an earlier version
                 self._hold_unconfirmed()
-            if not data or int(data[0]) < 4:
+            if version < 4:
                 self._conn.execute("INSERT OR IGNORE INTO match_types SELECT match_id, CASE tag WHEN 'Official' THEN "
                                    "'Game day' ELSE tag END, '', '' FROM match_notes WHERE tag != ''")
-            if not data or int(data[0]) < DATA_VERSION:  # only then: every page (and the dock) opens the database
+            if version < DATA_VERSION:  # only then: every page (and the dock) opens the database
                 self._conn.execute("INSERT OR REPLACE INTO stats_meta VALUES ('data', ?)", (str(DATA_VERSION),))
 
     def close(self) -> None:
@@ -420,6 +432,30 @@ class StatsDB:
             self._conn.executemany(_INSERT_TEAM_ROUND, [(match_id, *row) for row in team_rounds(match)])
         return match_id
 
+    def without_openings(self) -> list[dict[str, Any]]:
+        """The matches added before opening duels were counted (data version 5): their rounds are saved, none with
+        an opening duel. Newest first, each with the replay folder (source) it was read from."""
+        return self.query(
+            "SELECT m.match_id, m.source, m.played_at, m.map FROM matches m"
+            " WHERE EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = m.match_id)"
+            " AND NOT EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = m.match_id AND r.opening IS NOT NULL)"
+            " ORDER BY m.played_at DESC, m.match_id")
+
+    def fill_openings(self, match_id: str, match: dict[str, Any]) -> int:
+        """Count the opening duels of match `match_id`, one of without_openings(), from its replay read again
+        (parser.parse_match's MatchData), and change nothing else: its players, picks and numbers stay as they
+        were confirmed. Returns how many of its rounds got one (0 when `match` is another match)."""
+        if str(match.get("match_id") or "") not in (match_id, "", "unknown"):
+            return 0
+        filled = set()
+        with self._conn:  # one transaction: all of the match's rounds or none
+            for index, team, *_, opening in team_rounds(match):
+                if opening is not None and self._conn.execute(
+                        "UPDATE team_rounds SET opening = ? WHERE match_id = ? AND round = ? AND team = ?"
+                        " AND opening IS NULL", (opening, match_id, index, team)).rowcount:
+                    filled.add(index)
+        return len(filled)
+
     def remove_match(self, *match_ids: str) -> None:
         """Take matches out of your stats (or out of the ones waiting to be checked), and their
         types and notes, all at once."""
@@ -462,6 +498,12 @@ class StatsDB:
     def types(self) -> list[str]:
         """The types your matches have, in MATCH_TYPES' order."""
         return self._in_use(TYPE_SQL, MATCH_TYPES)
+
+    def kind(self, match_id: str) -> list[str]:
+        """What you said match `match_id` was: the type, stage and league or tournament set for it, in that order
+        (only the ones set; [] for none, or for a match not in your stats)."""
+        row = self._conn.execute("SELECT type, stage, event FROM match_types WHERE match_id = ?", (match_id,)).fetchone()
+        return [v for v in (row or ()) if v]
 
     def stages(self) -> list[str]:
         """The stages your matches have, in the order a season plays them."""
@@ -537,6 +579,12 @@ class StatsDB:
             "SELECT player FROM match_players WHERE match_id = ? ORDER BY team, player COLLATE NOCASE",
             (row["match_id"],))]
         return found
+
+    def round_files(self) -> list[dict[str, Any]]:
+        """Every match's replay folder, the round files it was read from, its rounds and the score its replay ends on,
+        newest first: what Match History goes by to find matches missing rounds."""
+        return self.query("SELECT match_id, source, files, rounds, score0, score1, played_at, map, team0, team1"
+                          " FROM matches ORDER BY played_at DESC, match_id")
 
     def players_by_match(self) -> dict[str, list[str]]:
         """{match id: the players kept in it}, each match's in team order."""

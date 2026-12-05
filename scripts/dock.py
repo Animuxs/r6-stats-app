@@ -94,7 +94,8 @@ def latest_match_html(db, me: str | None, row: dict) -> str:
         result = {1: ("win", "WIN"), 0: ("loss", "LOSS")}.get(row["won"], ("draw", "DRAW"))
     else:
         result = ("draw", html.escape((row["team0"] or "Team A").upper()))
-    meta = " · ".join(html.escape(x) for x in (row["map"], row["match_type"], f"{row['rounds']} rounds") if x)
+    # the type you gave it ("Game day"), else what its replay says ("Custom game")
+    meta = " · ".join(html.escape(x) for x in (row["map"], row["type"], f"{row['rounds']} rounds") if x)
 
     rounds = db.round_results(row["match_id"], me if mine else None)
     out = [f'<div class="dk-kicker">Latest match · {html.escape(nice_time(row["played_at"]))}</div>',

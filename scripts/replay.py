@@ -1,11 +1,13 @@
 """Round replay: one match's rounds played back on the map (viewer/replay-viewer.js, through
 replay_view), every player a dot leaving a dotted trail, with the kill feed, full-round trails and
-heat maps of that match."""
+heat maps of that match. The match type, league or tournament, stage and map buttons narrow the list
+of matches."""
 
 from __future__ import annotations
 
 import streamlit as st
 
+import match_types
 import replay_view
 from tab import Tab
 from ui import md
@@ -20,9 +22,10 @@ class ReplayTab(Tab):
         source = self.session.replays
         if not replay_view.can_show(source):
             return
-        names = source.matches()
         with self.stats() as db:
             rows = replay_view.match_rows(db)
+        names = [r["source"] for r in match_types.filtered(replay_view.picker_rows(source, source.matches(), rows),
+                                                            "replay", maps=True)]
         opened = replay_view.open_match_name(names, self.session.last_match)
         name = st.selectbox("Match", names, index=names.index(opened) if opened else 0,
                             format_func=lambda n: source.label(n, rows.get(n)), key="replay_match")

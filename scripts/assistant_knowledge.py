@@ -100,7 +100,8 @@ GUIDE: list[Topic] = [
           "Every match can be a type (Game day, Scrim, Practice, Ranked, Casual or your own), a stage of the season "
           "(Regular season, Swiss stage, Play-ins, Playoffs: Finals...) and part of a **league or tournament**. Tick "
           "matches on **Match History** and pick **Set match type**, or set it when you add a match on the Dashboard. "
-          "Then one click shows just those on Match History and Team Analytics, and Ask and Charts understand them: "
+          "Then one click shows just those on Match History, Players, Operator Analytics, Team Analytics and the "
+          "Replays pages, and Ask and Charts understand them: "
           "“our record in playoffs”.",
           "history", ("My record in scrims", "Win rate by stage")),
     Topic("teams", "Team Analytics",
@@ -110,8 +111,8 @@ GUIDE: list[Topic] = [
           "- **Build a team**: type your players' names and see how the team does together, with each "
           "player's stats. Saved teams are known to Ask by name.\n"
           "- **Season teams**: the season tracker's teams.\n"
-          "- **Map pool**: each map's record, attack and defense win rates and best and worst sites, with a "
-          "veto hint.",
+          "- **Map pool**: each map's record, attack and defense win rates, opening duels won and best and worst "
+          "sites, with a veto hint.",
           "teams", ("Analyze my team", "What's my best map?")),
     Topic("operators", "Operator Analytics",
           ("operator analytics", "operators page", "operator stats", "site performance"),
@@ -246,13 +247,19 @@ GLOSSARY: list[Topic] = [
           "**Deaths traded** counts your deaths a teammate avenged: a high number means you're dying in places "
           "your team can cover."),
     Topic("situations", "Round situations", ("retake", "retakes", "post plant", "post-plant", "postplant",
-                                             "man down", "plant rate", "round situations"),
+                                             "man down", "plant rate", "round situations", "bounce back",
+                                             "momentum"),
           "The situations that decide rounds, counted once per round for your side:\n"
           "- **Plant rate**: attack rounds where the defuser got planted.\n"
           "- **Post-plant**: attack rounds won after planting.\n"
           "- **Retake**: defense rounds won after the other team planted.\n"
-          "- **Man down**: rounds your side went 2+ players down, how often it got back to even, and won anyway.\n\n"
-          "Ask “how often do we win after planting?” or “our retakes”, or see them on Team Analytics."),
+          "- **Man down**: rounds your side went 2+ players down, how often it got back to even, and won anyway.\n"
+          "- **Opening duel**: rounds your side won the first fight (the other team lost the first player), and "
+          "how often it won the round after winning it and after losing it.\n"
+          "- **After a lost round**: how often your side won the very next round (bouncing back), and after a won "
+          "one.\n\n"
+          "Ask “how often do we win after planting?”, “our retakes”, “do we win after the opening kill?” or “do we "
+          "bounce back after losing a round?”, or see them on Team Analytics."),
     Topic("hs", "Headshot %", ("headshot", "headshots", "hs", "headshot rate", "headshot percentage"),
           "**Headshot %** is the share of your kills that were headshots. 40–50% is typical; higher usually means "
           "good crosshair placement."),

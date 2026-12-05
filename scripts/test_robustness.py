@@ -163,7 +163,7 @@ class TestOddReplays(_Database):
         me.scoreboard_text(match, rows)
         me.leaderboard_rows(stats)
         me.round_player_rows(me.round_rows(match, stats))
-        me.rounds_text(match)
+        me.rounds_text(match, stats)
         me.running_scores(match)
         for player in stats.values():
             me.side_split(player.round_breakdown)
@@ -254,12 +254,14 @@ class TestReadingReplays(unittest.TestCase):
                 raise ReplayParseError("unsupported round")
             if path.name.endswith("R02.rec"):
                 raise ReplayParseError("corrupt")
-            return raw_round(int(path.stem[-2:]), A, B, [kill(90, "a1", "b1")])
+            return raw_round(int(path.stem[-2:]) - 1, A, B, [kill(90, "a1", "b1")])  # counted from 0
         with mock.patch.object(replay_parser, "_run_r6_dissect", side_effect=dissect):
             match, raw, warnings = replay_parser.parse_match(self.rounds(3))
         self.assertEqual(len(match["rounds"]), 2)
         self.assertIn("Whole-match parse failed", warnings[0])
         self.assertTrue(any("R02" in w for w in warnings))
+        # the round it couldn't read is missing from the stats; it isn't a download in parts
+        self.assertEqual(warnings[-1], "Round 2 of this match isn't in its replay, so the stats leave it out.")
 
     def test_a_match_with_no_round_that_reads(self):
         with mock.patch.object(replay_parser, "_run_r6_dissect", side_effect=ReplayParseError("corrupt")):
@@ -271,11 +273,54 @@ class TestReadingReplays(unittest.TestCase):
             replay_parser.parse_match([str(self.folder / "gone-R01.rec")])
 
     def test_one_round_file(self):
-        with mock.patch.object(replay_parser, "_run_r6_dissect", return_value=raw_round(1, A, B, [])):
+        with mock.patch.object(replay_parser, "_run_r6_dissect", return_value=raw_round(0, A, B, [])):
             match, _raw, warnings = replay_parser.parse_match(self.rounds(1))
             one, raw = replay_parser.parse_replay(self.rounds(1)[0])
         self.assertEqual((len(match["rounds"]), warnings), (1, []))
-        self.assertEqual((one, raw), (match, raw_round(1, A, B, [])))
+        self.assertEqual((one, raw), (match, raw_round(0, A, B, [])))
+
+    def read(self, files: list[int], numbers: list[int | None]) -> list[str]:
+        """parse_match's warnings for a match folder holding round files `files` (R01 = 1), which r6-dissect says are
+        the match's rounds `numbers` (counted from 0, as it does; None: it doesn't say)."""
+        folder = self.folder / "Match-2026-10-01_20-00-00-1"
+        folder.mkdir(exist_ok=True)
+        paths = []
+        for i in files:
+            paths.append(folder / f"Match-2026-10-01_20-00-00-1-R{i:02d}.rec")
+            paths[-1].write_bytes(b"round")
+        rounds = [raw_round(n, A, B, [kill(90, "a1", "b1")]) for n in numbers]
+        for r, n in zip(rounds, numbers):
+            if n is None:
+                del r["roundNumber"]
+        raw = {"rounds": rounds} if len(rounds) > 1 else rounds[0]
+        with mock.patch.object(replay_parser, "_run_r6_dissect", return_value=raw):
+            return replay_parser.parse_match([str(p) for p in paths])[2]
+
+    def test_rounds_missing_from_a_match(self):
+        """A match downloaded in parts with only some of them unzipped: the rounds that aren't there are named."""
+        parts = (" If you downloaded these replays in parts (Google Drive splits a big download into several zip "
+                 "files), unzip every part into the same folder.")
+        self.assertEqual(self.read([1, 3, 4, 7], [0, 2, 3, 6]),
+                         ["Rounds 2, 5 and 6 of this match aren't in its replay, so the stats leave them out." + parts])
+        self.assertEqual(self.read([4, 5, 9, 10], [3, 4, 8, 9]),  # no R01 either
+                         ["Rounds 1\u20133 and 6\u20138 of this match aren't in its replay, so the stats leave them out."
+                          + parts])
+        self.assertEqual(self.read([2], [1]), ["Round 1 of this match isn't in its replay, so the stats leave it out."
+                                               + parts])
+        # every round, or a match that ended early: nothing's missing that can be told
+        self.assertEqual(self.read([1, 2, 3], [0, 1, 2]), [])
+        self.assertEqual(self.read([1], [0]), [])
+        # an r6-dissect that doesn't number rounds: nothing to go by
+        self.assertEqual(self.read([1, 3], [None, None]), [])
+
+    def test_a_recording_that_started_partway_through_the_match(self):
+        """Its first file is round 1 of the recording but not of the match (say the lobby was remade at 2-0)."""
+        self.assertEqual(self.read([1, 2, 3], [2, 3, 4]), [
+            "This replay starts at round 3: rounds 1 and 2 were played before it began recording, so the stats leave "
+            "them out. If the game saved them as a replay of its own, that shows here as a separate match."])
+        late, gap = self.read([1, 2, 4], [1, 2, 4])
+        self.assertTrue(late.startswith("This replay starts at round 2: round 1 was played before it began recording"))
+        self.assertTrue(gap.startswith("Round 4 of this match isn't in its replay"))
 
     def test_finding_siege_in_every_steam_library_and_ubisoft_connect(self):
         programs, library = self.folder / "Program Files (x86)", self.folder / "D" / "SteamLibrary"

@@ -1,11 +1,14 @@
 """Heat maps: where players spent their time over several matches, by map, side, phase, round and
 player, with the time spent at each callout (viewer/replay-viewer.js, through replay_view). Pick
-the matches against one opponent to scout them, or your own to see your setups."""
+the matches against one opponent to scout them, or your own to see your setups; the match type,
+league or tournament, stage and map buttons narrow the list to your game days, one tournament, the
+playoffs, one map."""
 
 from __future__ import annotations
 
 import streamlit as st
 
+import match_types
 import replay_view
 from tab import Tab
 from ui import md
@@ -22,11 +25,15 @@ class HeatmapsTab(Tab):
         source = self.session.replays
         if not replay_view.can_show(source):
             return
-        names = source.matches()
         with self.stats() as db:
             rows = replay_view.match_rows(db)
+        shown, picked = match_types.pick(replay_view.picker_rows(source, source.matches(), rows), "heat", maps=True)
+        names = [r["source"] for r in shown]
+        # a picker of its own for each pick, so a click on Scrim starts from the newest scrims (one picker would keep
+        # only the matches chosen before that are scrims: often none)
         chosen = st.multiselect(f"Matches (up to {replay_view.MAX_HEAT_MATCHES})", names, default=names[:DEFAULT_MATCHES],
-                                max_selections=replay_view.MAX_HEAT_MATCHES, key="heat_matches",
+                                max_selections=replay_view.MAX_HEAT_MATCHES,
+                                key="heat_matches" + (f" · {picked}" if picked else ""),
                                 format_func=lambda n: source.label(n, rows.get(n)))
         if not chosen:
             st.info("Pick the matches to put on the heat maps: those against one opponent to scout them.")

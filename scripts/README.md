@@ -71,10 +71,15 @@ On the public website only **Upload** is offered: folder paths would read the
 web server's disk, so they're only available to someone on the same computer
 as the app.
 
-Below the scoreboards you'll find the downloads and a round-by-round section:
+Below the scoreboards you'll find the downloads, the matchups and a
+round-by-round section:
 
+- **Matchups**: every player against every enemy, with the kills each way
+  (3–1: the player on the left killed the one above three times and died to
+  them once), green where they came out ahead and red where they didn't.
 - **Rounds**: every round, with the side each team played (⚔ attack, ♜ defense),
-  who won, the score after the round, how it was won and the site.
+  who won, the score after the round, the opening duel (who killed whom first,
+  each name in its side's color), how it was won and the site.
 - **Each player's rounds**: their side, operator, whether their team won, K-D-A
   (a green dot if they survived, red if they died) and highlights: multikills
   (2K to ACE), entry kills and deaths, trade kills, traded deaths, plants,
@@ -118,22 +123,34 @@ Dashboard:
   it's trending up or down, personal bests down to the best single round, best
   maps, top operators, attack vs defense), or two
   players side by side under **Compare with**: who's ahead on each stat, and
-  their record as teammates and against each other. **Goals** on a profile: pick
-  a stat and a target ("K/D 1.20") and see how the last 10 matches measure up;
-  ask the assistant "my goals" too.
+  their record as teammates and against each other. The **match type**,
+  **league or tournament**, **stage** and **map** buttons keep all of it to those
+  matches: a player's game days, one tournament, the playoffs, one map. **Goals**
+  on a profile: pick a stat and a target ("K/D 1.20") and see how the last 10
+  matches measure up; ask the assistant "my goals" too.
   **Player card** downloads a profile as a PNG in your Team Theme's color, to
   post in a team chat.
 - **The assistant**: the **Assistant** button in the bottom-right corner of every
   page opens a chat (see below). Turn it off with the **Assistant** switch in the
   sidebar.
 - **Match History**: every match you've added, newest first, with your record,
-  K/D and EPS, who it was against, and who's **Tracked** in each. Tick a match to open its
+  K/D and EPS, who it was against, and who's **Tracked** in each. The buttons
+  above it keep the list to one match type, tournament, stage or map. Tick a match to open its
   scoreboards on the Dashboard, to remove it from your stats, or to write a note
   and link its video. Notes stay when a match is added again and go when it's
   removed. Below the list, **Session recap** groups the
   matches played in one sitting (less than 4 hours apart): your record that
   session, each match, and every player's numbers over it, with the top EPS
   named. Pick an earlier session from its list.
+- **Missing rounds**: when a match's replay doesn't have all its rounds, the
+  Dashboard says which ones (rounds 2, 5 and 6, say), and Match History lists the
+  matches in your stats whose score says more rounds were played than they have.
+  A replay downloaded in parts (Google Drive splits a big download into several
+  zip files) is missing the rounds in the parts not unzipped: unzip every part
+  into the same folder, open it, and **Update** on Match History reads again, in
+  one click, every match whose replay has more rounds now, with the same players,
+  match type and notes, and in the seasons it's saved to. A replay that began
+  recording partway through its match says so: the rounds before can't be added.
 - **Match types**: tick any number of matches on Match History (or rows on Team
   Analytics) and pick **Set match type** to say what they were: a **type** (Game
   day, Scrim, Practice, Ranked, Casual), a **stage** of the season (Regular
@@ -141,7 +158,8 @@ Dashboard:
   **league or tournament** they were for. Type a name of your own for any of
   them. The event is never guessed from the date, so a tournament played during a
   league stays separate. The Dashboard asks too when you add a match. Then
-  one click on Match History, a team, a season or the map pool shows just those,
+  one click on Match History, Players, Operator Analytics, the Replays pages, a team,
+  a season or the map pool shows just those,
   and Ask and Charts understand them ("our record in playoffs", "win rate by stage").
 - **A season, any way you like**: Build a team and Season teams list the whole
   season by day, match type, stage, league or tournament, opponent, map, month or
@@ -156,6 +174,13 @@ Dashboard:
   - **the team's own stats**, never its players' numbers added together:
     - maps played, map record, and rounds won and lost. A round counts once for
       the whole team, even if a player disconnected during it;
+    - **opening duel**: how often the team wins the round's first fight (the
+      team that loses the round's first player loses it), and how often it
+      then wins the round, after winning the duel and after losing it. Matches
+      added by an earlier version count theirs with one click on **Count**
+      under the table, which reads their replays again and changes nothing else;
+    - **after a won or lost round**: how often the team won the very next
+      round of the map: its momentum, and how well it bounces back;
     - **man down**: how often the team went two or more players down, and of
       those rounds, how often it got back to even numbers (win or lose) and
       how often it won;
@@ -177,12 +202,14 @@ Dashboard:
   season's totals are worked out again without it. Teams you've tracked show
   up here before any of their matches are saved.
 - **Team Analytics > Map pool**: how you, or a team you built, do on each map:
-  maps played and record, round win % overall and on attack and defense, and
-  the bomb sites won most and least often on each side (a site needs 3+ rounds
-  on a side to be called best or worst). Its strongest and weakest maps (2+ maps
-  played) help with a veto, and **Sites on** breaks one map down site by site.
+  maps played and record, round win % overall and on attack and defense, the
+  opening duels won (the round's first fight), and the bomb sites won most and
+  least often on each side (a site needs 3+ rounds on a side to be called best
+  or worst). Its strongest and weakest maps (2+ maps played) help with a veto,
+  and **Sites on** breaks one map down site by site.
 - **Operator Analytics**: each operator's rounds, round win rate, K/D, KPR and
-  headshot rate over **All matches** (for any player), or picks and site win
+  headshot rate over **All matches** (for any player; the match type, league or
+  tournament, stage and map buttons keep it to those matches), or picks and site win
   rates for every player in **This match** (the Dashboard's match, or your
   newest one).
 - **Replays > Round replay**: a match's rounds played back on the map, from
@@ -195,6 +222,10 @@ Dashboard:
 - **Replays > Heat maps**: where players spent their time over up to 10
   matches, by map, team, side, phase, round and player, with the time spent at
   each callout. Pick the matches against one opponent to scout them.
+  On both Replays pages the **match type**, **league or tournament**, **stage**
+  and **map** buttons narrow the list of matches: your game days, one tournament,
+  the playoffs, one map. A match not in your stats yet goes by what its replay
+  says (Ranked, Unranked, Quick Match or Custom game, and its map).
   Bank, Clubhouse, Fortress, Kafe, Nighthaven and Villa are drawn on their floor
   plans, and other maps on a 5 m grid (see `viewer/README.md`).
 
@@ -221,8 +252,9 @@ a sentence, a table (downloadable as CSV) and, for trends and rankings, a chart.
 It understands:
 
 - **stats**: K/D, kills, deaths, assists, EPS, KPR, headshot %, KOST, survival,
-  entry kills and deaths, clutches, multikills, aces, trades, plants, defuses,
-  win rate, wins and losses;
+  entry kills and deaths and the opening duel ("who wins the first fight", "who
+  dies first"), clutches, multikills, aces, trades, plants, defuses, win rate,
+  wins and losses;
 - **who**: you (the player who recorded the replays), any player by name or
   part of it ("Paltry" for Paltry.FBRD; typos are forgiven), your teammates,
   your opponents, everyone, or a team you built;

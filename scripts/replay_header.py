@@ -1,6 +1,6 @@
-"""What a replay says about its match before it's read: the map and the two team names, from the plain
-text a round file starts with. It takes a few KB of one file, so the match pickers can name every match
-in a replay folder without running r6-dissect on it."""
+"""What a replay says about its match before it's read: the map, the two team names and the kind of match,
+from the plain text a round file starts with. It takes a few KB of one file, so the match pickers can name
+(and sort by match type) every match in a replay folder without running r6-dissect on it."""
 
 from __future__ import annotations
 
@@ -23,6 +23,8 @@ MAPS = {
     418126004176: "Consulate", 409325881472: "Villa", 423767322185: "Tower", 398899676157: "Fortress",
     436375283234: "Coastline",
 }
+# the match types of dissect/header.go, named as parser.py names them ("Standard" was Unranked's name until Y10S2)
+MATCH_TYPES = {1: "Quick Match", 2: "Ranked", 3: "Custom game", 4: "Custom game", 8: "Unranked", 9: "Unranked"}
 
 
 def _text(head: bytes, key: str) -> str:
@@ -36,9 +38,16 @@ def _text(head: bytes, key: str) -> str:
     return head[at + 8:at + 8 + min(size, 64)].decode("utf-8", "replace").strip()
 
 
+def _named(head: bytes, key: str, names: dict[int, str]) -> str:
+    """The name of the header's number for `key`: "" without one, or for a number it doesn't know (a new map)."""
+    number = _text(head, key)
+    return names.get(int(number), "") if number.isascii() and number.isdigit() else ""
+
+
 @lru_cache(maxsize=4096)  # a round file's header never changes
 def read(path: str) -> dict:
-    """{"map": name or "", "teams": [name, name]} of one round file; {} when it has no plain header."""
+    """{"map": name or "", "teams": [name, name], "match_type": "Ranked", "Custom game"... or ""} of one round
+    file; {} when it has no plain header."""
     try:
         with open(path, "rb") as f:
             head = f.read(HEADER_BYTES)
@@ -46,6 +55,5 @@ def read(path: str) -> dict:
         return {}
     if not head.startswith(MAGIC):
         return {}
-    world = _text(head, "worldid")
-    return {"map": MAPS.get(int(world), "") if world.isascii() and world.isdigit() else "",
-            "teams": [_text(head, "teamname0"), _text(head, "teamname1")]}
+    return {"map": _named(head, "worldid", MAPS), "teams": [_text(head, "teamname0"), _text(head, "teamname1")],
+            "match_type": _named(head, "matchtype", MATCH_TYPES)}

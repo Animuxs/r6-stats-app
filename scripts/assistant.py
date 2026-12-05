@@ -140,11 +140,22 @@ _STREAK = re.compile(r"\bstreaks?\b|\bin a row\b|\bstraight (wins|losses)\b")
 # "how was September?", "how was last week?": your stats over that time
 _HOW_WAS = re.compile(r"^how (was|were|is|has been|have been) (?P<period>(this|last|the past|past) (week|weekend|month|year)|"
                       r"(this|last) (season)|today|yesterday|" + _MONTH + r")\W*$")
+# a round after its opening duel: "how often do we win after the opening kill?", "when we lose the first duel"
+# (not "my opening duel %": that's a player's, and Ask's)
+_OPENING = re.compile(r"\b(after|when|once) ((we|i) )?((win|won|lose|lost|get|got|take|took|winning|losing|getting|"
+                      r"taking) )?((the|an?) )?(opening|first) (kills?|duels?|picks?|blood|deaths?|fights?)\b")
+# the round after a won or lost one: "do we bounce back after losing a round?", "our momentum", "after a lost round"
+_MOMENTUM = re.compile(r"\b(bounc(e|es|ed|ing) back|momentum|tilt(s|ed|ing)?|(after|when) (we |i )?(los(e|ing)|lost|"
+                       r"drop(s|ped|ping)?|win(ning)?|won|tak(e|ing)|took) (a|one|the (last|previous)) rounds?|"
+                       r"after (a|one) (lost|won|losing|winning) rounds?|round after (a|one) (loss|win))\b")
+_AFTER_WIN = re.compile(r"\b((after|when) (we |i )?(win(ning)?|won|tak(e|ing)|took)|after (a|one) (won|winning)|"
+                        r"round after (a|one) win)\b")  # ...the round after a won one, asked about first
 # the round situations a team's stats cover: "how often do we win after planting?", "our retake %"
 _SITUATION = re.compile(r"\b(post ?plants?|after (we|i) plant(ed)?|when (we|i) plant(ed)?|once (we|i) plant(ed)?|"
                         r"retakes?|retaking|after (they|the enemy|the other team) plant(ed)?|plant (rate|%|percent\w*)|"
                         r"how often (do|did) (we|i) plant|man ?down|men down|down (a|one|two|2) (players?|men|man)|"
-                        r"player disadvantage|outnumbered|stop(ped)? the plant|deny the plant|situations?)\b")
+                        r"player disadvantage|outnumbered|stop(ped)? the plant|deny the plant|situations?)\b|"
+                        + _OPENING.pattern + "|" + _MOMENTUM.pattern)
 _HOW_TO = re.compile(r"^(how (do|can|to)|where|what is|what's|what does|is there)\b")  # about the app, not the stats
 # a sitting's recap: "how did I do last night?", "recap tonight", "my last session" (not "who do we play tonight?",
 # nor "how many kills did I get last night?": that's a stat, from that evening)
@@ -396,6 +407,16 @@ def analyze_team(db: StatsDB, vocab: Vocab, team: str) -> Reply:
     judge("Man-down comebacks", rate(s["man_down_even"], s["man_down"]), 40, 20,
           "Two players down usually means a lost round: play for trades so one death doesn't become two.",
           s["man_down"])
+    openings = s["first_blood"] + s["first_death"]
+    judge("Opening duels won", rate(s["first_blood"], openings), 55, 45,
+          "The other team gets the first pick too often: drone before taking an early fight, and peek in pairs so "
+          "the first fight is a trade, not a free kill.", openings)
+    judge("Rounds won after winning the opening duel", rate(s["first_blood_won"], s["first_blood"]), 75, 55,
+          "A player up, rounds still get away: slow down, play the numbers and trade together instead of chasing "
+          "kills.", s["first_blood"])
+    judge("Rounds won right after a lost one", rate(s["after_loss_won"], s["after_loss"]), 50, 35,
+          "One lost round tends to become two: use the break between rounds to say what went wrong and change "
+          "the plan, rather than run the same thing again.", s["after_loss"])
     round_win = rate(s["rounds_won"], s["rounds_won"] + s["rounds_lost"])
     report = team_report(db, team, least)
     players = sorted((p for p in report["players"] if p.get("eps") is not None), key=lambda p: -p["eps"])
@@ -573,9 +594,13 @@ def _last_played(question: str, db: StatsDB, vocab: Vocab, first: bool = False, 
 
 
 def _situations(text: str, db: StatsDB, vocab: Vocab, q: Query | None = None) -> Reply:
-    """How your side does in the situations that decide rounds: post-plant, retakes, man down. Your saved team's
-    matches if you have one (like Team Analytics), else your side of every match you're in; kept to the
-    question's map, opponent, dates, match type, tag or last N matches."""
+    """How your side does in the situations that decide rounds: post-plant, retakes, man down, the opening duel,
+    and the round after a won or lost one. Your saved team's matches if you have one (like Team Analytics), else
+    your side of every match you're in; kept to the question's map, opponent, dates, match type, tag or last N
+    matches."""
+    # "when we lose the opening duel", "after we lose a round": the duel or the round lost, not the match
+    if q and (_OPENING.search(text) or _MOMENTUM.search(text)):
+        q = replace(q, won=None)
     team = _my_team(vocab, db)
     if team:
         players, need, who = vocab.rosters[team], min(3, len(vocab.rosters[team])), team
@@ -600,6 +625,9 @@ def _situations(text: str, db: StatsDB, vocab: Vocab, q: Query | None = None) ->
     def pct(part: int, whole: int) -> str:
         return f"{fmt(rate(part, whole), 'pct')} ({part} of {whole})" if whole else "— (no rounds yet)"
 
+    openings = s["first_blood"] + s["first_death"]
+    after = {"lost": pct(s["after_loss_won"], s["after_loss"]), "won": pct(s["after_win_won"], s["after_win"])}
+    first, then = ("won", "lost") if _AFTER_WIN.search(text) else ("lost", "won")
     lines = {
         "plant": f"On attack, {who} planted in {pct(s['plants'], s['attack_rounds'])} of rounds.",
         "post": f"After planting, {who} won {pct(s['post_plant_won'], s['post_plant'])}.",
@@ -608,6 +636,11 @@ def _situations(text: str, db: StatsDB, vocab: Vocab, q: Query | None = None) ->
         "retake": f"After the other team planted, {who} won {pct(s['retakes_won'], s['retakes'])} (retakes).",
         "down": f"Down 2+ players, {who} got back to even in {pct(s['man_down_even'], s['man_down'])} and won "
                 f"{pct(s['man_down_won'], s['man_down'])}.",
+        "opening": f"{who} won the opening duel in {pct(s['first_blood'], openings)} of rounds and went on to win "
+                   f"{pct(s['first_blood_won'], s['first_blood'])} of those; after losing it, {who} won "
+                   f"{pct(s['first_death_won'], s['first_death'])}." if openings else
+                   f"{who} has no opening duels counted yet.",
+        "momentum": f"After a {first} round, {who} won the next {after[first]}; after a {then} round, {after[then]}.",
     }
     if re.search(r"\bretak|after (they|the enemy|the other team) plant", text):
         order = ["retake", "stop"]
@@ -619,18 +652,31 @@ def _situations(text: str, db: StatsDB, vocab: Vocab, q: Query | None = None) ->
         order = ["stop", "retake"]
     elif re.search(r"\b(man ?down|men down|down (a|one|two|2)|disadvantage|outnumbered)", text):
         order = ["down"]
-    else:
-        order = ["plant", "post", "stop", "retake", "down"]
+    elif _OPENING.search(text):
+        order = ["opening"]
+    elif _MOMENTUM.search(text):
+        order = ["momentum"]
+    else:  # the opening duel too once there are any (none in the matches added before they were counted)
+        order = ["plant", "post", "stop", "retake", "down"] + (["opening"] if openings else []) + ["momentum"]
     rows = [{"Situation": name, "%": rate(part, whole), "Rounds": f"{part} of {whole}"} for name, part, whole in (
         ("Attack: planted the defuser", s["plants"], s["attack_rounds"]),
         ("Attack: won after planting", s["post_plant_won"], s["post_plant"]),
         ("Defense: stopped the plant", s["defense_rounds"] - s["enemy_plants"], s["defense_rounds"]),
         ("Defense: won after their plant", s["retakes_won"], s["retakes"]),
         ("Man down: got back to even", s["man_down_even"], s["man_down"]),
-        ("Man down: won the round anyway", s["man_down_won"], s["man_down"]))]
+        ("Man down: won the round anyway", s["man_down_won"], s["man_down"]),
+        ("Opening duel: won it", s["first_blood"], openings),
+        ("Opening duel won: won the round", s["first_blood_won"], s["first_blood"]),
+        ("Opening duel lost: won the round anyway", s["first_death_won"], s["first_death"]),
+        ("After a won round: won the next", s["after_win_won"], s["after_win"]),
+        ("After a lost round: won the next", s["after_loss_won"], s["after_loss"]))]
     for r in rows:
         r["%"] = None if r["%"] is None else round(r["%"])
     note = "" if team else " Save your team on Team Analytics to count just its matches."
+    if "opening" in order and s["maps_without_openings"]:
+        older = s["maps_without_openings"]
+        note += (f" {_plural(older, 'match')} here {'was' if older == 1 else 'were'} added before opening duels "
+                 f"were counted: count {'its' if older == 1 else 'theirs'} in one click on Team Analytics.")
     span = f"your last {_plural(q.last_matches, 'match')}" if q and q.last_matches else _plural(s["maps"], "match")
     head = f"Over {span}{where}: " if ids is not None else ""
     return Reply(head + " ".join(_cap(lines[k]) for k in order) + note, "stats", rows=rows, columns=["Situation", "%", "Rounds"],

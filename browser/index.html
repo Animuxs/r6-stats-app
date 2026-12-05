@@ -101,6 +101,7 @@ td.eps { color:var(--accent); font-weight:700; }
 .side.attack { color:var(--atk); border-color:rgba(232,146,74,.5); background:rgba(232,146,74,.1); }
 .side.defense { color:var(--def); border-color:rgba(106,164,221,.5); background:rgba(106,164,221,.1); }
 .won-tag { margin-left:6px; font:700 9px var(--mono); color:var(--accent); }
+.duel b { font-weight:600; } .duel .attack { color:var(--atk); } .duel .defense { color:var(--def); }
 .exports { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .copied { font:500 12px var(--mono); color:var(--pos); }
 
@@ -496,7 +497,8 @@ body.matchday-off #matchday-panel {display:none;}
       }
       step("read", "done");
       step("stats", "doing");
-      const report = JSON.parse(bridge.analyze(parsed.json, JSON.stringify(parsed.warnings || [])));
+      const report = JSON.parse(bridge.analyze(parsed.json, JSON.stringify(parsed.warnings || []),
+                                               JSON.stringify(files.map((f) => f.file.name))));
       step("stats", "done");
       // the rounds actually read: a round that couldn't be is listed in the report's warnings
       renderReport(report, { label: matchLabel(key, { length: report.match.rounds }), demo: false });
@@ -573,9 +575,26 @@ body.matchday-off #matchday-panel {display:none;}
     const rows = report.rounds.map((r) => {
       const side = (team) => r.attack === team ? "attack" : r.defense === team ? "defense" : null;
       const cell = (team) => `${sideBadge(side(team))}${r.winner === team ? '<span class="won-tag">WIN</span>' : ""}`;
-      return `<tr><td class="mono">${r.round}</td><td>${cell(t0)}</td><td>${cell(t1)}</td><td class="mono">${r.score[0]}–${r.score[1]}</td><td>${esc(r.win_condition || "—")}</td><td>${esc(r.site || "—")}</td></tr>`;
+      // the opening duel (metrics_engine.opening_duels), each name in the color of its side
+      const sides = Object.fromEntries(r.players.map((p) => [p.player, p.side]));
+      const named = (player) => `<b class="${sides[player] || ""}">${esc(player)}</b>`;
+      const duel = r.opening_duel ? (r.opening_duel.killer ? `${named(r.opening_duel.killer)} killed ${named(r.opening_duel.victim)}` : `${named(r.opening_duel.victim)} died`) : "—";
+      return `<tr><td class="mono">${r.round}</td><td>${cell(t0)}</td><td>${cell(t1)}</td><td class="mono">${r.score[0]}–${r.score[1]}</td><td class="duel">${duel}</td><td>${esc(r.win_condition || "—")}</td><td>${esc(r.site || "—")}</td></tr>`;
     }).join("");
-    return `<div class="table-wrap"><table><caption>Round by round</caption><thead><tr><th scope="col">Round</th><th scope="col">${esc(t0)}</th><th scope="col">${esc(t1)}</th><th scope="col">Score</th><th scope="col">How it was won</th><th scope="col">Site</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return `<div class="table-wrap"><table><caption>Round by round</caption><thead><tr><th scope="col">Round</th><th scope="col">${esc(t0)}</th><th scope="col">${esc(t1)}</th><th scope="col">Score</th><th scope="col">Opening duel</th><th scope="col">How it was won</th><th scope="col">Site</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  function matchupsTable(report) {
+    // every player against every enemy (metrics_engine.kills_between): the kills each way
+    const [t0, t1] = report.match.team_names;
+    const kills = new Map(report.matchups.map(([killer, victim, n]) => [`${killer}\u0000${victim}`, n]));
+    const of = (a, b) => kills.get(`${a}\u0000${b}`) || 0;
+    const [side, across] = [0, 1].map((t) => report.rows.filter((r) => r.Team === t).map((r) => r.Player));
+    const head = across.map((p) => `<th scope="col">${esc(p)}</th>`).join("");
+    const body = side.map((mine) => `<tr><td class="player">${esc(mine)}</td>${across.map((theirs) => {
+      const got = of(mine, theirs), gave = of(theirs, mine), tone = got > gave ? " pos" : got < gave ? " neg" : got ? "" : " dim";
+      return `<td class="mono${tone}">${got}–${gave}</td>`;
+    }).join("")}</tr>`).join("");
+    return `<div class="table-wrap"><table><caption>Matchups</caption><thead><tr><th scope="col">${esc(t0)} ↓ · ${esc(t1)} →</th>${head}</tr></thead><tbody>${body}</tbody></table></div><p class="dim" style="font-size:.85rem">The kills each way between two players on opposite teams: <b>3–1</b> means the player on the left killed the one above three times and died to them once.</p>`;
   }
   let current = null;
   function renderReport(report, { label, demo }) {
@@ -602,6 +621,7 @@ body.matchday-off #matchday-panel {display:none;}
       </div>
       <div class="scorecard"><div class="team">${esc(t0)}</div><div class="score">${s0}<i>:</i>${s1}<span class="pill">${esc(m.map)} · ${m.rounds} round${m.rounds === 1 ? "" : "s"}</span></div><div class="team">${esc(t1)}</div></div>
       ${[0, 1].map((t) => { const rows = report.rows.filter((r) => r.Team === t); return rows.length ? scoreboard(m.team_names[t], m.final_score[t] > m.final_score[1 - t], rows) : ""; }).join("")}
+      ${report.matchups.length ? matchupsTable(report) : ""}
       ${report.rounds.length ? roundsTable(report) : ""}
       <div class="exports">
         <span class="dim" style="font-size:.85rem">Copy it:</span>

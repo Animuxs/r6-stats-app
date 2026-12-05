@@ -5,6 +5,7 @@ edition's Replays section (browser/build.py bundling the same viewer and maps)."
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import os
@@ -22,10 +23,14 @@ from streamlit.testing.v1 import AppTest
 import app_info
 import parse_cache
 import parser as replay_parser
+import replay_header
 import replay_view
 import season_stats
 import sources
 from parser import ReplayParseError
+from sample_data import SAMPLE_MATCH
+from stats_db import StatsDB
+from test_replay_header import round_file
 
 SCRIPTS = Path(__file__).parent
 SNEAKY = "</script><img src=x onerror=alert(1)> &amp;"
@@ -386,8 +391,9 @@ class TestViewerPage(unittest.TestCase):
 class TestReplayPages(unittest.TestCase):
     """The two pages with a match's replays opened: the viewer is on them."""
 
-    def start(self, page: str, parse=None, state: dict | None = None) -> AppTest:
-        """`page` with five matches' replays opened, or with `state` in the session instead."""
+    def start(self, page: str, parse=None, state: dict | None = None, run: bool = True) -> AppTest:
+        """`page` with five matches' replays opened, or with `state` in the session instead; run, or not yet, for a
+        test to write round files or add matches before the page first reads them."""
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder, True)
         parse = parse or (lambda paths: (viewer_data(), ["odd"]))
@@ -407,7 +413,7 @@ class TestReplayPages(unittest.TestCase):
                   "groups": {n: [str(folder / f"{n}-R01.rec")] for n in names}}
         for key, value in ({"source": source} if state is None else state).items():
             at.session_state[key] = value
-        return at.run()
+        return at.run() if run else at
 
     def viewers(self, at: AppTest) -> list[str]:
         return [str(e.proto) for e in at.get("iframe")]
@@ -430,6 +436,70 @@ class TestReplayPages(unittest.TestCase):
         self.assertIn("corrupt", at.warning[0].value)
         at.multiselect(key="heat_matches").set_value([]).run()
         self.assertEqual(self.viewers(at), [])
+
+    def test_the_match_type_buttons_narrow_the_pickers(self):
+        """A match in your stats is the type and tournament you said, and one not added yet the kind of match its
+        replay says it is. On Heat maps each pick starts from its newest matches."""
+        at = self.start("heatmaps.py")
+        groups = at.session_state["source"]["groups"]
+        names = sorted(groups, reverse=True)  # newest first, as the pickers list them
+        self.assertEqual(at.multiselect(key="heat_matches").value, names[:3])
+        self.assertEqual(len(at.get("button_group")), 0, "nothing to tell apart yet: no buttons")
+        Path(groups[names[4]][0]).write_bytes(round_file(matchtype="2"))
+        replay_header.read.cache_clear()  # read before there was a file
+        with StatsDB() as db:
+            for i, kind in ((0, "Scrim"), (2, "Game day"), (3, "Scrim")):
+                db.import_match(names[i], {**copy.deepcopy(SAMPLE_MATCH), "match_id": f"m{i}"}, files=1)
+                db.set_type([f"m{i}"], kind, event="Spring League" if i == 0 else None)
+        at.run()
+        self.assertEqual(at.pills(key="heat_types").options, ["Game day", "Scrim", "Ranked", "No type"])
+        self.assertEqual(at.pills(key="heat_events").options, ["Spring League", "No league or tournament"])
+        for kind, shown in (("Scrim", [names[0], names[3]]), ("Ranked", [names[4]]), (None, names[:3])):
+            at.pills(key="heat_types").set_value(kind).run()
+            self.assertFalse(at.exception)
+            self.assertEqual(at.multiselect(key="heat_matches" + (f" · {kind}" if kind else "")).value, shown, kind)
+            self.assertEqual(len(self.viewers(at)), 1)
+        at.pills(key="heat_events").set_value("Spring League").run()
+        self.assertEqual(at.multiselect(key="heat_matches · Spring League").value, [names[0]])
+
+        at = self.start("replay.py")
+        groups = at.session_state["source"]["groups"]
+        names = sorted(groups, reverse=True)
+        with StatsDB() as db:
+            db.import_match(names[2], {**copy.deepcopy(SAMPLE_MATCH), "match_id": "game-day"}, files=1)
+            db.set_type(["game-day"], "Game day")
+        at.run()
+        self.assertEqual(at.selectbox(key="replay_match").value, names[0])
+        at.pills(key="replay_types").set_value("Game day").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.selectbox(key="replay_match").value, names[2])
+        self.assertEqual(len(self.viewers(at)), 1)
+
+    def test_the_map_buttons(self):
+        """A match in your stats is on the map it was played on, and one not added yet on the map its replay says."""
+        bank, villa, chalet = "355496559878", "409325881472", "259816839773"
+        for page, key in (("heatmaps.py", "heat"), ("replay.py", "replay")):
+            with self.subTest(page=page):
+                # all of it before the page first runs: a test can't pick a match whose name changed since
+                at = self.start(page, run=False)
+                groups = at.session_state["source"]["groups"]
+                names = sorted(groups, reverse=True)
+                for i, world in ((0, villa), (1, villa), (2, chalet), (3, bank)):
+                    Path(groups[names[i]][0]).write_bytes(round_file(worldid=world))
+                with StatsDB() as db:  # on Bank in your stats, whatever its replay's first round says
+                    db.import_match(names[0], {**copy.deepcopy(SAMPLE_MATCH), "match_id": "m0"}, files=1)
+                at.run()
+                self.assertEqual(at.pills(key=f"{key}_maps").options, ["Bank", "Chalet", "Villa", "Map not known"])
+                for where, shown in (("Villa", [names[1]]), ("Bank", [names[0], names[3]]),
+                                     ("Map not known", [names[4]])):
+                    at.pills(key=f"{key}_maps").set_value(where).run()
+                    self.assertFalse(at.exception)
+                    if key == "heat":  # each pick starts from its newest matches
+                        self.assertEqual(at.multiselect(key=f"heat_matches · {where}").value, shown, where)
+                    else:  # the newest of them, of these
+                        picker = at.selectbox(key="replay_match")
+                        self.assertEqual((picker.value, len(picker.options)), (shown[0], len(shown)), where)
+                    self.assertEqual(len(self.viewers(at)), 1)
 
     def test_a_match_that_wont_read(self):
         at = self.start("replay.py", lambda paths: (_ for _ in ()).throw(ReplayParseError("corrupt")))
