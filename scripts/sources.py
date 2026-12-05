@@ -434,6 +434,10 @@ class ReplaySource(ABC):
         """The kind of match `name`'s replay says it is ("Ranked", "Custom game"...) without reading it, or None."""
         return None
 
+    def map_name(self, name: str) -> str | None:
+        """The map `name`'s replay says it was played on, without reading it, or None."""
+        return None
+
     def describe(self, name: str, row: dict | None) -> str:
         """label(), in the Dashboard's picker: it says which matches are added already."""
         return self.label(name, row) + (" · ✓ added" if row else "")
@@ -469,6 +473,9 @@ class LoadedSource(ReplaySource):
 
     def match_type(self, name: str) -> str | None:
         return self._header(name).get("match_type") or None
+
+    def map_name(self, name: str) -> str | None:
+        return self._header(name).get("map") or None
 
     def open(self, name: str):
         return parse(self.state, name)

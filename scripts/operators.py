@@ -1,6 +1,6 @@
 """Operator Analytics: how each operator does, over all of a player's matches (from the stats
-database; the match type, league or tournament and stage buttons keep it to some of them) or in the
-match open on the Dashboard."""
+database; the match type, league or tournament, stage and map buttons keep it to some of them) or in
+the match open on the Dashboard."""
 
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ class OperatorsTab(Tab):
             keys = sorted(players, key=lambda k: (k != (me or "").casefold(), players[k].casefold()))
             player = st.selectbox("Player", keys,
                                   format_func=lambda k: players[k] + (" (you)" if players[k] == me else ""))
-            ids, picked = match_types.scope(db.team_matches([player], 1), "operators")
+            ids, picked = match_types.scope(db.team_matches([player], 1), "operators", maps=True)
             sides = operator_sides(db, player)  # an operator's side is the same in every match
             table = [{"Operator": r["Operator"], "Side": sides.get(r["Operator"], ""),
                       **{k: v for k, v in r.items() if k != "Operator"}} for r in operator_table(db, player, ids)]

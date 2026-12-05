@@ -1,7 +1,8 @@
 """Heat maps: where players spent their time over several matches, by map, side, phase, round and
 player, with the time spent at each callout (viewer/replay-viewer.js, through replay_view). Pick
 the matches against one opponent to scout them, or your own to see your setups; the match type,
-league or tournament and stage buttons narrow the list to your game days, one tournament, the playoffs."""
+league or tournament, stage and map buttons narrow the list to your game days, one tournament, the
+playoffs, one map."""
 
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ class HeatmapsTab(Tab):
             return
         with self.stats() as db:
             rows = replay_view.match_rows(db)
-        shown, picked = match_types.pick(replay_view.picker_rows(source, source.matches(), rows), "heat")
+        shown, picked = match_types.pick(replay_view.picker_rows(source, source.matches(), rows), "heat", maps=True)
         names = [r["source"] for r in shown]
         # a picker of its own for each pick, so a click on Scrim starts from the newest scrims (one picker would keep
         # only the matches chosen before that are scrims: often none)

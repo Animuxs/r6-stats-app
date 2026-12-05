@@ -417,6 +417,13 @@ class TestAnalyticsPages(unittest.TestCase):
         at = with_matches(run_app(), count=3)
         at.switch_page("history.py").run()
         self.assertFalse(at.pills)  # they're all the same: nothing to filter
+        with StatsDB() as db, db._conn:
+            db._conn.execute("UPDATE matches SET map = 'Villa' WHERE match_id = 'demo-1'")
+        at.run()
+        self.assertEqual(at.pills(key="history_maps").options, ["Bank", "Villa"])
+        at = at.pills(key="history_maps").set_value("Villa").run()
+        self.assertEqual(list(at.dataframe[0].value["Map"]), ["Villa"])
+        at = at.pills(key="history_maps").set_value(None).run()
         self.assertEqual(list(at.dataframe[0].value.columns[2:4]), ["Type", "Stage"])
         newest = ["demo-2", "demo-1", "demo-0"]
 
@@ -693,16 +700,24 @@ class TestAnalyticsPages(unittest.TestCase):
         from stats_db import StatsDB
 
         at = with_matches(run_app())
-        with StatsDB() as db:
+        with StatsDB() as db, db._conn:
             db.set_type(["demo-0"], "Scrim")
+            db._conn.execute("UPDATE matches SET map = 'Villa' WHERE match_id = 'demo-1'")
         at.switch_page("operators.py").run()
         self.assertEqual(at.pills(key="operators_types").options, ["Scrim", "Ranked"])
+        self.assertEqual(at.pills(key="operators_maps").options, ["Bank", "Villa"])
         at = at.pills(key="operators_types").set_value("Scrim").run()
         self.assertFalse(at.exception)
         table = at.dataframe[0].value
         picked = Counter(rb.operator for rb in compute_match_metrics(SAMPLE_MATCH)["Fabian"].round_breakdown)
         self.assertEqual(dict(zip(table["Operator"], table["Rounds"])), dict(picked))  # the one scrim, not both
         self.assertTrue(any("over their matches picked above (Scrim)" in c.value for c in at.caption))
+        self.assertNotIn("operators_maps", [p.key for p in at.pills])  # the scrims' one map: nothing to pick
+        at = at.pills(key="operators_types").set_value(None).run()
+        at = at.pills(key="operators_maps").set_value("Villa").run()
+        table = at.dataframe[0].value
+        self.assertEqual(dict(zip(table["Operator"], table["Rounds"])), dict(picked))  # the other match
+        self.assertTrue(any("over their matches picked above (Villa)" in c.value for c in at.caption))
 
     def test_operators_in_the_open_match(self):
         from sample_data import SAMPLE_MATCH, TEAM0, TEAM1

@@ -391,8 +391,9 @@ class TestViewerPage(unittest.TestCase):
 class TestReplayPages(unittest.TestCase):
     """The two pages with a match's replays opened: the viewer is on them."""
 
-    def start(self, page: str, parse=None, state: dict | None = None) -> AppTest:
-        """`page` with five matches' replays opened, or with `state` in the session instead."""
+    def start(self, page: str, parse=None, state: dict | None = None, run: bool = True) -> AppTest:
+        """`page` with five matches' replays opened, or with `state` in the session instead; run, or not yet, for a
+        test to write round files or add matches before the page first reads them."""
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder, True)
         parse = parse or (lambda paths: (viewer_data(), ["odd"]))
@@ -412,7 +413,7 @@ class TestReplayPages(unittest.TestCase):
                   "groups": {n: [str(folder / f"{n}-R01.rec")] for n in names}}
         for key, value in ({"source": source} if state is None else state).items():
             at.session_state[key] = value
-        return at.run()
+        return at.run() if run else at
 
     def viewers(self, at: AppTest) -> list[str]:
         return [str(e.proto) for e in at.get("iframe")]
@@ -473,6 +474,32 @@ class TestReplayPages(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertEqual(at.selectbox(key="replay_match").value, names[2])
         self.assertEqual(len(self.viewers(at)), 1)
+
+    def test_the_map_buttons(self):
+        """A match in your stats is on the map it was played on, and one not added yet on the map its replay says."""
+        bank, villa, chalet = "355496559878", "409325881472", "259816839773"
+        for page, key in (("heatmaps.py", "heat"), ("replay.py", "replay")):
+            with self.subTest(page=page):
+                # all of it before the page first runs: a test can't pick a match whose name changed since
+                at = self.start(page, run=False)
+                groups = at.session_state["source"]["groups"]
+                names = sorted(groups, reverse=True)
+                for i, world in ((0, villa), (1, villa), (2, chalet), (3, bank)):
+                    Path(groups[names[i]][0]).write_bytes(round_file(worldid=world))
+                with StatsDB() as db:  # on Bank in your stats, whatever its replay's first round says
+                    db.import_match(names[0], {**copy.deepcopy(SAMPLE_MATCH), "match_id": "m0"}, files=1)
+                at.run()
+                self.assertEqual(at.pills(key=f"{key}_maps").options, ["Bank", "Chalet", "Villa", "Map not known"])
+                for where, shown in (("Villa", [names[1]]), ("Bank", [names[0], names[3]]),
+                                     ("Map not known", [names[4]])):
+                    at.pills(key=f"{key}_maps").set_value(where).run()
+                    self.assertFalse(at.exception)
+                    if key == "heat":  # each pick starts from its newest matches
+                        self.assertEqual(at.multiselect(key=f"heat_matches · {where}").value, shown, where)
+                    else:  # the newest of them, of these
+                        picker = at.selectbox(key="replay_match")
+                        self.assertEqual((picker.value, len(picker.options)), (shown[0], len(shown)), where)
+                    self.assertEqual(len(self.viewers(at)), 1)
 
     def test_a_match_that_wont_read(self):
         at = self.start("replay.py", lambda paths: (_ for _ in ()).throw(ReplayParseError("corrupt")))

@@ -119,17 +119,18 @@ Dashboard:
   maps, top operators, attack vs defense), or two
   players side by side under **Compare with**: who's ahead on each stat, and
   their record as teammates and against each other. The **match type**,
-  **league or tournament** and **stage** buttons keep all of it to those matches:
-  a player's game days, one tournament, the playoffs. **Goals** on a profile: pick
-  a stat and a target ("K/D 1.20") and see how the last 10 matches measure up;
-  ask the assistant "my goals" too.
+  **league or tournament**, **stage** and **map** buttons keep all of it to those
+  matches: a player's game days, one tournament, the playoffs, one map. **Goals**
+  on a profile: pick a stat and a target ("K/D 1.20") and see how the last 10
+  matches measure up; ask the assistant "my goals" too.
   **Player card** downloads a profile as a PNG in your Team Theme's color, to
   post in a team chat.
 - **The assistant**: the **Assistant** button in the bottom-right corner of every
   page opens a chat (see below). Turn it off with the **Assistant** switch in the
   sidebar.
 - **Match History**: every match you've added, newest first, with your record,
-  K/D and EPS, who it was against, and who's **Tracked** in each. Tick a match to open its
+  K/D and EPS, who it was against, and who's **Tracked** in each. The buttons
+  above it keep the list to one match type, tournament, stage or map. Tick a match to open its
   scoreboards on the Dashboard, to remove it from your stats, or to write a note
   and link its video. Notes stay when a match is added again and go when it's
   removed. Below the list, **Session recap** groups the
@@ -193,7 +194,7 @@ Dashboard:
   played) help with a veto, and **Sites on** breaks one map down site by site.
 - **Operator Analytics**: each operator's rounds, round win rate, K/D, KPR and
   headshot rate over **All matches** (for any player; the match type, league or
-  tournament and stage buttons keep it to those matches), or picks and site win
+  tournament, stage and map buttons keep it to those matches), or picks and site win
   rates for every player in **This match** (the Dashboard's match, or your
   newest one).
 - **Replays > Round replay**: a match's rounds played back on the map, from
@@ -206,10 +207,10 @@ Dashboard:
 - **Replays > Heat maps**: where players spent their time over up to 10
   matches, by map, team, side, phase, round and player, with the time spent at
   each callout. Pick the matches against one opponent to scout them.
-  On both Replays pages the **match type**, **league or tournament** and
-  **stage** buttons narrow the list of matches: your game days, one tournament,
-  the playoffs. A match not in your stats yet goes by what its replay says
-  (Ranked, Unranked, Quick Match or Custom game).
+  On both Replays pages the **match type**, **league or tournament**, **stage**
+  and **map** buttons narrow the list of matches: your game days, one tournament,
+  the playoffs, one map. A match not in your stats yet goes by what its replay
+  says (Ranked, Unranked, Quick Match or Custom game, and its map).
   Bank, Clubhouse, Fortress, Kafe, Nighthaven and Villa are drawn on their floor
   plans, and other maps on a 5 m grid (see `viewer/README.md`).
 

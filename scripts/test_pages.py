@@ -346,12 +346,13 @@ class TestPlayersTab(unittest.TestCase):
         self.assertEqual(at.selectbox(key="players_first").value, a.casefold())  # left as it was
 
     def test_only_the_matches_picked(self):
-        """The match type buttons keep the profile and the comparison to those matches, and say so."""
+        """The match type and map buttons keep the profile and the comparison to those matches, and say so."""
         from stats_db import StatsDB
 
         at = SITUATIONS[3].start(self)
-        with StatsDB() as db:
+        with StatsDB() as db, db._conn:
             db.set_type(["page-0"], "Scrim", "Playoffs: Finals")
+            db._conn.execute("UPDATE matches SET map = 'Villa' WHERE match_id = 'page-1'")
         at.switch_page("players.py").run()
         at = at.pills(key="players_types").set_value("Scrim").run()
         self.assertFalse(problems(at))
@@ -364,6 +365,10 @@ class TestPlayersTab(unittest.TestCase):
         self.assertEqual(next(m.value for m in at.metric if m.label == "Matches as teammates"), "1")
         at = at.pills(key="players_types").set_value(None).run()  # every match again
         self.assertEqual(next(m.value for m in at.metric if m.label == "Matches as teammates"), "3")
+        at = at.pills(key="players_maps").set_value("Villa").run()
+        self.assertFalse(problems(at))
+        self.assertIn("Both over their matches picked above: Villa.", [c.value for c in at.caption])
+        self.assertEqual(next(m.value for m in at.metric if m.label == "Matches as teammates"), "1")
 
     def test_picking_the_compared_player_first_compares_with_nobody(self):
         at = SITUATIONS[3].start(self)

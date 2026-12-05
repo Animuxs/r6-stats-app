@@ -1,7 +1,7 @@
 """The Players tab: one player's profile over every match they're in (headline numbers, recent
 form, best maps, operators, attack and defense), or two players side by side: who's ahead on each
-stat, and their record together and against each other. The match type, league or tournament and
-stage buttons keep it all to some of those matches. The numbers come from player_profile.py."""
+stat, and their record together and against each other. The match type, league or tournament, stage
+and map buttons keep it all to some of those matches. The numbers come from player_profile.py."""
 
 from __future__ import annotations
 
@@ -73,8 +73,8 @@ class PlayersTab(Tab):
             second = right.selectbox("Compare with", others, key="players_second",
                                      format_func=lambda k: "Nobody: just this player" if k == NOBODY else label(k))
             pair = [first] + ([second] if second and second != NOBODY else [])
-            # the buttons offer the types, tournaments and stages of the matches either of them is in
-            ids, picked = match_types.scope(db.team_matches(pair, 1), "players")
+            # the buttons offer the types, tournaments, stages and maps of the matches either of them is in
+            ids, picked = match_types.scope(db.team_matches(pair, 1), "players", maps=True)
             a = profile(db, first, ids)
             if len(pair) > 1:
                 self.compare(a, profile(db, second, ids), shared(db, first, second, ids), picked)
