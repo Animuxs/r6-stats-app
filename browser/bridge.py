@@ -40,10 +40,13 @@ def report(match: dict, warnings: list[str] | tuple = ()) -> dict:
     }
 
 
-def analyze(raw_json: str, warnings_json: str = "[]") -> str:
-    """r6-dissect's JSON for a match (from the WebAssembly parser) -> the page's report, as JSON."""
-    match = replay_parser.normalize_from_r6_dissect(json.loads(raw_json))
-    return json.dumps(report(match, json.loads(warnings_json)), ensure_ascii=False)
+def analyze(raw_json: str, warnings_json: str = "[]", files_json: str = "[]") -> str:
+    """r6-dissect's JSON for a match (from the WebAssembly parser) and the names of the round files it read -> the
+    page's report, as JSON, which says too which of the match's rounds aren't in them (parser.missing_rounds)."""
+    raw, warnings = json.loads(raw_json), json.loads(warnings_json)
+    match = replay_parser.normalize_from_r6_dissect(raw)
+    warnings += replay_parser.missing_rounds(json.loads(files_json), raw, warnings)
+    return json.dumps(report(match, warnings), ensure_ascii=False)
 
 
 def demo() -> str:

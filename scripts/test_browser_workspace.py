@@ -20,6 +20,27 @@ class TestReport(unittest.TestCase):
         kills = kills_between(compute_match_metrics(SAMPLE_MATCH))
         self.assertEqual({(killer, victim): n for killer, victim, n in matchups}, dict(kills))
 
+    def test_rounds_missing_from_the_files_read(self):
+        """The page says which of the match's rounds aren't in the files picked, as the Windows app does."""
+        def raw(*numbers: int) -> str:
+            return json.dumps({"rounds": [
+                {"roundNumber": n, "matchID": "m", "matchFeedback": [],
+                 "teams": [{"name": "A", "score": n + 1, "won": True}, {"name": "B", "score": 0}],
+                 "players": [{"username": "a1", "teamIndex": 0}, {"username": "b1", "teamIndex": 1}]}
+                for n in numbers]})
+
+        files = json.dumps(["Match-2026-10-01_20-00-00-1-R01.rec", "Match-2026-10-01_20-00-00-1-R03.rec"])
+        self.assertEqual(json.loads(bridge.analyze(raw(0, 2), "[]", files))["warnings"], [
+            "Round 2 of this match isn't in its replay, so the stats leave it out. If you downloaded these replays in "
+            "parts (Google Drive splits a big download into several zip files), unzip every part into the same "
+            "folder."])
+        skipped = json.dumps(["Skipped round 2: corrupt"])  # the WebAssembly parser's words for a file it can't read
+        self.assertEqual(json.loads(bridge.analyze(raw(0, 2), skipped, files))["warnings"], [
+            "Skipped round 2: corrupt", "Round 2 of this match isn't in its replay, so the stats leave it out."])
+        # every round there; and a page that doesn't send the file names, recorded partway through
+        self.assertEqual(json.loads(bridge.analyze(raw(0, 1), "[]", files))["warnings"], [])
+        self.assertIn("Rounds 1 and 2 of this match", json.loads(bridge.analyze(raw(2, 3)))["warnings"][0])
+
 
 class TestBrowserWorkspace(unittest.TestCase):
     def setUp(self):

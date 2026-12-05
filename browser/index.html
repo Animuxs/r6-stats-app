@@ -497,7 +497,8 @@ body.matchday-off #matchday-panel {display:none;}
       }
       step("read", "done");
       step("stats", "doing");
-      const report = JSON.parse(bridge.analyze(parsed.json, JSON.stringify(parsed.warnings || [])));
+      const report = JSON.parse(bridge.analyze(parsed.json, JSON.stringify(parsed.warnings || []),
+                                               JSON.stringify(files.map((f) => f.file.name))));
       step("stats", "done");
       // the rounds actually read: a round that couldn't be is listed in the report's warnings
       renderReport(report, { label: matchLabel(key, { length: report.match.rounds }), demo: false });

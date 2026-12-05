@@ -197,7 +197,9 @@ class StatsManagerTest(unittest.TestCase):
         self.sm.add_players(TEAM0, team="Liquid")
         self.sm.log_match(self.match)  # Game Day
         self.sm.log_match(practice)
+        self.assertEqual(self.sm.seasons_of("practice"), ["Y10S3"])
         self.assertEqual(self.sm.remove_match("practice"), len(TEAM0) * len(self.match["rounds"]))
+        self.assertEqual(self.sm.seasons_of("practice"), [])
         only_game_day = StatsManager(":memory:", season="Y10S3")
         self.addCleanup(only_game_day.close)
         only_game_day.add_players(TEAM0, team="Liquid")
