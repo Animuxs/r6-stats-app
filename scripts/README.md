@@ -188,10 +188,11 @@ Dashboard:
   season's totals are worked out again without it. Teams you've tracked show
   up here before any of their matches are saved.
 - **Team Analytics > Map pool**: how you, or a team you built, do on each map:
-  maps played and record, round win % overall and on attack and defense, and
-  the bomb sites won most and least often on each side (a site needs 3+ rounds
-  on a side to be called best or worst). Its strongest and weakest maps (2+ maps
-  played) help with a veto, and **Sites on** breaks one map down site by site.
+  maps played and record, round win % overall and on attack and defense, the
+  opening duels won (the round's first fight), and the bomb sites won most and
+  least often on each side (a site needs 3+ rounds on a side to be called best
+  or worst). Its strongest and weakest maps (2+ maps played) help with a veto,
+  and **Sites on** breaks one map down site by site.
 - **Operator Analytics**: each operator's rounds, round win rate, K/D, KPR and
   headshot rate over **All matches** (for any player; the match type, league or
   tournament, stage and map buttons keep it to those matches), or picks and site win

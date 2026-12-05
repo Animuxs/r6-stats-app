@@ -2,8 +2,9 @@
 map_pool.py
 ===========
 The map pool: how you, or a team you built, do on each map, from the stats database. For each
-map: the maps played and their record, the rounds won overall and on attack and defense, and the
-bomb sites the team does best and worst on. Team Analytics shows it, to help pick and ban maps.
+map: the maps played and their record, the rounds won overall and on attack and defense, the
+opening duels won (the round's first fight) and the bomb sites the team does best and worst on.
+Team Analytics shows it, to help pick and ban maps.
 
 A team's matches are counted the way Build a team counts them (ask_engine.team_sides): at least so
 many of its players on one side. Every round counts once for the whole team, never added up from
@@ -68,9 +69,10 @@ def _site_text(site: dict | None) -> str:
 def map_pool(db: StatsDB, players: list[str], min_players: int = 1,
              match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """Every map the team played, most played first: maps and record, rounds won overall and on
-    each side (as percentages, None with nothing to go on), and its best and worst defense and
-    attack sites. `players` is one player (min_players 1) or a team's roster; match_ids limits it to
-    those matches."""
+    each side and opening duels won (as percentages, None with nothing to go on), and its best and
+    worst defense and attack sites. maps_without_openings: its maps added before opening duels were
+    counted (stats_db's data version 5). `players` is one player (min_players 1) or a team's
+    roster; match_ids limits it to those matches."""
     keys = _keys(players)
     if not keys:
         return []
@@ -85,7 +87,10 @@ def map_pool(db: StatsDB, players: list[str], min_players: int = 1,
         " SUM(r.won = 1) AS won, SUM(r.won IS NOT NULL) AS rounds,"
         " SUM(r.side = 'attack' AND r.won = 1) AS attack_won, SUM(r.side = 'attack' AND r.won IS NOT NULL) AS attack,"
         " SUM(r.side = 'defense' AND r.won = 1) AS defense_won,"
-        " SUM(r.side = 'defense' AND r.won IS NOT NULL) AS defense"
+        " SUM(r.side = 'defense' AND r.won IS NOT NULL) AS defense,"
+        " SUM(r.opening = 1) AS opening_won, SUM(r.opening IS NOT NULL) AS openings,"
+        " COUNT(DISTINCT s.match_id) - COUNT(DISTINCT CASE WHEN r.opening IS NOT NULL THEN s.match_id END)"
+        " AS maps_without_openings"
         " FROM sides s JOIN team_rounds r ON r.match_id = s.match_id AND r.team = s.team"
         " JOIN matches m ON m.match_id = s.match_id GROUP BY 1", params)}
     sites: dict[tuple[str, str], list[dict]] = {}
@@ -103,6 +108,8 @@ def map_pool(db: StatsDB, players: list[str], min_players: int = 1,
             "round_win": rate(won, played),
             "attack_win": rate(int(r.get("attack_won") or 0), int(r.get("attack") or 0)),
             "defense_win": rate(int(r.get("defense_won") or 0), int(r.get("defense") or 0)),
+            "opening_win": rate(int(r.get("opening_won") or 0), int(r.get("openings") or 0)),
+            "maps_without_openings": int(r.get("maps_without_openings") or 0),
             "best_defense": _site_text(best_defense), "worst_defense": _site_text(worst_defense),
             "best_attack": _site_text(best_attack), "worst_attack": _site_text(worst_attack),
         })

@@ -77,9 +77,14 @@ def _team_stats(summary: dict) -> None:
     if s["maps_without_rounds"]:
         st.caption(f"{s['maps_without_rounds']} of these maps were read by an earlier version and their replays are "
                    "gone, so their rounds aren't in the round numbers.")
-    if s["maps_without_openings"]:
-        st.caption(f"Maps added before opening duels were counted ({s['maps_without_openings']} of these) aren't in "
-                   "the opening duel numbers: open each on the Dashboard and click **Update players** to count it.")
+    _openings_hint(s["maps_without_openings"])
+
+
+def _openings_hint(maps: int) -> None:
+    """Says how many of the maps counted were added before opening duels were, if any, and how to count them."""
+    if maps:
+        st.caption(f"Maps added before opening duels were counted ({maps} of these) aren't in the opening duel "
+                   "numbers: open each on the Dashboard and click **Update players** to count it.")
 
 
 def _names(choice: str) -> list[str]:
@@ -473,7 +478,7 @@ class TeamsTab(Tab):
 
     def map_pool(self) -> None:
         st.caption("How you, or a team you built, do on each map: the record, the rounds won on attack and defense, "
-                   "and the bomb sites won most and least often. Use it to pick and ban maps.")
+                   "the opening duels won and the bomb sites won most and least often. Use it to pick and ban maps.")
         with self.stats() as db:
             me = db.me()
             teams = db.rosters()
@@ -508,14 +513,17 @@ class TeamsTab(Tab):
                             f"{worst['maps']} maps.")
             table = [{"Map": p["map"], "Maps": p["maps"], "Map W–L": f"{p['maps_won']}–{p['maps_lost']}",
                       "Round win %": p["round_win"], "Attack win %": p["attack_win"], "Defense win %": p["defense_win"],
+                      "Opening duel %": p["opening_win"],
                       "Best defense site": p["best_defense"], "Worst defense site": p["worst_defense"],
                       "Best attack site": p["best_attack"], "Worst attack site": p["worst_attack"]} for p in pool]
             percent = {c: st.column_config.ProgressColumn(c, format="%.0f%%", min_value=0, max_value=100)
-                       for c in ("Round win %", "Attack win %", "Defense win %")}
+                       for c in ("Round win %", "Attack win %", "Defense win %", "Opening duel %")}
             st.dataframe(table, hide_index=True, column_config=percent)
-            st.caption(f"Every round counts once for the whole team. A site is where the defenders set up. Strongest "
-                       f"and weakest need {MIN_VETO_MAPS}+ maps played, and a best or worst site {MIN_SITE_ROUNDS}+ "
-                       "rounds on that side: a few rounds say little, so check how many before a veto.")
+            st.caption(f"Every round counts once for the whole team. **Opening duel**: the round's first death; the "
+                       f"team that lost that player lost it. A site is where the defenders set up. Strongest and "
+                       f"weakest need {MIN_VETO_MAPS}+ maps played, and a best or worst site {MIN_SITE_ROUNDS}+ rounds "
+                       "on that side: a few rounds say little, so check how many before a veto.")
+            _openings_hint(sum(p["maps_without_openings"] for p in pool))
             picked = st.selectbox("Sites on", [p["map"] for p in pool], key=f"pool_map_{whose}")
             sites = site_table(db, players, picked, need, ids)
         if sites:

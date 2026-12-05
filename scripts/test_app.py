@@ -633,9 +633,16 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(list(table["Map"]), ["Bank"])
         self.assertEqual((table["Maps"][0], table["Map W–L"][0]), (2, "2–0"))  # see test_map_pool for the numbers
         self.assertEqual(table["Best attack site"][0], "CCTV/Archives (6–0)")
+        self.assertAlmostEqual(table["Opening duel %"][0], 100 * 10 / 18)
+        self.assertFalse(any("before opening duels" in c.value for c in at.caption))
         sites = next(d.value for d in at.dataframe if "Site" in d.value.columns)
         self.assertEqual(set(sites["Site"]), {"Kids/Rooms", "CCTV/Archives"})
         self.assertEqual(at.selectbox(key="pool_map_\x00you").value, "Bank")
+        with StatsDB() as db, db._conn:  # added before opening duels were counted
+            db._conn.execute("UPDATE team_rounds SET opening = NULL WHERE match_id = 'demo-1'")
+        at = at.run()
+        self.assertAlmostEqual(pool(at)["Opening duel %"][0], 100 * 5 / 9)
+        self.assertTrue(any("before opening duels were counted (1 of these)" in c.value for c in at.caption))
         # a built team, with how many of it must have played
         with StatsDB() as db:
             db.save_roster("Liquid", ["Fabian", "Kanto", "Sens"])

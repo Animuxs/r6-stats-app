@@ -111,8 +111,8 @@ GUIDE: list[Topic] = [
           "- **Build a team**: type your players' names and see how the team does together, with each "
           "player's stats. Saved teams are known to Ask by name.\n"
           "- **Season teams**: the season tracker's teams.\n"
-          "- **Map pool**: each map's record, attack and defense win rates and best and worst sites, with a "
-          "veto hint.",
+          "- **Map pool**: each map's record, attack and defense win rates, opening duels won and best and worst "
+          "sites, with a veto hint.",
           "teams", ("Analyze my team", "What's my best map?")),
     Topic("operators", "Operator Analytics",
           ("operator analytics", "operators page", "operator stats", "site performance"),
