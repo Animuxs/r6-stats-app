@@ -56,12 +56,14 @@ when Node.js is installed.
 
 `maps/maps.json` lists every map with its floors and callouts, taken from the callout drill app.
 A map is drawn on its floor images once it's **lined up**: its entry in `maps/calibration.json`
-says where replay positions land on the images (`world`, `[a, b, c, d, e, f]` puts the point
-(x, y) at pixel (a·x + b·y + c, d·x + e·y + f)), and the heights between its floors (`cuts`).
-A map that isn't lined up yet is drawn on a 5 m grid, north up.
+says where replay positions land on each floor's image (`floors`, bottom first: `[a, b, c, d, e, f]`
+puts the point (x, y) at pixel (a·x + b·y + c, d·x + e·y + f)), and the heights between its floors
+(`cuts`). Each floor has its own, as the images are drawn from a camera high above the map: a floor
+further up is a little larger. A map that isn't lined up yet is drawn on a 5 m grid, north up.
 
-Only **Bank** is lined up so far. To line up another map, from one of its Year 11 replays
-(a match of 5 or more rounds is plenty):
+**Bank, Clubhouse, Fortress, Kafe, Nighthaven and Villa** are lined up. Border, Chalet and Lair have
+callouts but no replays to line them up with yet. To line up a map, from one of its Year 11 replays
+(a match of 5 or more rounds is plenty, and more matches fit better):
 
 ```sh
 r6-dissect <match folder> --positions -o match.json

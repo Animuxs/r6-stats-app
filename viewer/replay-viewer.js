@@ -172,7 +172,6 @@
     const present = new Map(); // "floor|callout" -> rounds someone was there
     const marks = [], people = new Set();
     let rounds = 0, total = 0;
-    const [wa, wb, wc, wd, we, wf] = geo.world, at = (x, y) => [wa * x + wb * y + wc, wd * x + we * y + wf];
     const named = (lvl, u, v) => (geo.calibrated ? calloutAt(geo.floors[lvl], u / geo.w, v / geo.h) : null);
     for (const m of matches) for (const r of m.rounds) {
       if (f.round !== "all" && String(r.n) !== String(f.round)) continue;
@@ -181,7 +180,7 @@
       const mark = (kind, p, t, other, first = false) => {
         const q = posAt(p.samples, t, p.hold);
         if (!q || !inPhase(f.phase, r, t)) return;
-        const [u, v] = at(q[0], q[1]), lvl = levelOf(geo.cuts, q[2]);
+        const lvl = levelOf(geo.cuts, q[2]), [u, v] = onFloor(geo, lvl, q[0], q[1]);
         marks.push({ kind, floor: lvl, u, v, t, who: p.name, other: other || "", where: named(lvl, u, v) || "", first, match: m, round: r });
       };
       let counted = false;
@@ -202,7 +201,7 @@
         for (let t = Math.ceil(t0 / STEP) * STEP; t < t1; t += STEP) {
           while (i + 1 < p.samples.length && p.samples[i + 1][0] <= t) i++;
           const q = p.samples[i], lvl = levelOf(geo.cuts, q[3]);
-          const [u, v] = at(q[1], q[2]);
+          const [u, v] = onFloor(geo, lvl, q[1], q[2]);
           const gx = Math.floor(u / cell), gy = Math.floor(v / cell);
           if (gx >= 0 && gy >= 0 && gx < gw && gy < gh) grids[lvl][gy * gw + gx] += STEP;
           total += STEP;
@@ -242,9 +241,9 @@
   /** Where a map's positions go: on its floor images when calibrated, else on a grid around them. */
   function geometry(matches) {
     const m = matches[0].map;
-    if (m?.world) {
-      return { calibrated: true, w: m.w, h: m.h, world: m.world, cuts: m.cuts,
-        floors: m.floors.map((f) => ({ name: f.name, image: f.image, callouts: prepCallouts(f.callouts) })) };
+    if (m?.floors.length) {
+      return { calibrated: true, w: m.w, h: m.h, cuts: m.cuts,
+        floors: m.floors.map((f) => ({ name: f.name, image: f.image, world: f.world, callouts: prepCallouts(f.callouts) })) };
     }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const used = new Set();
@@ -254,8 +253,16 @@
     }
     if (!isFinite(x0)) { x0 = y0 = -40; x1 = y1 = 40; }
     const pad = 6, s = 1000 / Math.max(x1 - x0 + 2 * pad, y1 - y0 + 2 * pad);
-    return { calibrated: false, w: (x1 - x0 + 2 * pad) * s, h: (y1 - y0 + 2 * pad) * s, world: [s, 0, (pad - x0) * s, 0, -s, (y1 + pad) * s],
-      cuts: DEFAULT_CUTS, grid: 5 * s, floors: LEVELS.map((name, i) => ({ name, image: null, callouts: [], hidden: !used.has(i) })) };
+    const world = [s, 0, (pad - x0) * s, 0, -s, (y1 + pad) * s];
+    return { calibrated: false, w: (x1 - x0 + 2 * pad) * s, h: (y1 - y0 + 2 * pad) * s,
+      cuts: DEFAULT_CUTS, grid: 5 * s, floors: LEVELS.map((name, i) => ({ name, image: null, world, callouts: [], hidden: !used.has(i) })) };
+  }
+
+  /** A position's pixel on a floor's image. Each floor has its own place: the images are drawn from a
+   *  camera above the map, so a floor further up is a little larger and further over. */
+  function onFloor(geo, lvl, x, y) {
+    const [a, b, c, d, e, f] = geo.floors[lvl].world;
+    return [a * x + b * y + c, d * x + e * y + f];
   }
 
   function levelOf(cuts, z) {
@@ -583,7 +590,7 @@
         if (lvl !== this.s.floor) { this.s.floor = lvl; this.sideHtml = null; this.renderFloors(); }
       }
       if (this.s.zoom > 1 && this.s.follow) {
-        const [u, v] = this.px(geo, q[0], q[1]), { k, cx, cy } = this.view(true);
+        const [u, v] = onFloor(geo, this.floorIndex, q[0], q[1]), { k, cx, cy } = this.view(true);
         this.s.panX = this.el.canvas.clientWidth / 2 - u * k - cx;
         this.s.panY = this.el.canvas.clientHeight / 2 - v * k - cy;
       }
@@ -695,7 +702,7 @@
       let html = "";
       if (s.view !== "heat") {
         if (this.matches.length > 1) {
-          html += `<label>Match <select data-set="mi">${this.matches.map((m, i) => opt(i, `${m.label} · ${m.mapName}`, i === s.mi)).join("")}</select></label>`;
+          html += `<label>Match <select data-set="mi">${this.matches.map((m, i) => opt(i, key(m.label).includes(key(m.mapName)) ? m.label : `${m.label} · ${m.mapName}`, i === s.mi)).join("")}</select></label>`;
         }
         const rounds = this.match.rounds, step = (d, label, on) =>
           `<button class="r6r-step" data-act="round" data-v="${d}" aria-label="${label}" title="${label} (${d < 0 ? "[" : "]"})"${on ? "" : " disabled"}>${d < 0 ? "‹" : "›"}</button>`;
@@ -852,7 +859,7 @@
     /** Where a player's position is, for the list and the tips: its callout, after its floor when
      *  that isn't the floor shown. Named when asked for, not on every frame. */
     placeName(q) {
-      const geo = this.match.geo, lvl = levelOf(geo.cuts, q[2]), [u, v] = this.px(geo, q[0], q[1]);
+      const geo = this.match.geo, lvl = levelOf(geo.cuts, q[2]), [u, v] = onFloor(geo, lvl, q[0], q[1]);
       const name = geo.calibrated ? calloutAt(geo.floors[lvl], u / geo.w, v / geo.h) : null;
       return (lvl !== this.s.floor ? geo.floors[lvl].name + " " : "") + (name || "");
     }
@@ -1114,11 +1121,6 @@
     }
 
     // --------------------------------------------------------- drawing --
-    px(geo, x, y) {
-      const [a, b, c, d, e, f] = geo.world;
-      return [a * x + b * y + c, d * x + e * y + f];
-    }
-
     /** Image pixels to the canvas: k (scale) and ox, oy (offset); cx, cy: the offset before panning. */
     view(raw) {
       const geo = this.geo, W = this.el.canvas.clientWidth, H = this.el.canvas.clientHeight;
@@ -1169,7 +1171,7 @@
         if (hc) { ctx.imageSmoothingEnabled = true; ctx.drawImage(hc, 0, 0, geo.w, geo.h); }
       }
       ctx.restore();
-      const S = (x, y) => { const [u, v] = this.px(geo, x, y); return [ox + u * k, oy + v * k]; };
+      const S = (x, y) => { const [u, v] = onFloor(geo, fi, x, y); return [ox + u * k, oy + v * k]; };
       this.drawCallouts(geo, floor, ox, oy, k);
       this.el.note.textContent = geo.calibrated ? "" : `${this.s.view === "heat" ? this.geoName() : this.match.mapName} isn't lined up with its map yet: positions on a 5 m grid, north up.`;
       this.el.canvas.setAttribute("aria-label", heat ? `Heat map of ${floor.name}` : `${floor.name} of ${this.match.mapName}, round ${this.round.n}`);
@@ -1218,8 +1220,9 @@
       ctx.strokeStyle = "rgba(168, 184, 202, .13)";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let x = geo.world[2] % geo.grid; x < geo.w; x += geo.grid) { ctx.moveTo(x, 0); ctx.lineTo(x, geo.h); }
-      for (let y = geo.world[5] % geo.grid; y < geo.h; y += geo.grid) { ctx.moveTo(0, y); ctx.lineTo(geo.w, y); }
+      const { world } = geo.floors[0];
+      for (let x = world[2] % geo.grid; x < geo.w; x += geo.grid) { ctx.moveTo(x, 0); ctx.lineTo(x, geo.h); }
+      for (let y = world[5] % geo.grid; y < geo.h; y += geo.grid) { ctx.moveTo(0, y); ctx.lineTo(geo.w, y); }
       ctx.stroke();
     }
 
@@ -1330,7 +1333,7 @@
         const a = alphaOf(m.p);
         if (m.dead) { if (m.lvl === fi || s.view === "trails") this.paint.cross(m.x, m.y, m.p.color, (m.lvl === fi ? 1 : 0.35) * a); }
         else if (m.lvl !== fi) this.paint.dot(m.x, m.y, m.p, null, 0.5 * a, m.lvl > fi ? "↑" : "↓");
-        else this.paint.dot(m.x, m.y, m.p, facing(geo.world, m.q[3]), a);
+        else this.paint.dot(m.x, m.y, m.p, facing(geo.floors[fi].world, m.q[3]), a);
         if (m.lvl === fi || !m.dead) this.hits.push({ x: m.x, y: m.y, p: m.p, q: m.q, dead: m.dead });
       }
     }

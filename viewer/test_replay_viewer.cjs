@@ -14,7 +14,7 @@ const bank = maps.maps.find((m) => m.id === "bank");
 
 // Bank's world -> image pixels, the other way: where to stand to be at a point of a floor image
 const at = (fx, fy, z = 0) => {
-  const [a, , c, , e, f] = bank.world;
+  const [a, , c, , e, f] = bank.floors[T.levelOf(bank.cuts, z)].world;
   return [(fx * bank.w - c) / a, (fy * bank.h - f) / e, z];
 };
 const ATM = at(0.25, 0.14);            // inside the ATM callout on 1F

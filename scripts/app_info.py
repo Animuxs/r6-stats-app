@@ -30,7 +30,7 @@ HOW_IT_WORKS = ("It only reads match replay files the game has already saved. It
                 "and gives no advantage in a match.")
 # the Windows build stamps the release's version (its tag without the "v") next to this file
 _stamped_version = _HERE / "version.txt"
-APP_VERSION = (_stamped_version.read_text().strip() if _stamped_version.is_file() else "") or "1.7.0"
+APP_VERSION = (_stamped_version.read_text().strip() if _stamped_version.is_file() else "") or "1.8.0"
 
 # the Windows app, as attached to each GitHub release by .github/workflows/windows-app.yaml
 WINDOWS_INSTALLER = "R6MatchStats-Setup.exe"
@@ -38,7 +38,7 @@ WINDOWS_ZIP = "R6MatchStats-Windows.zip"  # the portable version: no install, ru
 BROWSER_EDITION = "R6MatchStats-Browser.html"  # the app as one page that reads replays in the browser (browser/)
 CHECKSUMS = "SHA256SUMS.txt"  # SHA-256 of both, written by desktop/build.ps1
 SIGNATURE = "SIGNATURE.txt"  # who code-signed them, written by desktop/build.ps1 when it signs
-DEFAULT_REPO = "julio208920/r6-dissect"
+DEFAULT_REPO = "Animuxs/r6-stats-app"
 
 
 def github_repo() -> str:

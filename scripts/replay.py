@@ -7,7 +7,6 @@ from __future__ import annotations
 import streamlit as st
 
 import replay_view
-from sources import match_label
 from tab import Tab
 from ui import md
 
@@ -26,14 +25,14 @@ class ReplayTab(Tab):
             rows = replay_view.match_rows(db)
         opened = replay_view.open_match_name(names, self.session.last_match)
         name = st.selectbox("Match", names, index=names.index(opened) if opened else 0,
-                            format_func=lambda n: match_label(n, rows.get(n)), key="replay_match")
+                            format_func=lambda n: source.label(n, rows.get(n)), key="replay_match")
         with st.spinner("Reading where everyone went..."):
             found = source.positions(name)
         if isinstance(found, Exception):
             st.warning(md(f"This match's replay couldn't be read: {found}"))
             return
         data, warnings = found
-        match = replay_view.viewer_match(name, data, rows.get(name))
+        match = replay_view.viewer_match(name, data, rows.get(name), source.label(name, rows.get(name)))
         replay_view.show(replay_view.page([match], "replay", replay_view.accent()))
         for note in (replay_view.map_note([match]), replay_view.warnings_note(warnings)):
             if note:

@@ -47,15 +47,17 @@ def main(src: Path) -> None:
     for m in drill["maps"]:
         cal = calibration.get(m["id"])
         entry = {"id": m["id"], "name": m["name"], "aliases": PARSER_NAMES.get(m["id"], [m["name"]]),
-                 "world": None, "floors": []}
+                 "floors": []}
         out["maps"].append(entry)
         if not cal:
             continue
         floors = [f for f in m["floors"] if f.get("game")]
         if len(cal["cuts"]) != len(floors) - 1:
             sys.exit(f"{m['id']}: {len(floors)} floors need {len(floors) - 1} cuts, calibration.json has {len(cal['cuts'])}")
-        entry.update(world=cal["world"], cuts=cal["cuts"], w=floors[0]["game"]["w"], h=floors[0]["game"]["h"])
-        for f in floors:
+        if len(cal["floors"]) != len(floors):
+            sys.exit(f"{m['id']}: {len(floors)} floors, calibration.json has {len(cal['floors'])}")
+        entry.update(cuts=cal["cuts"], w=floors[0]["game"]["w"], h=floors[0]["game"]["h"])
+        for f, world in zip(floors, cal["floors"]):
             if (f["game"]["w"], f["game"]["h"]) != (entry["w"], entry["h"]):
                 sys.exit(f"{m['id']} {f['name']}: its floor images aren't all the same size")
             ax, bx, ay, by = f["fit"]  # call sheet -> in-game image
@@ -67,9 +69,9 @@ def main(src: Path) -> None:
                     continue
                 zone = [[[r4(ax * x + bx), r4(ay * y + by)] for x, y in ring] for ring in c.get("zone") or []]
                 callouts.append({"name": c["name"], "x": c["gx"], "y": c["gy"], "zone": zone})
-            entry["floors"].append({"name": f["name"], "image": image, "callouts": callouts})
+            entry["floors"].append({"name": f["name"], "image": image, "world": world, "callouts": callouts})
     (MAPS / "maps.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    done = [m["id"] for m in out["maps"] if m["world"]]
+    done = [m["id"] for m in out["maps"] if m["floors"]]
     print(f"maps.json: {len(out['maps'])} maps, calibrated: {', '.join(done) or 'none'}")
 
 

@@ -13,7 +13,7 @@
 
   // a map's name as the viewer compares them: "BankY10" and "bank" are the same map
   const mapKey = (name) => String(name || "").replace(/Y\d+(S\d+)?$/i, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const lined = new Set((assets.maps.maps || []).filter((m) => m.world)
+  const lined = new Set((assets.maps.maps || []).filter((m) => m.floors.length)
     .flatMap((m) => [m.id, m.name, ...(m.aliases || [])].map(mapKey)));
 
   // as the Windows app names operators: "SolidSnake" -> "Solid Snake", "Jager" -> "Jäger"; one newer
@@ -38,9 +38,10 @@
 
   function mapNote() {
     const grid = [...new Set(matches.flatMap((m) => m.data.rounds.map((r) => r.map.name))
-      .filter((n) => n && !lined.has(mapKey(n))).map((n) => n.replace(/Y\d+(S\d+)?$/i, "")))].sort();
+      .filter((n) => n && !lined.has(mapKey(n))).map((n) => n.replace(/Y\d+(S\d+)?$/i, "").replace(/([a-z])([A-Z])/g, "$1 $2")))].sort();
     if (!grid.length) return "";
-    return `${grid.join(", ")} ${grid.length === 1 ? "isn't" : "aren't"} lined up with ${grid.length === 1 ? "its" : "their"} floor plans yet, so ${grid.length === 1 ? "it's" : "they're"} drawn on a 5 m grid. Bank is lined up; each other map needs one Year 11 replay played on it (see viewer/README.md).`;
+    const one = grid.length === 1, names = [grid.slice(0, -1).join(", "), grid[grid.length - 1]].filter(Boolean).join(" and ");
+    return `${names} ${one ? "has" : "have"} no floor plans here yet, so ${one ? "it is" : "they are"} drawn on a 5 m grid.`;
   }
 
   function render() {

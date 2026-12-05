@@ -4,7 +4,7 @@ Build the browser edition of R6 Match Stats from browser/index.html:
     python browser/build.py
 
 (It compiles the replay parser to WebAssembly first, with Go 1.23 or newer on PATH, when
-browser/r6-dissect.wasm isn't there; delete that file to rebuild it after changing dissect/.)
+browser/r6-dissect.wasm isn't there or the parser has changed since.)
 
 It writes two versions to browser/dist/:
 
@@ -121,12 +121,14 @@ def page(share: bool, wasm: bytes, stdlib: bytes = b"", version: str = APP_VERSI
 
 
 def ensure_parser() -> None:
-    """browser/r6-dissect.wasm and the wasm_exec.js of the Go that built it."""
+    """browser/r6-dissect.wasm and the wasm_exec.js of the Go that built it: made again after a change to the parser."""
     wasm = HERE / "r6-dissect.wasm"
-    if not wasm.is_file():
+    sources = [ROOT / "go.mod", *(ROOT / "wasm").glob("*.go"), *(ROOT / "dissect").rglob("*.go")]
+    if not wasm.is_file() or wasm.stat().st_mtime < max(p.stat().st_mtime for p in sources):
         env = dict(os.environ, GOOS="js", GOARCH="wasm")
         subprocess.run(["go", "build", "-trimpath", "-ldflags=-s -w", "-o", str(wasm), "./wasm"], cwd=ROOT, env=env,
                        check=True)
+        (HERE / "wasm_exec.js").unlink(missing_ok=True)  # it has to be the same Go's
     if not (HERE / "wasm_exec.js").is_file():
         goroot = Path(subprocess.run(["go", "env", "GOROOT"], capture_output=True, text=True, check=True).stdout.strip())
         found = next(p for p in (goroot / "lib" / "wasm" / "wasm_exec.js", goroot / "misc" / "wasm" / "wasm_exec.js")
