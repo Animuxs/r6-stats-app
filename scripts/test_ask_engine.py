@@ -718,6 +718,23 @@ class TestTypesAndStages(unittest.TestCase):
         self.assertEqual(operator_table(self.db, "Alpha.TAG", None), operator_table(self.db, "Alpha.TAG"))
         self.assertEqual(operator_table(self.db, "Alpha.TAG", []), [])  # none picked: no operators
 
+    def test_operator_opening_duels(self):
+        """Opening duel % on each operator: of the rounds' first fights the player was in on it, the share they won,
+        None on one they were never in, worked out from each round's entry kill and death."""
+        shares = []
+        for player in US:
+            duels: dict[str, Counter] = {}
+            for match in MATCHES.values():
+                for rb in compute_match_metrics(match)[player].round_breakdown:
+                    duels.setdefault(rb.operator, Counter()).update(won=rb.entry_kill, lost=rb.entry_death)
+            want = {op: round(100 * c["won"] / (c["won"] + c["lost"]), 1) if c["won"] + c["lost"] else None
+                    for op, c in duels.items()}
+            got = {r["Operator"]: r["Opening duel %"] for r in operator_table(self.db, player)}
+            self.assertEqual(got, want, player)
+            shares += got.values()
+        self.assertIn(None, shares)  # some never in one, and some won and lost a few
+        self.assertTrue({0.0, 100.0} < set(shares) and any(0 < pct < 100 for pct in shares if pct is not None))
+
     def test_a_type_or_stage_nothing_has(self):
         for question, name in (("my kd in practice", "Practice"), ("my kd in round robin", "Round robin"),
                                ("my record in play-ins", "Play-ins")):

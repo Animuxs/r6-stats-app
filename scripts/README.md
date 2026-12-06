@@ -91,7 +91,8 @@ round-by-round section:
   **Scoreboard image** (a PNG of the scoreboard in your Team Theme's color, to
   post in a team chat).
 
-Operator Analytics also shows which side each operator is played on.
+Operator Analytics also shows which side each operator is played on, and how
+often the player wins the opening duel on each one.
 
 Opening a match adds nothing to your stats. Below the scoreboards, **Add to your
 stats** is the only way in: pick the players whose stats to keep from that

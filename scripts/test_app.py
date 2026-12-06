@@ -793,6 +793,15 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(set(picked), {"Ash", "Jäger"})  # Fabian's attack and defense picks
         self.assertEqual(list(table.columns[:2]), ["Operator", "Side"])
         self.assertEqual(dict(zip(table["Operator"], table["Side"])), {"Ash": "⚔\ufe0e Attack", "Jäger": "♜ Defense"})
+        duels = {op: Counter() for op in picked}  # the same match twice: the same share as in one
+        for rb in compute_match_metrics(SAMPLE_MATCH)["Fabian"].round_breakdown:
+            duels[rb.operator].update(won=rb.entry_kill, lost=rb.entry_death)
+        ash, jager = duels["Ash"], duels["Jäger"]
+        self.assertEqual((ash["won"], ash["lost"], jager["won"] + jager["lost"]), (2, 1, 0))
+        shares = table.set_index("Operator")["Opening duel %"]
+        self.assertEqual(shares["Ash"], round(100 * 2 / 3, 1))
+        self.assertTrue(shares.isna()["Jäger"])  # never in one on Jäger: blank
+        self.assertTrue(any("**Opening duel %**" in c.value for c in at.caption))
 
     def test_operators_over_the_matches_picked(self):
         from metrics_engine import compute_match_metrics

@@ -1940,13 +1940,15 @@ def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[st
 
 
 def operator_table(db: StatsDB, player: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
-    """Every operator a player has played, most played first, over all their matches (or only match_ids)."""
+    """Every operator a player has played, most played first, over all their matches (or only match_ids). Opening
+    duel % is the share of the rounds' first fights they won on it, None when they were in none."""
     vocab = Vocab.from_db(db)
     q = Query(kind="rank", group="operator", who="players", players=[player.casefold()], most_played=True)
-    rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs"], "operator", ids=match_ids,
-                      level="round")
+    rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs", "entry_rate"], "operator",
+                      ids=match_ids, level="round")
     return [{"Operator": r["key"], "Rounds": r["rounds"], "Round win %": _value(r["win_rate"], "pct"),
-             "K/D": _value(r["kd"], "ratio"), "KPR": _value(r["kpr"], "ratio"), "Headshot %": _value(r["hs"], "pct")}
+             "K/D": _value(r["kd"], "ratio"), "KPR": _value(r["kpr"], "ratio"), "Headshot %": _value(r["hs"], "pct"),
+             "Opening duel %": _value(r["entry_rate"], "pct")}
             for r in rows]
 
 

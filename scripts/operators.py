@@ -89,10 +89,11 @@ class OperatorsTab(Tab):
         if not table:
             st.info(md(f"No operator picks recorded for {players[player]} over {over}."))
             return
-        st.caption(md(f"{players[player]}'s operators over {over}, most played first."))
+        st.caption(md(f"{players[player]}'s operators over {over}, most played first.") + " **Opening duel %**: how "
+                   "often they won the round's first fight when they were in it, blank if they never were.")
+        pct = st.column_config.NumberColumn(format="%.0f%%")
         st.dataframe(table, hide_index=True, column_config={
-            "Round win %": st.column_config.NumberColumn(format="%.0f%%"),
-            "Headshot %": st.column_config.NumberColumn(format="%.0f%%"),
+            "Round win %": pct, "Headshot %": pct, "Opening duel %": pct,
             "K/D": st.column_config.NumberColumn(format="%.2f"), "KPR": st.column_config.NumberColumn(format="%.2f"),
         })
 
