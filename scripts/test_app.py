@@ -677,7 +677,7 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(metrics["Round W–L"], f"{2 * won}–{2 * (rounds - won)}")  # each round once
         situations = table(at, "Situation")
         self.assertEqual(list(situations.columns), ["Situation", "%", "Rounds"])
-        self.assertEqual(len(situations), 12)
+        self.assertEqual(len(situations), 15)
         # the rows after the first of a kind are out of its rounds: the opening duels won, or lost; man down
         openings = [opening for _, team, *_, opening in team_rounds(SAMPLE_MATCH) if team == 0 and opening is not None]
         won_first = 2 * sum(openings)
@@ -692,6 +692,12 @@ class TestAnalyticsPages(unittest.TestCase):
         for row, before in ((10, 1), (11, 0)):
             after = [now for was, now in zip(results, results[1:]) if was == before]
             self.assertEqual(situations["Rounds"][row], f"{2 * sum(after)} of {2 * len(after)}")
+        # the map's first round (the replay has every round), then the maps won after winning and after losing it
+        first = SAMPLE_MATCH["rounds"][0]["winner_team"] == 0
+        map_won = SAMPLE_MATCH["final_score"][0] > SAMPLE_MATCH["final_score"][1]
+        self.assertEqual(list(situations["Rounds"][12:]), [
+            f"{2 * first} of 2", f"{2 * (first and map_won)} of {2 * first}",
+            f"{2 * (not first and map_won)} of {2 * (not first)}"])
         stats = table(at, "K / D / A")
         self.assertEqual(sorted(stats["Player"]), sorted(players))
         self.assertEqual(set(stats["Matches"]), {2})

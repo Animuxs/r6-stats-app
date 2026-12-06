@@ -387,6 +387,9 @@ def analyze_team(db: StatsDB, vocab: Vocab, team: str) -> Reply:
     judge("Rounds won right after a lost one", rate(s["after_loss_won"], s["after_loss"]), 50, 35,
           "One lost round tends to become two: use the break between rounds to say what went wrong and change "
           "the plan, rather than run the same thing again.", s["after_loss"])
+    judge("First rounds won", rate(s["first_rounds_won"], s["first_rounds"]), 60, 40,
+          "The other team takes the map's first round too often: agree on a set plan for round one on each map, "
+          "rather than work it out as the round goes.", s["first_rounds"])
     round_win = rate(s["rounds_won"], s["rounds_won"] + s["rounds_lost"])
     report = team_report(db, team, least)
     players = sorted((p for p in report["players"] if p.get("eps") is not None), key=lambda p: -p["eps"])

@@ -98,7 +98,7 @@
   function teamStats(s, situations) {
     if (!s?.maps) return table([]);
     const played=s.rounds_won+s.rounds_lost;
-    return `<p>${s.maps} ${s.maps===1?"map":"maps"} · Map W–L ${s.maps_won}–${s.maps_lost} · Round W–L ${s.rounds_won}–${s.rounds_lost}${played?` · ${Math.round(100*s.rounds_won/played)}% of rounds won`:""}</p>${table(situations)}<p class="dim">${s.rounds} rounds, each counted once for the whole team. <b>Opening duel</b>: the round's first death; the team that lost that player lost it. <b>Man down</b>: two or more fewer players alive than the other team. <b>After a lost round</b>: how often the team won the very next round of the map.</p>`;
+    return `<p>${s.maps} ${s.maps===1?"map":"maps"} · Map W–L ${s.maps_won}–${s.maps_lost} · Round W–L ${s.rounds_won}–${s.rounds_lost}${played?` · ${Math.round(100*s.rounds_won/played)}% of rounds won`:""}</p>${table(situations)}<p class="dim">${s.rounds} rounds, each counted once for the whole team. <b>Opening duel</b>: the round's first death; the team that lost that player lost it. <b>Man down</b>: two or more fewer players alive than the other team. <b>After a lost round</b>: how often the team won the very next round of the map. <b>First round</b>: the map's first round, from the replays that have every round.</p>`;
   }
   function chart(answer) {
     if (!answer.chart || answer.rows.length < 2) return "";

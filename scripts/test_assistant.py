@@ -75,6 +75,8 @@ class TestAnswers(unittest.TestCase):
         self.assertEqual(self.answer("where do I rank in my league").kind, "stats")
 
     def test_analysis_of_me_another_player_a_team_and_a_match(self):
+        from ask_engine import team_summary
+
         mine = self.answer("analyze my stats")
         self.assertEqual(mine.kind, "analysis")
         self.assertIn("Strengths", mine.text)
@@ -86,6 +88,10 @@ class TestAnswers(unittest.TestCase):
         team = self.answer("analyze my team")
         self.assertIn("Lakeside Varsity: team analysis", team.text)
         self.assertIn("**Opening duels won 63%**", team.text)  # the demo team wins most first fights
+        s = team_summary(self.db, [self.db.me()], 1)
+        with mock.patch("assistant.team_summary", return_value={**s, "first_rounds": 8, "first_rounds_won": 2}):
+            self.assertIn("**First rounds won 25%**. The other team takes the map's first round too often",
+                          self.answer("analyze my team").text.split("What to work on")[1])
         self.assertEqual(team.columns[0], "Player")
         match = self.answer("analyze my last match")
         self.assertIn("Border", match.text)
@@ -269,6 +275,24 @@ class TestEverydayQuestions(unittest.TestCase):
         self.assertTrue(self.answer("how often do we win after winning a round").text.startswith(
             f"After a won round, Lakeside Varsity won the next {fmt(rate(s['after_win_won'], s['after_win']), 'pct')} "
             f"({s['after_win_won']} of {s['after_win']}); after a lost round, "))
+        # the map's first round, then the maps won after winning and after losing it (not "in our losses")
+        first = f"{fmt(rate(s['first_rounds_won'], s['first_rounds']), 'pct')} ({s['first_rounds_won']} of " \
+                f"{s['first_rounds']})"
+        lost = s["first_rounds"] - s["first_rounds_won"]
+        maps = {"winning": f"{fmt(rate(s['first_won_maps_won'], s['first_rounds_won']), 'pct')} "
+                           f"({s['first_won_maps_won']} of {s['first_rounds_won']})",
+                "losing": f"{fmt(rate(s['first_lost_maps_won'], lost), 'pct')} ({s['first_lost_maps_won']} of {lost})"}
+        self.assertEqual(self.answer("how do we do after losing the first round").text,
+                         f"After losing the first round, Lakeside Varsity won {maps['losing']} of those maps; after "
+                         f"winning it, {maps['winning']}. Lakeside Varsity won the first round on {first} of maps.")
+        for question in ("our first round win rate", "round 1 win %", "how often do we win the first round",
+                         "do we usually win the map when we take the first round"):
+            with self.subTest(question):
+                self.assertIn(f"Lakeside Varsity won the first round on {first} of maps.", self.answer(question).text)
+        self.assertTrue(self.answer("when we win the opening round do we win the map").text.startswith(
+            f"After winning the first round, Lakeside Varsity won {maps['winning']} of those maps; "))
+        self.assertIn("First round: won it", [r["Situation"] for r in reply.table[1]])
+        self.assertNotIn("first round", self.answer("my kills in the first round").text)  # a player's, not a team's
         self.assertIn("After a lost round, ", self.answer("our round situations").text)
         self.assertEqual(self.answer("what is momentum").kind, "define")
         # matches added before opening duels were counted: how to count theirs, only when it's about them

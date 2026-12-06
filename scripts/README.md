@@ -184,6 +184,9 @@ Dashboard:
       under the table, which reads their replays again and changes nothing else;
     - **after a won or lost round**: how often the team won the very next
       round of the map: its momentum, and how well it bounces back;
+    - **first round**: how often the team wins the map's first round, and how
+      often it goes on to win the map after winning it and after losing it
+      (from the replays that have every round of the map);
     - **man down**: how often the team went two or more players down, and of
       those rounds, how often it got back to even numbers (win or lose) and
       how often it won;
@@ -274,8 +277,9 @@ It understands:
   round"), an evening's numbers ("how did Typhoon do last night"), summaries
   ("how am I doing") and match lists ("my last 5 matches", "show my losses");
 - **round situations**: how your team does after planting, on retakes, man
-  down, after the opening duel and in the round after a won or lost one ("our
-  retake %", "post-plant win rate", "do we bounce back after losing a round?"),
+  down, after the opening duel, in the round after a won or lost one and in
+  the first round ("our retake %", "post-plant win rate", "do we bounce back
+  after losing a round?", "how do we do after losing the first round?"),
   on a map or side or over your last N matches.
 
 It always says how it read the question, and when it guesses (a misspelled

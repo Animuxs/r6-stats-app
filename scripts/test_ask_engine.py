@@ -119,14 +119,16 @@ def team_rounds_truth(roster, min_players, no_openings=()):
     played counts once for the team; it was man down when, with both sides still alive, it had two
     or more fewer players standing, and got back to even when both later had as many standing; it
     lost the opening duel when the round's first death was one of its players; after a won or lost
-    round is the map's next round. The maps named in no_openings were added before opening duels
+    round is the map's next round; the map's first round is the replay's first when the replay has
+    every round the score counts. The maps named in no_openings were added before opening duels
     were counted."""
     t = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "first_blood",
                        "first_blood_won", "first_death", "first_death_won", "after_win", "after_win_won",
                        "after_loss", "after_loss_won", "man_down",
                        "man_down_even", "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won",
                        "defense_rounds",
-                       "enemy_plants", "retakes", "retakes_won", "maps_without_rounds", "maps_without_openings"), 0)
+                       "enemy_plants", "retakes", "retakes_won", "first_rounds", "first_rounds_won",
+                       "first_won_maps_won", "first_lost_maps_won", "maps_without_rounds", "maps_without_openings"), 0)
     for name, team in team_truth(roster, min_players)[0]:
         m = MATCHES[name]
         side_of = {p["name"]: p["team"] for p in m["players"]}
@@ -135,6 +137,11 @@ def team_rounds_truth(roster, min_players, no_openings=()):
         t["maps_won"] += ours > theirs
         t["maps_lost"] += ours < theirs
         t["maps_without_openings"] += name in no_openings
+        if len(m["rounds"]) == sum(m["final_score"]):  # every round, so the replay's first is the map's
+            won_first = m["rounds"][0]["winner_team"] == team
+            t["first_rounds"] += 1
+            t["first_rounds_won"] += won_first
+            t["first_won_maps_won" if won_first else "first_lost_maps_won"] += ours > theirs
         before = None  # whether the team won the map's round before
         for rnd in m["rounds"]:
             standing = [sum(side_of[n] == side for n in rnd["players"]) for side in (0, 1)]
@@ -526,7 +533,8 @@ class TestTeamsAndComparisons(EngineTest):
                                     ("Opening won: round win %", "first_blood_won", ("first_blood",)),
                                     ("Opening lost: round win %", "first_death_won", ("first_death",)),
                                     ("After a won round: win %", "after_win_won", ("after_win",)),
-                                    ("After a lost round: win %", "after_loss_won", ("after_loss",))):
+                                    ("After a lost round: win %", "after_loss_won", ("after_loss",)),
+                                    ("First round win %", "first_rounds_won", ("first_rounds",))):
             self.assertEqual(row[column], round(100 * team[part] / sum(team[k] for k in whole), 1))
         self.assertNotIn("EPS", row)
         self.assertNotIn("K/D", row)
@@ -576,6 +584,27 @@ class TestTeamsAndComparisons(EngineTest):
         got = team_summary(db, roster, 3)
         self.assertEqual(got["maps_without_openings"], 1)
         self.assertEqual(got, team_rounds_truth(roster, 3, no_openings={"Match-0"}))
+
+    def test_the_first_round_is_the_maps_own(self):
+        """A replay that starts late (its first round missing) has no first round to count: its first is the
+        map's second. The rest of its rounds still count."""
+        roster = ["Alpha.TAG", "Bravo.TAG", "Charlie"]
+        db = StatsDB(":memory:")
+        self.addCleanup(db.close)
+        late = copy.deepcopy(MATCHES["Match-1"])
+        late["rounds"] = late["rounds"][1:]  # the score still counts the round the replay doesn't have
+        for name, match in MATCHES.items():
+            db.import_match(name, late if name == "Match-1" else match, files=len(match["rounds"]))
+        got, every = team_summary(db, roster, 3), team_rounds_truth(roster, 3)
+        lost_one = MATCHES["Match-1"]["rounds"][0]
+        won_first = lost_one["winner_team"] == 0  # TAG is team 0 in every match
+        map_won = late["final_score"][0] > late["final_score"][1]
+        self.assertEqual((got["first_rounds"], got["first_rounds_won"]),
+                         (every["first_rounds"] - 1, every["first_rounds_won"] - won_first))
+        self.assertEqual((got["first_won_maps_won"], got["first_lost_maps_won"]),
+                         (every["first_won_maps_won"] - (won_first and map_won),
+                          every["first_lost_maps_won"] - (not won_first and map_won)))
+        self.assertEqual(got["rounds"], every["rounds"] - 1)
 
     def test_compare_two_players(self):
         everyone = truth()
