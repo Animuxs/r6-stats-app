@@ -1456,7 +1456,8 @@ def _answer_value(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
 def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     """How a team is doing, as a team: maps, rounds, and the situations that decide rounds."""
     level = q.level
-    sql = _SQL(q, vocab, level)  # the team's side of each match, within the question's filters
+    # the team's side of each match, within the question's filters, its last N and its per-match conditions
+    sql = _SQL(q, vocab, level).only(_match_ids(db, q, vocab, level))
     ids = [r["match_id"] for r in db.query(f"SELECT DISTINCT t.match_id FROM {sql.from_}{sql.where_sql()}",
                                            sql.params)]
     understood = f"How {q.team} is doing as a team{_filters_text(q)}"
@@ -1479,10 +1480,10 @@ def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
            "Post-plant win %": rate(s["post_plant_won"], s["post_plant"]),
            "Retake win %": rate(s["retakes_won"], s["retakes"])}
     row = {k: _value(v, "pct") if k.endswith("%") else v for k, v in row.items()}
-    headline = (f"{q.team}: {_plural(s['maps'], 'map')}, {s['maps_won']}–{s['maps_lost']}; rounds "
-                f"{s['rounds_won']}–{s['rounds_lost']} ({fmt(row['Round win %'], 'pct')} won); of the "
+    headline = (f"{q.team}{_filters_text(q)}: {_plural(s['maps'], 'map')}, {s['maps_won']}–{s['maps_lost']}; "
+                f"rounds {s['rounds_won']}–{s['rounds_lost']} ({fmt(row['Round win %'], 'pct')} won); of the "
                 f"{_plural(s['man_down'], 'round')} it went down 2+ players, it got back to even in "
-                f"{s['man_down_even']} and won {s['man_down_won']}{_filters_text(q)}.")
+                f"{s['man_down_even']} and won {s['man_down_won']}.")
     formats = {k: "pct" if k.endswith("%") else "count" for k in row}
     return Answer(True, understood, headline, list(row), [row], None, [], formats)
 
@@ -1492,7 +1493,7 @@ def _answer_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         answer = _answer_team_summary(db, q, vocab)
         if answer.ok and not q.maps and q.level == "match":
             maps = _aggregate(db, replace(q, kind="rank", min_matches=2, order="best", group="map", notes=[]),
-                              vocab, ["win_rate"], "map", limit=1)
+                              vocab, ["win_rate"], "map", ids=_match_ids(db, q, vocab, "match"), limit=1)
             if maps and maps[0].get("win_rate") is not None:
                 answer.notes.append(f"Best map: {maps[0]['key']} ({fmt(maps[0]['win_rate'], 'pct')} wins over "
                                     f"{_plural(maps[0]['matches'], 'match')}).")

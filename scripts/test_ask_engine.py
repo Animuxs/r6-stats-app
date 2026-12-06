@@ -532,6 +532,13 @@ class TestTeamsAndComparisons(EngineTest):
         self.assertNotIn("K/D", row)
         self.assertIn(f"of the {team['man_down']} rounds it went down 2+ players, it got back to even in "
                       f"{team['man_down_even']} and won {team['man_down_won']}", answer.headline)
+        # its last 3 matches: those matches' numbers, not every match's with the words on the end
+        last = [m["match_id"] for m in self.db.team_matches(["Alpha.TAG", "Bravo.TAG", "Charlie"], 3)[:3]]
+        recent = self.ask("how is TAG doing in the last 3 matches")
+        self.assertEqual(recent.rows[0]["Maps"], 3)
+        self.assertEqual(recent.rows[0]["Rounds won"], team_summary(self.db, ["Alpha.TAG", "Bravo.TAG", "Charlie"], 3,
+                                                                    last)["rounds_won"])
+        self.assertTrue(recent.headline.startswith("TAG in the last 3 matches: 3 maps, "), recent.headline)
 
     def test_two_teams_are_compared_by_their_results(self):
         vocab = replace(self.vocab, rosters={"tag": ["alpha.tag", "bravo.tag"], "rivals": ["foxtrot", "golf"]})
