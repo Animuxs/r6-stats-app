@@ -40,6 +40,7 @@ jobs:
           goos: ${{ matrix.goos }}
           goarch: ${{ matrix.goarch }}
           goversion: "1.23.3"
+          binary_name: r6-dissect  # not the repository's name: the parser is r6-dissect, as the release notes say
           release_tag: ${{ github.event.release.tag_name || inputs.tag }}
           upload: ${{ github.event_name == 'release' || inputs.upload }}
           overwrite: true  # a re-run replaces the release's binaries instead of failing on them
