@@ -9,7 +9,7 @@ import random
 import unittest
 from collections import Counter
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from ask_engine import Vocab, ask, fmt, interpret, operator_table, suggestions, team_report, team_summary
 from metrics_engine import compute_match_metrics, round_eps
@@ -457,6 +457,38 @@ class TestRankings(EngineTest):
                 db.import_match(f"Match-t{i}", match)
             answer = ask("best map by win rate", db, now=NOW)
         self.assertEqual(answer.headline, "Your best maps by win rate are Bank and Villa: 100% each.")
+
+    def test_best_day_week_or_month(self):
+        """"my best week by K/D", "top 3 days by kills": those periods ranked by their own totals, not players
+        nor a trend over them. A week goes by its Monday."""
+        weeks: dict[str, list[str]] = {}
+        for name, m in MATCHES.items():
+            day = datetime.fromisoformat(m["played_at"])
+            weeks.setdefault(f"{day - timedelta(days=day.weekday()):%Y-%m-%d}", []).append(name)
+        by_kd = sorted(weeks, key=lambda w: -kd(truth(["Alpha.TAG"], weeks[w])["Alpha.TAG"]))
+        answer = self.ask("my best week by kd")
+        self.assertEqual(answer.understood, "Weeks ranked by best K/D for you")
+        self.assertEqual([r["Week of"] for r in answer.rows], [nice_day(w) for w in by_kd])
+        best, n = kd(truth(["Alpha.TAG"], weeks[by_kd[0]])["Alpha.TAG"]), len(weeks[by_kd[0]])
+        self.assertEqual(answer.headline, f"Your best week by K/D is the week of {nice_day(by_kd[0])}: {best:.2f} "
+                                          f"({n} match{'es' if n > 1 else ''}).")
+        self.assertEqual(self.ask("my kd per week").query.kind, "trend")  # over the weeks, oldest first
+        # one match a day here: the days with the most kills are those matches', level ones by date
+        kills = {m["played_at"][:10]: compute_match_metrics(m)["Alpha.TAG"].kills for m in MATCHES.values()}
+        top = sorted(kills, key=lambda d: (-kills[d], d))[:3]
+        answer = self.ask("top 3 days by kills")
+        self.assertEqual([(r["Day"], r["Kills"]) for r in answer.rows], [(nice_day(d), kills[d]) for d in top])
+        self.assertEqual(self.ask("which day did I get the most kills?").rows[0]["Day"], nice_day(top[0]))
+        # with no stat named, a day's results; level on those, more matches first and then the better K/D
+        answer = self.ask("what was my best day?")
+        self.assertEqual(answer.query.metrics, ["win_rate", "kd"])
+        days = {m["played_at"][:10]: kd(compute_match_metrics(m)["Alpha.TAG"]) for m in MATCHES.values()
+                if won(m, "Alpha.TAG")}
+        self.assertEqual(answer.headline, f"Your best days by win rate are "
+                                          f"{' and '.join(nice_day(d) for d in sorted(days, key=lambda d: -days[d]))}"
+                                          f": 100% each.")
+        self.assertTrue(self.ask("what was our worst month?").headline.startswith(
+            f"Only one month so far: {nice_day('2026-09')}, win rate "))
 
     def test_at_the_top_of_a_ranking(self):
         from sample_data import SAMPLE_MATCH  # Fabian has the most kills

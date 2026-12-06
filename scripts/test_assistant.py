@@ -174,6 +174,9 @@ class TestMoreAnswers(unittest.TestCase):
         day = answer_anything("which day do I play best", self.db, now=NOW)
         self.assertIn("Thursdays", day.text)
         self.assertEqual(day.columns[0], "When")
+        # a date, not the day of the week
+        self.assertEqual(answer_anything("which day did I get the most kills", self.db, now=NOW).answer.columns[0],
+                         "Day")
 
     def test_consistency_and_improvement(self):
         self.assertIn("consistent", self.text("how consistent am I"))

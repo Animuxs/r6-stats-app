@@ -38,9 +38,9 @@ from typing import Any
 
 import assistant_knowledge as kb
 import chart_engine
-from ask_engine import (_MONTH, _SITUATION, METRIC_WORDS, METRICS, Answer, Query, Vocab, _aggregate, _clean,
-                        _find_metrics, _norm, ask, fmt, fold, interpret, my_team, named_team, operator_table, rate,
-                        suggestions, team_report, team_summary)
+from ask_engine import (_MONTH, _SITUATION, METRIC_WORDS, METRICS, TIME_DIMS, Answer, Query, Vocab, _aggregate,
+                        _clean, _find_metrics, _norm, ask, fmt, fold, interpret, my_team, named_team, operator_table,
+                        rate, suggestions, team_report, team_summary)
 import recap
 import scouting
 from map_pool import map_pool, veto_hint
@@ -1217,7 +1217,8 @@ def _on_consistent(a: Asked) -> Reply | None:
 
 
 def _on_time_of_day(a: Asked) -> Reply | None:
-    if _TIME_OF_DAY.search(a.text) and not (a.q and a.q.since):
+    # not a time it's narrowed to ("last night"), nor one asked for ("which day did I get the most kills?")
+    if _TIME_OF_DAY.search(a.text) and not (a.q and (a.q.since or a.q.kind == "rank" and a.q.group in TIME_DIMS)):
         return _when_best(a.question, a.db, a.vocab)
 
 

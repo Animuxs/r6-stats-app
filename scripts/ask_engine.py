@@ -203,6 +203,16 @@ class Dim:
     label: str
     sql: str
 
+    @property
+    def noun(self) -> str:
+        """One of them in a sentence: "map", "week" (its column says "Week of")."""
+        return self.label.lower().removesuffix(" of")
+
+    @property
+    def nouns(self) -> str:
+        """More than one: "maps", "matches", "leagues or tournaments"."""
+        return " or ".join(map(_plural_word, self.noun.split(" or ")))
+
 
 DIMS: dict[str, Dim] = {d.key: d for d in [
     Dim("player", "Player", "t.player_key"),
@@ -755,6 +765,7 @@ class _Reading:
     defense: bool = False
     group: str | None = None
     single_match: bool = False
+    best_time: bool = False  # "my best week": the days, weeks or months ranked, not a trend over them
     counting: bool = False
 
 
@@ -872,6 +883,12 @@ def _read_grouping(r: _Reading, q: Query) -> None:
                           r"\b(?:best|worst|top|highest|lowest) (?:match|game)(?:es|s)?\b(?! type)", text)
     if r.single_match and group in (None, "match", "player"):
         group = "player_match" if group == "player" else "match"
+    # "my best week", "top 3 days by kills", "which day did I get the most kills": those periods ranked, not a
+    # trend ("which day do I play best" is the day of the week, the assistant's; "what day was my best match" a match)
+    elif best := re.search(r"\b(?:best|worst|top|bottom|strongest|weakest|greatest)(?: " + _NUM + r")? "
+                           r"(?P<period>day|week|month)s?\b(?! of the week)|"
+                           r"\b(?:which|what) (?P<asked>day|week|month) (?:did|was|were|had)\b", text):
+        group, r.best_time = best["period"] or best["asked"], True
     if group is None and len(r.named_types + r.tags) >= 2:
         group = "match_type"  # "ranked vs custom", "scrims vs game days"
     if group is None and len({e.value for e in r.entities if e.kind == "event"}) >= 2:
@@ -998,7 +1015,7 @@ def _read_kind(r: _Reading, q: Query) -> None:
         q.kind, q.group = "rank", group
     elif group == "match_type" and len(r.named_types) == 2:
         q.kind, q.compare, q.group, q.match_types = "compare", "match_type", "playlist", r.named_types
-    elif group in TIME_DIMS:
+    elif group in TIME_DIMS and not r.best_time:
         q.kind, q.group = "trend", group
     elif group:
         q.kind, q.group = "rank", group
@@ -1041,7 +1058,8 @@ def _fill_defaults(q: Query, vocab: Vocab) -> None:
         elif q.kind == "rank" and q.most_played:
             q.metrics = ["rounds" if round_level else "matches"]
         elif q.kind in ("rank", "compare") and q.group in ("map", "operator", "side", "site", "match_type",
-                                                            "playlist", "stage", "event", "opponent"):
+                                                            "playlist", "stage", "event", "opponent", "day",
+                                                            "week", "month"):
             q.metrics = ["win_rate", "kd"]
         elif q.kind == "trend":
             q.metrics = ["kd"]
@@ -1071,7 +1089,7 @@ def _fill_defaults(q: Query, vocab: Vocab) -> None:
         q.min_rounds = 5
     if q.kind == "rank" and q.group == "map" and q.min_matches is None and not q.most_played:
         q.min_matches = 2
-    if q.kind == "rank" and q.group in ("player", "match", "player_match") and q.limit is None:
+    if q.kind == "rank" and q.group in ("player", "player_match", *TIME_DIMS) and q.limit is None:
         q.limit = 10
     if q.kind == "matches" and q.limit is None:
         q.limit = q.last_matches or q.first_matches or 10
@@ -1248,7 +1266,12 @@ def _aggregate(db: StatsDB, q: Query, vocab: Vocab, metrics: list[str], group: s
         if group in TIME_DIMS and q.kind != "rank":  # a trend, oldest first; "my best matches" rank
             text += " ORDER BY MIN(m.played_at)"
         elif metrics:
-            text += f" ORDER BY {metrics[0]} {'DESC' if _descending(q, metrics[0]) else 'ASC'}, matches DESC, key"
+            # level on the first: more matches first, then the next stat ("my best day": the 2-0 day, then K/D)
+            worse_first = q.order in ("worst", "low")
+            then = [f"{k} {'DESC' if METRICS[k].higher_is_better != worse_first else 'ASC'}, "
+                    for k in metrics[1:2] if k not in SAMPLE_METRICS]
+            text += f" ORDER BY {metrics[0]} {'DESC' if _descending(q, metrics[0]) else 'ASC'}, matches DESC, " \
+                    f"{''.join(then)}key"
         if limit:
             text += " LIMIT ?"
             params.append(limit)
@@ -1296,8 +1319,12 @@ def _value(value: Any, kind: str) -> Any:
     return round_eps(value)  # whole numbers, the way the scoreboard rounds EPS
 
 
+def _plural_word(word: str) -> str:
+    return word + ("es" if word.endswith(("ch", "ss", "sh", "x")) else "s")
+
+
 def _plural(n: int, word: str) -> str:
-    return f"{n} {word}{'' if n == 1 else ('es' if word.endswith(('ch', 'ss', 'sh', 'x')) else 's')}"
+    return f"{n} {word if n == 1 else _plural_word(word)}"
 
 
 _SINGULAR = {"kills": "kill", "deaths": "death", "assists": "assist", "clutches": "clutch", "plants": "plant",
@@ -1746,7 +1773,7 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     elif METRICS[first].kind != "count" and word in ("most", "least"):
         word = "highest" if word == "most" else "lowest"
     ranked_by = "most played" if q.most_played else f"{word} {_phrase(first, level)}"
-    understood = f"{dim.label}s ranked by {ranked_by}{among}{_filters_text(q)}"
+    understood = f"{dim.nouns.capitalize()} ranked by {ranked_by}{among}{_filters_text(q)}"
     if q.group in ("match", "player_match"):
         understood = f"Single matches ranked by {ranked_by}{among}{_filters_text(q)}"
     if relaxed:
@@ -1762,11 +1789,11 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
             return Answer(False, understood, _untracked(q), notes=notes)
         if why := _unset(q, vocab):
             return Answer(False, understood, why, notes=notes)
-        return Answer(False, understood, f"No {dim.label.lower()}s found{among}{_filters_text(q)}.", notes=notes)
+        return Answer(False, understood, f"No {dim.nouns} found{among}{_filters_text(q)}.", notes=notes)
     top = shown[0]
     kind = METRICS[first].kind
     if kind == "count" and METRICS[first].higher_is_better and not q.most_played and q.order != "low"             and not any(r.get(first) for r in shown):  # "most clutches": nobody has any
-        nobody = "nobody" if q.group in ("player", "player_match") else f"no {dim.label.lower()}"
+        nobody = "nobody" if q.group in ("player", "player_match") else f"no {dim.noun}"
         return Answer(True, understood, f"{_cap(nobody)} has any {_phrase(first, level)} yet{among}{_filters_text(q)}.",
                       *_table(shown, q.group, q.metrics, level, ())[:2], None, notes,
                       _table(shown, q.group, q.metrics, level, ())[2])
@@ -1815,7 +1842,11 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
             elif place and place > 1:  # at #1 the headline already says so
                 headline += f" You're #{place} of {len(rows)}."
     else:
-        what = dim.label.lower()
+        what = dim.noun
+        # "the week of Sep 7", "the weeks of Aug 31 and Sep 7": a week goes by its Monday
+        listed = _and([r["name"] for r in tied])
+        if q.group == "week":
+            listed = f"the week{'s' if len(tied) > 1 else ''} of {listed}"
         if q.most_played:
             played = _plural(top[first], {"matches": "match", "rounds": "round"}[first]) \
                 if first in SAMPLE_METRICS else f"{value} {_phrase(first, level)}"  # "1 match", not "1 matches"
@@ -1824,15 +1855,15 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
             # "Your best map by K/D is Bank", "Your map with the most kills is Border"
             if q.group == "opponent":  # the opponent you win least against is the hardest, not the "worst"
                 word = {"best": "easiest", "worst": "hardest"}.get(word, word)
-            what += "s" if len(tied) > 1 else ""  # "your best maps by win rate are Bank and Border"
+            what = dim.nouns if len(tied) > 1 else what  # "your best maps by win rate are Bank and Border"
             what += f" on {q.side}" if q.side else ""  # "your best map on attack"
             by = f"{word} {what} by {_phrase(first, level)}" if word not in ("most", "fewest", "least") else \
                 f"{what} with the {word} {_phrase(first, level)}"
-            headline = f"{_cap(whose)} {by} are {_and([r['name'] for r in tied])}: {value} each." if len(tied) > 1 \
-                else f"{_cap(whose)} {by} is {top['name']}: {value} ({sample})."
+            headline = f"{_cap(whose)} {by} are {listed}: {value} each." if len(tied) > 1 \
+                else f"{_cap(whose)} {by} is {listed}: {value} ({sample})."
             if len(rows) == 1:  # nothing to rank it against: no "hardest" opponent at a 100% win rate
-                plain = dim.label.lower() + (f" on {q.side}" if q.side else "")
-                headline = (f"Only one {plain} so far: {top['name']}, {_phrase(first, level)} {value} ({sample}). "
+                plain = dim.noun + (f" on {q.side}" if q.side else "")
+                headline = (f"Only one {plain} so far: {listed}, {_phrase(first, level)} {value} ({sample}). "
                             f"Play more to compare.")
     if q.group in ("match", "player_match"):
         extra: tuple[str, ...] = ()  # each row is one match
