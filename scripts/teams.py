@@ -73,11 +73,12 @@ def _openings_hint(maps: int, key: str) -> None:
     if not maps:
         return
     with session.stats() as db:
-        older = older_matches.readable([r for r in db.to_fill() if r["openings"]])
+        lacking = [r for r in db.to_fill() if r["openings"]]
+    older = older_matches.readable(lacking)
     said = (f"{maps} of these maps {'was' if maps == 1 else 'were'} added before opening duels were counted, so the "
             f"opening duel numbers leave {'it' if maps == 1 else 'them'} out.")
     if not older:
-        st.caption(f"{said} To count them, open the replay folder they're in on the **Dashboard**, then come back here.")
+        st.caption(f"{said} {older_matches.how_to_count(lacking)}")
         return
     text, button = st.columns([3, 1], vertical_alignment="center")
     text.caption(f"{said} Count them from their replays: nothing else about those matches changes.")

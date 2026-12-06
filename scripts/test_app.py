@@ -463,6 +463,8 @@ class TestAnalyticsPages(unittest.TestCase):
                                            team_names=["Liquid", "Spacestation"]), files=1, players=picked)
             db.set_type(["part-22"], "Game day", "Playoffs", "Fall League")
             db.save_note("part-22", "Comeback", "")
+            with db._conn:  # added before clutch attempts were counted, too
+                db._conn.execute("UPDATE round_players SET clutch_attempt = NULL WHERE match_id LIKE 'part-%'")
         found["groups"] = dict(found["groups"], **{newest: [f"{newest}-R01.rec", f"{newest}-R05.rec"]})
         del found["groups"][gone]  # the game deleted its replay
         found["parsed"][newest] = (dict(full, match_id="part-22"), {}, [])
@@ -477,6 +479,9 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertTrue(at.warning[0].value.startswith("**1 match in your stats is missing rounds.**"))
         self.assertEqual(at.dataframe[0].value.to_dict("records"),
                          [{"When": "Sep 20, 8:00 PM", "Map": "Bank", "Score": "6–3", "Rounds": "4 of 9"}])
+        # not counted on their own: their rounds wouldn't line up with the ones saved, and Update counts them too
+        self.assertNotIn("history_count_older", [b.key for b in at.button])
+        self.assertTrue(any("Update them on **Match History** first" in c.value for c in at.caption))
 
         at = at.button(key="history_update_rounds").click().run()
         self.assertFalse(at.exception)
@@ -488,6 +493,7 @@ class TestAnalyticsPages(unittest.TestCase):
             self.assertEqual(db.players_by_match()["part-22"], picked)
             self.assertEqual(db.kind("part-22"), ["Game day", "Playoffs", "Fall League"])
             self.assertEqual(db.notes()["part-22"]["note"], "Comeback")
+            self.assertEqual([r["match_id"] for r in db.to_fill()], ["part-20"])  # counted as it was read again
         with season_stats.StatsManager(season="Fall") as tracker:
             self.assertEqual(tracker.seasons_of("part-22"), ["Fall"])
             self.assertEqual({p.username: p.totals["rounds_played"] for p in tracker.all_player_stats()},

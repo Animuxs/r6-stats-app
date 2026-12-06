@@ -160,8 +160,7 @@ def counted_since(older: list[dict]) -> None:
             f"{older_matches.lacking(older)} were counted, so those numbers leave {'it' if one else 'them'} out.")
     readable = older_matches.readable(older)
     if not readable:
-        st.caption(f"{said} To count them, open the replay folder they're in on the **Dashboard**, then come back "
-                   "here.")
+        st.caption(f"{said} {older_matches.how_to_count(older)}")
         return
     text, button = st.columns([3, 1], vertical_alignment="center")
     text.info(f"{said} Count them from their replays: the players you picked and their numbers stay as they are.",

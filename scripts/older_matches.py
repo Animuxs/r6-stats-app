@@ -24,10 +24,26 @@ def lacking(rows: list[dict]) -> str:
     return " and ".join(what for key, what in LACKS.items() if any(r[key] for r in rows))
 
 
-def readable(rows: list[dict]) -> list[dict]:
-    """Those of these matches (StatsDB.to_fill's rows) whose replays are open here, to be counted."""
+def _open_here(rows: list[dict]) -> list[dict]:
+    """Those of these matches (StatsDB.to_fill's rows) whose replays are open here."""
     source = Session().replays
     return [r for r in rows if source is not None and source.adds_to_stats and source.has(r["source"])]
+
+
+def readable(rows: list[dict]) -> list[dict]:
+    """Those of these matches (StatsDB.to_fill's rows) whose replays are open here, to be counted. Not one whose
+    replay folder has more round files now than when it was added: its rounds wouldn't line up with the ones saved,
+    and Match History's Update, which reads it whole again, counts these too."""
+    source = Session().replays
+    return [r for r in _open_here(rows) if source.round_files(r["source"]) <= r["files"]]
+
+
+def how_to_count(rows: list[dict]) -> str:
+    """How to count these matches (StatsDB.to_fill's rows) when none of them is readable() here."""
+    if _open_here(rows):  # each with more rounds in its replay folder now
+        return ("Update them on **Match History** first: reading them again with their new rounds counts these "
+                "too.")
+    return "To count them, open the replay folder they're in on the **Dashboard**, then come back here."
 
 
 def count(older: list[dict], note: str) -> None:

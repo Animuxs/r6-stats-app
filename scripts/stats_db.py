@@ -463,10 +463,11 @@ class StatsDB:
     def to_fill(self) -> list[dict[str, Any]]:
         """The matches added before what's counted from a replay now was: their rounds' opening duels (data version
         5) or their players' clutch attempts (6), which fill_in counts from the replay read again. Newest first,
-        each with the replay folder (source) it was read from, and openings and clutch_attempts: 1 when it has none
-        of them."""
+        each with the replay folder (source) it was read from, the round files it was read from (files), and
+        openings and clutch_attempts: 1 when it has none of them."""
         return self.query(
-            f"SELECT * FROM (SELECT m.match_id, m.source, m.played_at, m.map, {_none_of('team_rounds', 'opening')}"
+            "SELECT * FROM (SELECT m.match_id, m.source, m.played_at, m.map, m.files,"
+            f" {_none_of('team_rounds', 'opening')}"
             f" AS openings, {_none_of('round_players', 'clutch_attempt')} AS clutch_attempts FROM matches m)"
             " WHERE openings OR clutch_attempts ORDER BY played_at DESC, match_id")
 
@@ -474,8 +475,13 @@ class StatsDB:
         """Count what match `match_id`, one of to_fill(), lacks from its replay read again (parser.parse_match's
         MatchData): its rounds' opening duels and its players' clutch attempts. Nothing else changes: its players,
         picks and numbers stay as they were confirmed. Returns how many of its rounds got something (0 when
-        `match` is another match)."""
+        `match` is another match, or the replay has more or fewer rounds now than when it was added: its rounds
+        wouldn't line up with the ones saved, and reading it whole again, as Match History's Update does, counts
+        these too)."""
         if str(match.get("match_id") or "") not in (match_id, "", "unknown"):
+            return 0
+        saved = self._conn.execute("SELECT rounds FROM matches WHERE match_id = ?", (match_id,)).fetchone()
+        if not saved or saved[0] != len(match.get("rounds") or []):
             return 0
         filled = set()
         with self._conn:  # one transaction: all of the match or none

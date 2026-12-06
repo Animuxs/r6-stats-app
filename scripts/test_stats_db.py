@@ -202,6 +202,9 @@ class TestImport(unittest.TestCase):
         before = {t: self.db.query(f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in ("match_players", "round_players")}
         rounds = {r for r, _team, *_, opening in team_rounds(SAMPLE_MATCH) if opening is not None}
         self.assertEqual(self.db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1")), 0)  # not it
+        grown = dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")
+        grown["rounds"] = [*grown["rounds"], copy.deepcopy(grown["rounds"][-1])]  # its replay has a round more now
+        self.assertEqual(self.db.fill_in("m0", grown), 0)  # its rounds wouldn't line up: Update reads it whole
         self.assertEqual(self.db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")), len(rounds))
         self.assertEqual(self.db.to_fill(), [])
         self.assertEqual(self.db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")), 0)  # once
