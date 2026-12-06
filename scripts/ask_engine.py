@@ -88,6 +88,62 @@ def _clutches_played(size: str, end: str, one: str, many: str) -> list[Metric]:
                    f"SUM({played} AND t.clutch IS NULL)", "count", False)]
 
 
+# a player's row (match_players or round_players, alias t): their match's result, their team's lead in rounds won
+# before this round, their team's row of this round in team_rounds (one column of it) and of the round before
+_MATCH_WON = "(SELECT w.won FROM match_players w WHERE w.match_id = t.match_id AND w.player_key = t.player_key)"
+_LEAD = ("(SELECT SUM(p.won = 1) - SUM(p.won = 0) FROM round_players p WHERE p.match_id = t.match_id"
+         " AND p.player_key = t.player_key AND p.round < t.round)")
+_TEAM_ROUND = ("(SELECT r.{col} FROM team_rounds r WHERE r.match_id = t.match_id AND r.round = t.round"
+               " AND r.team = t.team)")
+_ROUND_BEFORE = ("(SELECT p.won FROM team_rounds p WHERE p.match_id = t.match_id AND p.round = t.round - 1"
+                 " AND p.team = t.team)")
+_TEAM_UNIT = "t.match_id || ':' || t.round || ':' || t.team"  # a team's round, once however many of it are counted
+
+
+def _situations() -> list[Metric]:
+    """A team's rounds by situation, as Team Analytics counts them (ask_engine.team_summary): of the rounds where
+    one thing happened, the share where the next did. Each team's round counts once, however many of its players
+    the chart takes in, so "your team" and "you" give the same rates. Only the rounds know (per round only)."""
+    team = lambda col: _TEAM_ROUND.format(col=col)  # noqa: E731
+    won, decided = f"{team('won')} = 1", f"{team('won')} IS NOT NULL"
+    first = "t.round = 1 AND m.rounds = m.score0 + m.score1"  # the map's first round (the replay has every round)
+    map_won = "(CASE WHEN t.team = 0 THEN m.score0 > m.score1 ELSE m.score1 > m.score0 END)"
+    # (a round the replay has no team row for is in none of them)
+    attack = f"t.side = 'attack' AND {team('planted')} IS NOT NULL"
+    defense = f"t.side = 'defense' AND {team('planted')} IS NOT NULL"
+    planted = f"{team('planted')} = 1"
+    man_down = f"{team('man_down')} = 1"
+
+    def share(of: str, part: str) -> str:
+        return (f"100.0 * COUNT(DISTINCT CASE WHEN ({of}) AND ({part}) THEN {_TEAM_UNIT} END)"
+                f" / NULLIF(COUNT(DISTINCT CASE WHEN ({of}) THEN {_TEAM_UNIT} END), 0)")
+
+    return [Metric(key, label, phrase, None, share(of, part), "pct", better) for key, label, phrase, of, part, better in (
+        ("openings_won", "Openings won %", "share of opening duels won", f"{team('opening')} IS NOT NULL",
+         f"{team('opening')} = 1", True),
+        ("after_opening_won", "Win % after winning the opening", "round win rate after winning the opening duel",
+         f"{team('opening')} = 1 AND {decided}", won, True),
+        ("after_opening_lost", "Win % after losing the opening", "round win rate after losing the opening duel",
+         f"{team('opening')} = 0 AND {decided}", won, True),
+        ("plant_rate", "Plant %", "plant rate", attack, planted, True),
+        ("post_plant", "Post-plant win %", "post-plant win rate", f"{attack} AND {planted} AND {decided}", won, True),
+        ("plants_stopped", "Plants stopped %", "share of plants stopped", defense, f"NOT {planted}", True),
+        ("retakes", "Retake win %", "retake win rate", f"{defense} AND {planted} AND {decided}", won, True),
+        ("man_down_rate", "Went 2+ down %", "share of rounds two or more players down", decided, man_down, False),
+        ("back_to_even", "Back to even %", "share of man-down rounds brought back to even", man_down,
+         f"{team('back_to_even')} = 1", True),
+        ("man_down_wins", "Man-down win %", "man-down win rate", f"{man_down} AND {decided}", won, True),
+        ("after_win", "Win % after a won round", "round win rate after a won round",
+         f"{_ROUND_BEFORE} = 1 AND {decided}", won, True),
+        ("after_loss", "Win % after a lost round", "bounce-back rate (round win rate after a lost round)",
+         f"{_ROUND_BEFORE} = 0 AND {decided}", won, True),
+        ("first_round", "First round win %", "first round win rate", f"{first} AND {decided}", won, True),
+        ("first_won_map", "Map win % after winning round 1", "map win rate after winning the first round",
+         f"{first} AND {won}", map_won, True),
+        ("first_lost_map", "Map win % after losing round 1", "map win rate after losing the first round",
+         f"{first} AND {team('won')} = 0", map_won, True))]
+
+
 METRICS: dict[str, Metric] = {m.key: m for m in [
     # not rounded here: SQLite rounds halves up, and the scoreboard's round() would show 112.5 as 112
     Metric("eps", "EPS", "EPS", "100.0 * SUM(t.rating * t.rounds) / NULLIF(SUM(t.rounds), 0)", None, "eps"),
@@ -133,7 +189,10 @@ METRICS: dict[str, Metric] = {m.key: m for m in [
     Metric("losses", "Losses", "losses", _LOSS_M, _LOSS_R, "count", False),
     Metric("matches", "Matches", "matches", "COUNT(DISTINCT t.match_id)", "COUNT(DISTINCT t.match_id)", "count"),
     Metric("rounds", "Rounds", "rounds", "SUM(t.rounds)", f"COUNT(DISTINCT {_R_UNIT})", "count"),
+    # a team's rounds by situation (Charts; Ask answers these with team_summary)
+    *_situations(),
 ]}
+SITUATION_METRICS = [m.key for m in _situations()]
 CLUTCH_METRICS = set(_CLUTCH_WON)  # the clutches won
 # the clutch win rates (with what the clutches they're out of are called), and every number of the clutches played,
 # which the matches added before those were counted don't have
@@ -259,8 +318,24 @@ DIMS: dict[str, Dim] = {d.key: d for d in [
     Dim("day", "Day", "substr(m.played_at, 1, 10)"),
     Dim("week", "Week of", "date(m.played_at, '-6 days', 'weekday 1')"),
     Dim("month", "Month", "substr(m.played_at, 1, 7)"),
+    # Charts' advanced slices (Ask's questions never group by these)
+    Dim("hour", "Hour", "substr(m.played_at, 12, 2) || ':00'"),
+    Dim("weekday", "Day of the week", "CASE strftime('%w', m.played_at) " + " ".join(
+        f"WHEN '{n}' THEN '{day}'" for n, day in enumerate(
+            ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"))) + " END"),
+    Dim("result", "Match result", f"CASE {_MATCH_WON} WHEN 1 THEN 'Won' WHEN 0 THEN 'Lost' END"),
+    # ...and the round's: what number it was, how it went, and the team's situation in it
+    Dim("round", "Round", "t.round"),
+    Dim("round_result", "Round result", "CASE t.won WHEN 1 THEN 'Won' WHEN 0 THEN 'Lost' END"),
+    Dim("score", "Score before the round",
+        f"CASE WHEN COALESCE({_LEAD}, 0) > 0 THEN 'Ahead' WHEN COALESCE({_LEAD}, 0) < 0 THEN 'Behind' ELSE 'Level' END"),
+    Dim("opening", "Opening duel", f"CASE {_TEAM_ROUND.format(col='opening')} WHEN 1 THEN 'Won' WHEN 0 THEN 'Lost' END"),
+    Dim("plant", "Defuser", f"CASE {_TEAM_ROUND.format(col='planted')} WHEN 1 THEN 'Planted' WHEN 0 THEN 'Not planted' END"),
+    Dim("man_down", "Man down", f"CASE {_TEAM_ROUND.format(col='man_down')} WHEN 1 THEN 'Went 2+ down' "
+                                "WHEN 0 THEN 'Never 2+ down' END"),
 ]}
-ROUND_DIMS = {"operator", "side", "site"}
+# only the rounds know these (a match has many rounds, each on its own side, operator, ...)
+ROUND_DIMS = {"operator", "side", "site", "round", "round_result", "score", "opening", "plant", "man_down"}
 TIME_DIMS = {"match", "day", "week", "month"}
 
 # ------------------------------------------------------------------- words --
@@ -660,12 +735,17 @@ class Query:
     highlight_me: bool = False
     most_played: bool = False
     notes: list[str] = field(default_factory=list)
+    # Charts' advanced filters, which no question sets: (a DIMS key, "in" / "not in" / "between", its values), or
+    # ("teammate" / "against", player keys) for the matches those players were in with or against each player
+    filters: list[tuple[str, str, list[Any]]] = field(default_factory=list)
+    # only each player's matches where they did this ("10+ kills"): (metric, op, value), on their own match's numbers
+    each_conditions: list[tuple[str, str, float]] = field(default_factory=list)
 
     @property
     def level(self) -> str:
         """Which table answers it: per round for operators/sides/sites and aces, else per match."""
         if self.group in ROUND_DIMS or self.operators or self.side or self.by_rounds or \
-                any(METRICS[m].match_sql is None for m in self.metrics):
+                any(METRICS[m].match_sql is None for m in self.metrics) or any(f[0] in ROUND_DIMS for f in self.filters):
             return "round"
         if self.metrics == ["rounds"] and self.who not in ("me", "players"):
             return "round"  # a team's rounds are distinct rounds, not player-rounds
@@ -1135,6 +1215,9 @@ def _fill_defaults(q: Query, vocab: Vocab) -> None:
 # ---------------------------------------------------------------------- SQL --
 
 
+_COMPARE = (">", ">=", "<", "<=", "=", "!=")  # the comparisons a condition can make
+
+
 class _SQL:
     """FROM/WHERE for a query, with its parameters in order."""
 
@@ -1208,6 +1291,7 @@ class _SQL:
             else:
                 self.where.append("t.won = ?")
             self.params.append(q.won)
+        self._advanced()
         if q.since:
             self.where.append("m.played_at >= ?")
             self.params.append(q.since)
@@ -1216,6 +1300,33 @@ class _SQL:
             self.params.append(q.until)
         if (q.group in ROUND_DIMS and self.level == "round") or q.group in ("opponent", "stage", "event"):
             self.where.append(f"{DIMS[q.group].sql} IS NOT NULL")
+
+    def _advanced(self) -> None:
+        """Charts' filters (q.filters, q.each_conditions). Only known dims, operators and metrics become SQL; one
+        that can't apply here (a round's dim, counting matches) is left out."""
+        for dim, op, values in self.q.filters:
+            values = [v for v in values if isinstance(v, (str, int, float)) and not isinstance(v, bool)][:200]
+            if dim in ("teammate", "against") and op == "with" and values:
+                marks = ", ".join("?" * len(values))
+                self.where.append(f"EXISTS (SELECT 1 FROM match_players o WHERE o.match_id = t.match_id AND o.team "
+                                  f"{'=' if dim == 'teammate' else '!='} t.team AND o.player_key IN ({marks}))")
+                self.params += values
+            elif dim not in DIMS or (dim in ROUND_DIMS and self.level != "round") or dim in TIME_DIMS:
+                continue
+            elif op == "between" and len(values) == 2:
+                self.where.append(f"{DIMS[dim].sql} BETWEEN ? AND ?")
+                self.params += values
+            elif op == "in":
+                self._in(DIMS[dim].sql, values)
+            elif op == "not in" and values:  # a match with no opponent's name isn't against the ones left out
+                self.where.append(f"({DIMS[dim].sql} IS NULL OR {DIMS[dim].sql} NOT IN ({', '.join('?' * len(values))}))")
+                self.params += values
+        for key, op, value in self.q.each_conditions:
+            if key in METRICS and METRICS[key].match_sql and op in _COMPARE and isinstance(value, (int, float)):
+                own = re.sub(r"\bt\.", "c.", METRICS[key].match_sql)  # their one row of this match
+                self.where.append(f"(SELECT {own} FROM match_players c WHERE c.match_id = t.match_id"
+                                  f" AND c.player_key = t.player_key) {op} ?")
+                self.params.append(value)
 
     def only(self, match_ids: list[str] | None) -> "_SQL":
         if match_ids is not None:
