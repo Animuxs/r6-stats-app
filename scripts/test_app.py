@@ -44,6 +44,7 @@ def setUpModule():
         mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
         # nor are newer rosters looked for online
         mock.patch("rosters.update_on_launch"),
+        mock.patch("app_info.latest_releases", return_value={"stable": None, "beta": None}),
     ]
     for patch in _PATCHES:
         patch.start()
@@ -1469,9 +1470,12 @@ def download_page(release, **env: str) -> AppTest:
     release yet) or an OSError (GitHub unreachable)."""
     st.cache_data.clear()
     lookup = {"side_effect": release} if isinstance(release, Exception) else {"return_value": release}
+    both = {"side_effect": release} if isinstance(release, Exception) else {
+        "return_value": {"stable": release, "beta": None}}  # the update check (updates.py)
     with mock.patch.dict(os.environ, env), \
             mock.patch.object(app_info, "is_loopback", return_value=True), \
-            mock.patch.object(app_info, "latest_release", **lookup):
+            mock.patch.object(app_info, "latest_release", **lookup), \
+            mock.patch.object(app_info, "latest_releases", **both):
         at = AppTest.from_file(APP, default_timeout=60)
         at.run()
         at.switch_page("download.py").run()

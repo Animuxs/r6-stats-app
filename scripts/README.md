@@ -134,6 +134,16 @@ Dashboard:
 - **The assistant**: the **Assistant** button in the bottom-right corner of every
   page opens a chat (see below). Turn it off with the **Assistant** switch in the
   sidebar.
+- **The tour and what's new**: the Windows app shows a short tour the first time
+  it starts after an install (adding matches, the pages, your team and the
+  assistant), and what's new after an update, once per version. **Take the tour**
+  and **What's new** in the sidebar open them any time, on the website too.
+- **Updates and betas**: when there's a newer version, the Windows app says so at
+  the top of the Dashboard, with a button that downloads it. When there's a
+  **beta** (the next version before it's released, still being tested), a line
+  under it offers to try it. **Don't show betas** there, or the switch on **Get the
+  Windows app**, turns that line off. People on a beta are offered the next beta,
+  and the release once it's out.
 - **Match History**: every match you've added, newest first, with your record,
   K/D and EPS, who it was against, and who's **Tracked** in each. The buttons
   above it keep the list to one match type, tournament, stage or map. Tick a match to open its
@@ -342,6 +352,15 @@ change tabs. The Windows app remembers whether it's switched on. Like Ask, it ru
 on your computer with no AI model or online service (`assistant.py`,
 `assistant_knowledge.py`, `assistant_ui.py`).
 
+It also **does simple tasks** when asked (`assistant_tasks.py`): "open my last
+match", "take me to Team Analytics", "mark my last match as a scrim", "my last 3
+matches were playoffs", "this match was a semifinal" (on the Dashboard), "add a
+note to my last match: work on retakes", "set my K/D goal to 1.2", "show me the
+tour", "start the demo season", "dock left", "check for updates". Moving around
+happens straight away; a task that changes your stats (a match type, a note, a
+goal) waits for its button, with **Cancel**, so a misread message changes nothing.
+On Ask, a task gets the same button.
+
 ### Leagues and tournaments
 
 **League & Team** is where you say where your team competes, from three places:
@@ -490,8 +509,12 @@ hasn't been published yet.
    `v1.1.0` (the app takes its version from the tag), and click **Publish
    release**. About ten minutes later the installer appears on the release.
 
-The installed app's **Get the Windows app** page tells users when a newer
-release is out, and running the new installer updates the app in place.
+The installed app's Dashboard and **Get the Windows app** page tell users when a
+newer release is out, and running the new installer updates the app in place. A
+release marked **Set as a pre-release** on GitHub is a **beta**: the app takes its
+whole version from the tag (`v1.11.0-beta.1`: "1.11.0-beta.1"), and offers it as a
+beta to try, never as the update. When a version has something new to say, add it
+to `WHATS_NEW` in `scripts/welcome.py` (a test reminds you).
 
 To build it on your own PC instead, run
 `powershell -ExecutionPolicy Bypass -File desktop\build.ps1`, then drag

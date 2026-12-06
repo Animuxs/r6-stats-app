@@ -12,6 +12,9 @@ Whatever is asked, it gives an answer: one of these, tried in order.
     the app         "how do I add my matches?" (assistant_knowledge.GUIDE)
     more stats      win and loss streaks, when you last played, who you win most with
     your stats      anything the Ask engine answers (ask_engine.ask)
+    a task          "open my last match", "mark my last match as a scrim", "take me to Team Analytics",
+                    "show me the tour" (assistant_tasks.py; the chat panel carries it out)
+    what's new      "what's new?": what this version added (welcome.WHATS_NEW)
     a best guess    what it could work out (a player, map or operator it recognized, a part of the app,
                     a stat it knows), or the closest questions it can answer
 
@@ -37,6 +40,7 @@ from functools import cached_property
 from typing import Any
 
 import assistant_knowledge as kb
+import assistant_tasks
 import chart_engine
 from ask_engine import (_MONTH, _SITUATION, METRIC_WORDS, METRICS, TIME_DIMS, Answer, Query, Vocab, _aggregate,
                         _clean, _find_metrics, _norm, ask, fmt, fold, interpret, my_team, named_team, operator_table,
@@ -66,6 +70,7 @@ class Reply:
     resolved: str = ""             # the question as it was looked up, after reading it as a follow-up
     chart: chart_engine.Chart | None = None  # a chart to draw
     subject: str = ""              # the player the answer is about ("Sacri" for "who should I bench?"), for "him"
+    task: dict[str, Any] | None = None  # something to do in the app (assistant_tasks.read), for the chat to carry out
 
     @property
     def table(self) -> tuple[list[str], list[dict[str, Any]], dict[str, str]]:
@@ -991,8 +996,9 @@ class Asked:
     """One question as it's being answered: what was asked, and what's worked out about it. Each piece
     is worked out when a handler first needs it, so "hi" never opens the stats or reads the question."""
 
-    def __init__(self, question: str, db: StatsDB, vocab: Vocab | None, now: datetime | None, page: str | None):
-        self.db, self.now, self.page = db, now, page
+    def __init__(self, question: str, db: StatsDB, vocab: Vocab | None, now: datetime | None, page: str | None,
+                 here: str | None = None):
+        self.db, self.now, self.page, self.here = db, now, page, here  # here: the Dashboard's match, if it's open
         self._vocab = vocab
         self.rephrase(question)
 
@@ -1072,10 +1078,31 @@ def _rephrase_how_was(a: Asked) -> None:
         a.rephrase(f"how did I do {'in ' if re.fullmatch(_MONTH, period) else ''}{period}")
 
 
+def _on_task(a: Asked) -> Reply | None:
+    """Something to do rather than to answer: "open my last match", "mark it as a scrim" (assistant_tasks)."""
+    if found := assistant_tasks.read(a.question, a.db, a.vocab, a.here, a.now):
+        text, task = found
+        return Reply(text, "task", answered=task is not None, task=task)
+
+
+_WHATS_NEW = re.compile(r"^(what'?s|what is|whats) new\b|\bwhat (changed|is new|'s new|s new|did you add) in (this|the "
+                        r"latest|the new|the last) (update|version|release)\b|^(release|patch) notes$|^changelog$")
+
+
+def _on_whats_new(a: Asked) -> Reply | None:
+    """ "What's new?": what this version added."""
+    if _WHATS_NEW.search(a.text):
+        from welcome import whats_new_text
+
+        return Reply(whats_new_text(), "guide", suggestions=["Show me the tour", "What can you do?"])
+
+
 def _on_open_page(a: Asked) -> Reply | None:
-    """ "Open the players page": what's there, and a link."""
+    """ "Open the players page": what's there, and a link; the chat opens it too."""
     if _OPEN_PAGE.search(a.text) and (topic := kb.guide(a.question, any_wording=True)) and topic.page:
-        return _topic_reply(topic, a.question)
+        reply = _topic_reply(topic, a.question)
+        reply.task = {"do": "go", "page": topic.page, "label": f"Open {topic.title}"}
+        return reply
 
 
 def _on_schedule(a: Asked) -> Reply | None:
@@ -1250,7 +1277,8 @@ def _ask_or_guess(a: Asked) -> Reply:
 
 
 HANDLERS = (
-    _on_empty, _on_small_talk, _on_arithmetic, _on_this_page, _rephrase_how_was, _on_open_page, _on_schedule,
+    _on_empty, _on_small_talk, _on_arithmetic, _on_task, _on_whats_new, _on_this_page, _rephrase_how_was,
+    _on_open_page, _on_schedule,
     _on_define, _on_recap, _on_app_guide, _on_nothing_yet, _on_chart, _on_scout, _on_goals, _on_analysis,
     _on_streak, _on_situation, _on_bench, _on_opponents, _on_round_best, _on_last_played, _on_first_played,
     _on_duo, _on_pick, _on_ban, _on_improving, _on_consistent, _on_time_of_day, _on_average, _on_game_guide,
@@ -1258,9 +1286,10 @@ HANDLERS = (
 
 
 def answer_anything(question: str, db: StatsDB, *, vocab: Vocab | None = None, now: datetime | None = None,
-                    page: str | None = None) -> Reply:
-    """An answer to anything: the first of HANDLERS that answers, else the Ask engine or a best guess."""
-    asked = Asked((question or "").strip(), db, vocab, now, page)
+                    page: str | None = None, here: str | None = None) -> Reply:
+    """An answer to anything: the first of HANDLERS that answers, else the Ask engine or a best guess. here: the
+    match the Dashboard shows (for "this match"), if it's the page asked from."""
+    asked = Asked((question or "").strip(), db, vocab, now, page, here)
     reply = next((r for handler in HANDLERS if (r := handler(asked)) is not None), None) or _ask_or_guess(asked)
     reply.question = asked.question
     return reply
@@ -1310,7 +1339,8 @@ class Conversation:
     def __init__(self, state: dict[str, Any] | None = None):
         self.state = state if state is not None else {}
 
-    def reply(self, message: str, db: StatsDB, *, page: str | None = None, now: datetime | None = None) -> Reply:
+    def reply(self, message: str, db: StatsDB, *, page: str | None = None, now: datetime | None = None,
+              here: str | None = None) -> Reply:
         message = (message or "").strip()
         last = self.state.get("last_question")
         if last and _WHY.match(message):
@@ -1321,7 +1351,7 @@ class Conversation:
                          links=[("ask", "Open it on Ask")], question=message, resolved=last)
         vocab = Vocab.from_db(db) if db.summary()["matches"] else None
         resolved = self.resolve(message, vocab) if vocab else message
-        reply = answer_anything(resolved, db, vocab=vocab, now=now, page=page)
+        reply = answer_anything(resolved, db, vocab=vocab, now=now, page=page, here=here)
         if resolved != message:
             reply.question, reply.resolved = message, resolved
         if reply.kind in ("stats", "analysis") and reply.answered:

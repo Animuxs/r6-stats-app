@@ -139,7 +139,8 @@ class TestTabsTogether(unittest.TestCase):
                       # the Windows app's settings and match-day plans: a throwaway folder, never this PC's
                       mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)}),
                       mock.patch("parser.find_replay_folders", return_value=[]),  # never this PC's replays
-                      mock.patch("rosters.update_on_launch"),  # nor online
+                      mock.patch("rosters.update_on_launch"),
+                      mock.patch("app_info.latest_releases", return_value={"stable": None, "beta": None}),  # nor online
                       mock.patch.object(app_info, "is_loopback", return_value=True)):
             patch.start()
             self.addCleanup(patch.stop)

@@ -232,9 +232,12 @@ class TestEverydayQuestions(unittest.TestCase):
         self.assertEqual(self.answer("how is the weather").kind, "fallback")
 
     def test_about_the_app(self):
-        for question in ("who made this app", "who developed this", "what's new"):
+        for question in ("who made this app", "who developed this"):
             with self.subTest(question):
                 self.assertEqual(self.answer(question).text.splitlines()[0], "**About R6 Match Stats**")
+        for question in ("what's new", "What's new?", "what changed in this update", "changelog"):
+            with self.subTest(question):  # this version's (welcome.WHATS_NEW)
+                self.assertTrue(self.answer(question).text.startswith("**What's new in "), question)
         self.assertEqual(self.answer("is my data uploaded anywhere").text.splitlines()[0], "**Your data**")
         self.assertEqual(self.answer("help").text.splitlines()[0], "**The assistant**")
         for question in ("who built the best record", "who made the most kills"):  # stats, not the app
@@ -546,6 +549,7 @@ class TestPanel(unittest.TestCase):
         for patch in (mock.patch.object(season_stats, "DEFAULT_DB_PATH", Path(folder) / "stats.db"),
                       mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
                       mock.patch("rosters.update_on_launch"),
+                      mock.patch("app_info.latest_releases", return_value={"stable": None, "beta": None}),
                       mock.patch.dict(os.environ, {"LOCALAPPDATA": folder})):
             patch.start()
             self.addCleanup(patch.stop)

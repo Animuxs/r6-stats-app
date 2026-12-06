@@ -10,8 +10,9 @@ from __future__ import annotations
 import streamlit as st
 
 import app_info
+import updates
 from app_info import (APP_NAME, APP_VERSION, HOW_IT_WORKS, NOTICE, RELEASES_URL, WINDOWS_INSTALLER, WINDOWS_ZIP,
-                      is_windows_app, version_tuple)
+                      is_beta, is_windows_app)
 from ui import md
 from tab import Tab
 
@@ -31,6 +32,37 @@ class DownloadTab(Tab):
 
     title, name = 'Get the Windows app', 'download'
 
+    def updates(self, release: dict | None | str) -> None:
+        """The Windows app's version, a newer one to update to, and betas: what they are, and whether to hear about
+        them."""
+        beta_note = " (a beta)" if is_beta() else ""
+        st.success(f"You're using the Windows app, version {APP_VERSION}{beta_note}.", icon="✅")
+        update, beta = updates.available()
+        if update:
+            st.info(f"Version {update['version']} is available{' (a beta)' if update.get('beta') else ''}.",
+                    icon="🆕")
+            st.link_button(f"⬇ Download version {update['version']}", update["installer"], type="primary")
+            st.caption("Run the downloaded installer: it closes this app, updates it and keeps your stats and "
+                       f"shortcuts. [What's new]({update['url']})")
+        elif isinstance(release, dict):
+            st.caption("This is the newest version.")
+        else:
+            st.link_button("Check for a newer version", RELEASES_URL)
+        with st.expander("Betas: try new features early", icon=":material/science:", expanded=bool(beta)):
+            st.write("A **beta** is the next version before it's released, for anyone who'd like its new features "
+                     "early. It's still being tested, so something may not work right yet: if it does, Ask's "
+                     "**Report** button tells the developers. Your stats carry over, and installing a release "
+                     "goes back to it any time (a release newer than your beta is offered here when it's out).")
+            if beta:
+                st.link_button(f"Try beta {beta['version']}", beta["installer"], icon=":material/science:")
+                st.caption(f"[What's in it]({beta['url']})")
+            elif not is_beta():
+                st.caption("There's no beta newer than this version right now.")
+            if not is_beta():
+                st.toggle("Tell me when there's a beta", value=updates.wants_betas(), key="download_betas",
+                          on_change=lambda: updates.set_betas(bool(self.session.get("download_betas"))),
+                          help="Shows a line on the Dashboard when there's a beta newer than this version.")
+
     def render(self) -> None:
         release = latest_release()
         installer_url = release["installer"] if isinstance(release, dict) else app_info.WINDOWS_DOWNLOAD_URL
@@ -41,16 +73,7 @@ class DownloadTab(Tab):
 
 
         if is_windows_app():
-            st.success(f"You're using the Windows app, version {APP_VERSION}.", icon="✅")
-            if isinstance(release, dict) and version_tuple(release["version"]) > version_tuple(APP_VERSION):
-                st.info(f"Version {release['version']} is available.", icon="🆕")
-                st.link_button(f"⬇ Download version {release['version']}", installer_url, type="primary")
-                st.caption("Run the downloaded installer: it closes this app, updates it and keeps your shortcuts. "
-                           f"[What's new]({notes_url})")
-            elif isinstance(release, dict):
-                st.caption("This is the newest version.")
-            else:
-                st.link_button("Check for a newer version", RELEASES_URL)
+            self.updates(release)
         elif release is None:
             st.write(
                 f"{APP_NAME} also runs as an app on your PC. It reads your Siege replays straight from the "

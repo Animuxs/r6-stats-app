@@ -78,24 +78,71 @@ def release_version(tag: str) -> str:
     return found.group(0) if found else tag
 
 
-def latest_release(repo: str = GITHUB_REPO) -> dict | None:
-    """The newest published release that carries the Windows app, from the GitHub API:
-    {"version", "url", "installer", "zip", "browser", "sha256", "signer"} ("zip", "browser", the
-    installer's "sha256" and "signer", {"name", "thumbprint"} of its code signature, may be None). None if
-    the repo has no such release yet. Raises OSError if GitHub can't be reached."""
+def release_label(tag: str) -> str:
+    """The version in a release tag with a beta's part: "v1.10.0-beta.2" is "1.10.0-beta.2", "v1.9.1" is "1.9.1"."""
+    found = re.search(r"\d+(?:\.\d+){0,3}(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?", tag)
+    return found.group(0) if found else tag
+
+
+def is_beta(version: str | None = None) -> bool:
+    """Whether a version (this app's, by default) is a beta: one still being tested, like "1.10.0-beta.2"."""
+    return "-" in release_label(APP_VERSION if version is None else version)
+
+
+def version_key(version: str) -> tuple[int, ...]:
+    """For comparing versions, betas included: 1.9.1 < 1.10.0-beta.1 < 1.10.0-beta.2 < 1.10.0 < 1.10.1."""
+    numbers, _, beta = release_label(version).partition("-")
+    base = (*version_tuple(numbers), 0, 0, 0)[:3]
+    if not beta:
+        return (*base, 1, 0)
+    n = re.search(r"\d+", beta)
+    return (*base, 0, int(n.group(0)) if n else 0)
+
+
+def newer(version: str, than: str | None = None) -> bool:
+    """Whether `version` comes after `than` (this app's version, by default)."""
+    return version_key(version) > version_key(APP_VERSION if than is None else than)
+
+
+def _release(release: dict, details: bool) -> dict:
+    assets = {a["name"]: a["browser_download_url"] for a in release.get("assets", [])}
+    return {"version": release_label(release["tag_name"]), "url": release["html_url"],
+            "beta": bool(release.get("prerelease")), "installer": assets[WINDOWS_INSTALLER],
+            "zip": assets.get(WINDOWS_ZIP), "browser": assets.get(BROWSER_EDITION),
+            "sha256": _published_sha256(assets.get(CHECKSUMS), WINDOWS_INSTALLER) if details else None,
+            "signer": _published_signer(assets.get(SIGNATURE)) if details else None}
+
+
+def latest_releases(repo: str = GITHUB_REPO, details: bool = True) -> dict[str, dict | None]:
+    """{"stable": the newest published release that carries the Windows app, "beta": the newest beta (a
+    pre-release) that carries it, when that's newer than the stable one}, from the GitHub API; either None when
+    there's none. Each as latest_release gives it, with "beta" saying which it is. details=False skips the
+    installer's "sha256" and "signer" (None then), which take a request each. Raises OSError if GitHub can't be
+    reached."""
+    return _latest(repo, details)
+
+
+def _latest(repo: str, details: bool) -> dict[str, dict | None]:
     with _get(f"https://api.github.com/repos/{repo}/releases?per_page=20") as response:
         releases = json.load(response)
+    found: dict[str, dict | None] = {"stable": None, "beta": None}
     for release in releases:
-        if release.get("draft") or release.get("prerelease"):
+        kind = "beta" if release.get("prerelease") else "stable"
+        if release.get("draft") or found[kind] is not None or WINDOWS_INSTALLER not in {
+                a["name"] for a in release.get("assets", [])}:
             continue
-        assets = {a["name"]: a["browser_download_url"] for a in release.get("assets", [])}
-        if WINDOWS_INSTALLER in assets:
-            return {"version": release_version(release["tag_name"]), "url": release["html_url"],
-                    "installer": assets[WINDOWS_INSTALLER], "zip": assets.get(WINDOWS_ZIP),
-                    "browser": assets.get(BROWSER_EDITION),
-                    "sha256": _published_sha256(assets.get(CHECKSUMS), WINDOWS_INSTALLER),
-                    "signer": _published_signer(assets.get(SIGNATURE))}
-    return None
+        found[kind] = _release(release, details)
+    if found["beta"] and found["stable"] and not newer(found["beta"]["version"], found["stable"]["version"]):
+        found["beta"] = None  # the release it was a beta of is out
+    return found
+
+
+def latest_release(repo: str = GITHUB_REPO) -> dict | None:
+    """The newest published release that carries the Windows app, from the GitHub API:
+    {"version", "url", "beta", "installer", "zip", "browser", "sha256", "signer"} ("zip", "browser", the
+    installer's "sha256" and "signer", {"name", "thumbprint"} of its code signature, may be None). Not a beta.
+    None if the repo has no such release yet. Raises OSError if GitHub can't be reached."""
+    return _latest(repo, True)["stable"]
 
 
 def _published_signer(signature_url: str | None) -> dict | None:

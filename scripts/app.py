@@ -102,10 +102,13 @@ if "demo" in st.query_params and not Session().get("demo_from_link"):
     Session().set("demo_from_link", True)
     if not demo_active():
         start_demo()
-from assistant_ui import render_assistant, sidebar_toggle
+from assistant_ui import follow_tasks, render_assistant, sidebar_toggle
+import updates
+import welcome
 
 with st.sidebar:
     sidebar_toggle(Session())
+    welcome.sidebar()
     st.page_link('team_hub.py', label='Team hub · ' + (_signed_team['name'] if _signed_team else 'sign in'), icon=':material/badge:')
     if demo_active():
         st.caption("You're looking at the **demo season**: made-up matches, not your own.")
@@ -130,8 +133,33 @@ if demo_active():
             "Team Analytics and the rest without replays. Your own stats aren't touched. Leave it from the sidebar.",
             icon=":material/science:")
 session = Session()
-# the assistant floats over every page, and keeps its conversation when the page changes
+
+
+def _used() -> bool:
+    """Whether anything's been done in the app yet: matches in the stats, or a replay folder chosen."""
+    from app_info import desktop_data_dir
+
+    if (desktop_data_dir() / "replay_folder.json").is_file():
+        return True
+    with session.stats() as db:
+        return bool(db.summary()["matches"])
+
+
+# the tour after an install, what's new after an update (the Windows app), or either from the sidebar
+welcome.first_launch(_used)
+welcome.show()
+# the assistant floats over every page, and keeps its conversation when the page changes; what a task it was
+# asked to do (on Ask, say) opens next
+follow_tasks(session)
 render_assistant(session, page.title)
+
+
+def _run_page() -> None:
+    if page.title == "Dashboard":  # the page the app opens on: a newer version, or a beta to try
+        updates.banner()
+    page.run()
+
+
 if session.get("show_matchday", True) and page.title not in ('Team hub', 'Team board'):
     content, companion = st.columns([4, 1.15], gap="large")
     # Draw the companion first: a page can legitimately stop (e.g. demo season tracker).
@@ -139,6 +167,6 @@ if session.get("show_matchday", True) and page.title not in ('Team hub', 'Team b
         from matchday_hub import render_panel
         render_panel(session)
     with content:
-        page.run()
+        _run_page()
 else:
-    page.run()
+    _run_page()

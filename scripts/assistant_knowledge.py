@@ -180,8 +180,13 @@ GUIDE: list[Topic] = [
           "“what should I work on?”\n"
           "- **Recap and scout**: “how did we do last night?”, “scout Metro Tech”, “who beat us?”, "
           "“my best round”, “my goals”\n"
-          "- **Guide you around the app**: “how do I add my matches?”, “where are my replays?”\n"
-          "- **Explain stats**: “what is KOST?”\n\n"
+          "- **Guide you around the app**: “how do I add my matches?”, “where are my replays?”, “show me the "
+          "tour”, “what's new?”\n"
+          "- **Explain stats**: “what is KOST?”\n"
+          "- **Do simple tasks**: “open my last match”, “take me to Team Analytics”, “mark my last match as a "
+          "scrim”, “my last 3 matches were playoffs”, “add a note to my last match: work on retakes”, “set my K/D "
+          "goal to 1.2”, “start the demo season”, “check for updates”. When a task changes your stats, I ask "
+          "first.\n\n"
           "I remember the conversation, so you can follow up with “what about on defense?” or “and Paltry?”. "
           "Turn me off from the sidebar. Everything stays on this computer.",
           None, ("Analyze my stats", "What should I work on?", "How do I add my matches?")),

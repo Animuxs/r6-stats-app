@@ -6,6 +6,10 @@ Ask page. The panel floats in the bottom-right corner: a button while it's close
 open. It's a Streamlit fragment, so sending a message redraws only the panel, never the page under it,
 and the conversation lives in the Session, so changing tabs keeps it (and where it was) as it was.
 It can be turned off from the sidebar; the Windows app remembers that choice.
+
+When a reply is a task (assistant_tasks.py), the panel carries it out: straight away when it only moves around the
+app ("take me to Match History"), or with a button and Cancel when it changes your stats ("mark my last match as a
+scrim"). The Ask page offers a task's button too.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from typing import Any
 import streamlit as st
 
 from app_info import APP_VERSION, GITHUB_REPO, desktop_data_dir, is_public_host, is_windows_app
+import assistant_tasks
 from assistant import Conversation, Reply, starters
 from chart_engine import Chart, ChartSpec
 from chart_view import draw
@@ -29,6 +34,7 @@ from ui import md
 _ON, _OPEN, _CHAT, _MEMORY, _PENDING = "assistant_on", "assistant_open", "assistant_chat", "assistant_memory", \
     "assistant_pending"
 _SESSION_REPORTS = "question_reports"  # on the public website, where nothing is kept on disk
+_GO, _REFRESH = "assistant_go", "assistant_refresh"  # after a task: a page to show, or the whole app to draw again
 MAX_MESSAGES = 60  # the oldest go once a chat is longer
 # each page's title (app.py's st.navigation) -> its key in tab.PAGES
 PAGE_KEYS = {"Dashboard": "dashboard", "Ask": "ask", "Charts": "charts", "Match History": "history", "Team Analytics": "teams",
@@ -162,7 +168,7 @@ def as_message(reply: Reply) -> dict[str, Any]:
             "links": reply.links, "suggestions": reply.next_questions(), "question": reply.question,
             "resolved": reply.resolved, "understood": answer.understood if answer else "",
             "notes": list(answer.notes) if answer else [], "plain": reply.kind == "stats",
-            "chart": asdict(reply.chart) if reply.chart else None}
+            "chart": asdict(reply.chart) if reply.chart else None, "task": reply.task}
 
 
 def _chart(message: dict[str, Any]) -> Chart | None:
@@ -199,6 +205,70 @@ def show_reply(message: dict[str, Any]) -> None:
                          query_params=params[0] if params else None)
 
 
+# ----------------------------------------------------------------- tasks --
+
+def _carry_out(session: Session, task: dict[str, Any]) -> dict[str, Any]:
+    """Do a task (assistant_tasks.run), and leave what the app does next: a page to show, or everything drawn
+    again (follow_tasks does them)."""
+    if task.get("do") == "clear":
+        _clear()
+        return {"text": "", "kind": "success", "cleared": True}
+    out = assistant_tasks.run(task, session)
+    if out.get("go"):
+        session.set(_GO, out["go"])
+    if out.get("rerun"):
+        session.set(_REFRESH, True)
+    return out
+
+
+def follow_tasks(session: Session) -> None:
+    """After a task: show the page it opens, or draw the whole app again (its stats changed, the demo season
+    started). app.py calls this on every run, and the panel when it's redrawn on its own."""
+    if page := session.pop(_GO, None):
+        session.pop(_REFRESH, None)
+        switch_to(page)
+    if session.pop(_REFRESH, False):
+        st.rerun()
+
+
+def _done(message: dict[str, Any]) -> None:
+    """What a task did, under its reply."""
+    if message.get("done"):
+        {"warning": st.warning, "info": st.caption}.get(message.get("done_kind"), st.success)(message["done"])
+
+
+def _do_task(i: int) -> None:
+    session = Session()
+    chat = session.get(_CHAT, [])
+    if i < len(chat) and (task := chat[i].get("task")):
+        out = _carry_out(session, task)
+        if not out.get("cleared"):
+            chat[i].update(task=None, done=out.get("text") or "Done.", done_kind=out.get("kind"))
+
+
+def _cancel_task(i: int) -> None:
+    chat = Session().get(_CHAT, [])
+    if i < len(chat):
+        chat[i].update(task=None, done="Left as it was.", done_kind="info")
+
+
+def task_button(session: Session, task: dict[str, Any] | None, key: str, question: str) -> None:
+    """A task's button on the Ask page, then what it did (kept for the question it was asked for)."""
+    done = session.get(f"{key}_done")
+    if done and done.get("question") == question:
+        _done(done)
+        return
+    if task:
+        st.button(task["label"], key=key, type="primary", icon=":material/bolt:", on_click=_do_ask_task,
+                  args=(key, task, question))
+
+
+def _do_ask_task(key: str, task: dict[str, Any], question: str) -> None:
+    session = Session()
+    out = _carry_out(session, task)
+    session.set(f"{key}_done", {"question": question, "done": out.get("text") or "Done.", "done_kind": out.get("kind")})
+
+
 # ------------------------------------------------------------- the panel --
 
 def render_assistant(session: Session, page_title: str | None) -> None:
@@ -233,6 +303,7 @@ def _clear() -> None:
 @st.fragment
 def _panel(page: str | None) -> None:
     session = Session()
+    follow_tasks(session)
     if session.pop("assistant_go_ask", False):
         switch_to("ask")
     if session.pop("assistant_go_charts", False):
@@ -273,15 +344,23 @@ def _panel(page: str | None) -> None:
                 with st.chat_message("assistant", avatar=":material/smart_toy:"):
                     with st.spinner("Thinking…"):
                         message = _reply(session, question, page)
+            if (task := message.get("task")) and not task.get("confirm"):  # only moves around: done straight away
+                out = _carry_out(session, task)
+                if out.get("cleared"):
+                    _rerun()
+                message.update(task=None, done=out.get("text"), done_kind=out.get("kind"))
             chat.append(message)
             del chat[:-MAX_MESSAGES]
+            follow_tasks(session)
             _rerun()
 
 
 def _reply(session: Session, question: str, page: str | None) -> dict[str, Any]:
+    shown = session.last_match if page == "dashboard" else None  # "this match"
+    here = str(shown.get("match_id") or "") or None if isinstance(shown, dict) else None
     try:
         with session.stats() as db:
-            reply = Conversation(session.setdefault(_MEMORY, {})).reply(question, db, page=page)
+            reply = Conversation(session.setdefault(_MEMORY, {})).reply(question, db, page=page, here=here)
         return as_message(reply)
     except Exception:  # noqa: BLE001 - the assistant never takes the page down with it
         return {"role": "assistant", "text": "Something went wrong working that out. Try asking another way, or "
@@ -296,6 +375,14 @@ def _message(session: Session, i: int, message: dict[str, Any], page: str | None
         return
     with st.chat_message("assistant", avatar=":material/smart_toy:"):
         show_reply(message)
+        _done(message)
+        if task := message.get("task"):  # waiting for its button: it changes your stats
+            do, cancel = st.columns(2)
+            do.button(task["label"], key=f"assistant_task_{i}", type="primary", icon=":material/bolt:",
+                      on_click=_do_task, args=(i,), width="stretch")
+            if task.get("confirm"):
+                cancel.button("Cancel", key=f"assistant_task_cancel_{i}", on_click=_cancel_task, args=(i,),
+                              type="tertiary", width="stretch")
         question = message.get("question", "")
         if not question:
             return

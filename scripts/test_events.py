@@ -333,7 +333,8 @@ class TestLeaguePage(unittest.TestCase):
                       # the Windows app's settings and match-day plans: a throwaway folder, never this PC's
                       mock.patch.dict(os.environ, {"LOCALAPPDATA": str(folder)}),
                       mock.patch("parser.find_replay_folders", return_value=[]),  # never this PC's replays
-                      mock.patch("rosters.update_on_launch")):  # never online in a test
+                      mock.patch("rosters.update_on_launch"),  # never online in a test
+                      mock.patch("app_info.latest_releases", return_value={"stable": None, "beta": None})):
             patch.start()
             self.addCleanup(patch.stop)
         self.folder = folder
