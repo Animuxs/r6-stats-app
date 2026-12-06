@@ -27,12 +27,16 @@ if (-not $repo) { $repo = (git remote get-url origin) -replace '^.*github\.com[:
 New-Item -ItemType Directory -Force build | Out-Null
 Set-Content -Path build\repo.txt -Value $repo -Encoding ascii
 # the app's version: the numbers in $env:R6_VERSION (the release workflow passes the tag,
-# e.g. v1.2.0 or app-v1.2.0), else the one in app_info.py
-$version = [regex]::Match("$env:R6_VERSION", '\d+(\.\d+){0,3}').Value
+# e.g. v1.2.0 or app-v1.2.0), else the one in app_info.py. The app is told a beta's whole version
+# (v1.10.0-beta.2: "1.10.0-beta.2"), so it knows it's a beta and offers the release when it's out;
+# the installer and the browser edition get just the numbers.
+$label = [regex]::Match("$env:R6_VERSION", '\d+(\.\d+){0,3}(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?').Value
+$version = [regex]::Match($label, '^\d+(\.\d+){0,3}').Value
 if (-not $version) {
     $version = (Select-String -Path scripts\app_info.py -Pattern '"([\d.]+)"\s*$' | Where-Object { $_.Line -match 'APP_VERSION' }).Matches[0].Groups[1].Value
+    $label = $version
 }
-Set-Content -Path build\version.txt -Value $version -Encoding ascii
+Set-Content -Path build\version.txt -Value $label -Encoding ascii
 # the notice the installer shows before installing (the same text as the app's About section)
 & $python -c "import sys; sys.path.insert(0, 'scripts'); import app_info; print(app_info.NOTICE + '\n\n' + app_info.HOW_IT_WORKS)" |
     Set-Content -Path build\notice.txt -Encoding utf8

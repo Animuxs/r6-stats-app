@@ -57,6 +57,19 @@ class TestDemoSeason(unittest.TestCase):
         self.assertTrue(self.ask("easiest opponent").headline.startswith("Your easiest opponent"))
         self.assertTrue(self.ask("toughest opponents").headline.startswith("Your hardest opponent"))
 
+    def test_their_players_never_picked(self):
+        """The demo keeps only your side's players: the opponents' numbers say why they're missing, rather
+        than that there are no matches; with no such matches at all, that's what it says."""
+        for question in ("the opponents' kills", "opponents' K/D on Bank", "who is the best opponent player",
+                         "Metro Tech's K/D"):
+            answer = self.ask(question)
+            self.assertFalse(answer.ok, question)
+            self.assertIn(" players are in your stats: a match keeps only the players picked when it's added.",
+                          answer.headline, question)
+        self.assertTrue(self.ask("the opponents' kills").headline.startswith("None of your opponents' players "))
+        self.assertTrue(self.ask("opponents' kills in September 2019").headline.startswith(
+            "No matches found for your opponents "))
+
     def test_match_lists_say_who_it_was_against(self):
         answer = self.ask("my last 3 matches")
         self.assertIn("Opponent", answer.columns)

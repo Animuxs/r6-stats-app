@@ -14,7 +14,25 @@ def setting(folder, name, default=True):
         return default
 
 
+def text_setting(folder, name, default=""):
+    """A text preference from desktop-settings.json (a version number, say), or `default`."""
+    try:
+        value = json.loads((Path(folder) / "desktop-settings.json").read_text(encoding="utf-8"))
+        found = value.get(name, default) if isinstance(value, dict) else default
+        return found if isinstance(found, str) else default
+    except (OSError, ValueError):
+        return default
+
+
+def save_text_setting(folder, name, text):
+    _save(folder, name, str(text))
+
+
 def save_setting(folder, name, enabled):
+    _save(folder, name, bool(enabled))
+
+
+def _save(folder, name, saved):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "desktop-settings.json"
@@ -24,7 +42,7 @@ def save_setting(folder, name, enabled):
         value = {}
     if not isinstance(value, dict):
         value = {}
-    value[name] = bool(enabled)
+    value[name] = saved
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as file:

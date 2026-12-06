@@ -91,7 +91,8 @@ round-by-round section:
   **Scoreboard image** (a PNG of the scoreboard in your Team Theme's color, to
   post in a team chat).
 
-Operator Analytics also shows which side each operator is played on.
+Operator Analytics also shows which side each operator is played on, and how
+often the player wins the opening duel on each one.
 
 Opening a match adds nothing to your stats. Below the scoreboards, **Add to your
 stats** is the only way in: pick the players whose stats to keep from that
@@ -133,12 +134,26 @@ Dashboard:
 - **The assistant**: the **Assistant** button in the bottom-right corner of every
   page opens a chat (see below). Turn it off with the **Assistant** switch in the
   sidebar.
+- **The tour and what's new**: the Windows app shows a short tour the first time
+  it starts after an install (adding matches, the pages, your team and the
+  assistant), and what's new after an update, once per version. **Take the tour**
+  and **What's new** in the sidebar open them any time, on the website too.
+- **Updates and betas**: when there's a newer version, the Windows app says so at
+  the top of the Dashboard, with a button that downloads it. When there's a
+  **beta** (the next version before it's released, still being tested), a line
+  under it offers to try it. **Don't show betas** there, or the switch on **Get the
+  Windows app**, turns that line off. People on a beta are offered the next beta,
+  and the release once it's out.
 - **Match History**: every match you've added, newest first, with your record,
   K/D and EPS, who it was against, and who's **Tracked** in each. The buttons
   above it keep the list to one match type, tournament, stage or map. Tick a match to open its
   scoreboards on the Dashboard, to remove it from your stats, or to write a note
   and link its video. Notes stay when a match is added again and go when it's
-  removed. Below the list, **Session recap** groups the
+  removed. Matches added by an earlier version, before their opening duels
+  or their clutches played (won or lost) were counted, are listed above it:
+  with their replay folder open on the Dashboard, **Count** reads them again
+  and counts what they're missing, changing nothing else about them. Until
+  then, Ask says which numbers leave them out. Below the list, **Session recap** groups the
   matches played in one sitting (less than 4 hours apart): your record that
   session, each match, and every player's numbers over it, with the top EPS
   named. Pick an earlier session from its list.
@@ -151,6 +166,8 @@ Dashboard:
   one click, every match whose replay has more rounds now, with the same players,
   match type and notes, and in the seasons it's saved to. A replay that began
   recording partway through its match says so: the rounds before can't be added.
+  So does one that ends before either team won (at 2–3 in a first to 7, say): if
+  the match went on, the rounds after aren't in it.
 - **Match types**: tick any number of matches on Match History (or rows on Team
   Analytics) and pick **Set match type** to say what they were: a **type** (Game
   day, Scrim, Practice, Ranked, Casual), a **stage** of the season (Regular
@@ -181,6 +198,9 @@ Dashboard:
       under the table, which reads their replays again and changes nothing else;
     - **after a won or lost round**: how often the team won the very next
       round of the map: its momentum, and how well it bounces back;
+    - **first round**: how often the team wins the map's first round, and how
+      often it goes on to win the map after winning it and after losing it
+      (from the replays that have every round of the map);
     - **man down**: how often the team went two or more players down, and of
       those rounds, how often it got back to even numbers (win or lose) and
       how often it won;
@@ -253,8 +273,11 @@ It understands:
 
 - **stats**: K/D, kills, deaths, assists, EPS, KPR, headshot %, KOST, survival,
   entry kills and deaths and the opening duel ("who wins the first fight", "who
-  dies first"), clutches, multikills, aces, trades, plants, defuses, win rate,
-  wins and losses;
+  dies first"), clutches (all of them, or of one size: "how many 1v1s did I
+  win?"), the clutches played and lost, and the clutch win rate out of them
+  ("my clutch win rate", "how often do I win 1v2s", "who has the best clutch
+  win rate"), multikills, aces, trades, plants, defuses, win rate, wins and
+  losses;
 - **who**: you (the player who recorded the replays), any player by name or
   part of it ("Paltry" for Paltry.FBRD; typos are forgiven), your teammates,
   your opponents, everyone, or a team you built;
@@ -265,11 +288,18 @@ It understands:
   "since Sep 20", "in September", "yesterday"), your last or first N matches,
   and conditions ("matches where I had at least 3 kills");
 - **answers**: a single number, rankings ("top 5 players by EPS", "best map",
-  "where do I rank", "which opponent is the hardest"), trends ("over time", "per week"), comparisons ("me vs
+  "where do I rank", "which opponent is the hardest", "my best week by K/D",
+  "which day did I get the most kills"; everyone level at the top is named),
+  trends ("over time", "per week"), comparisons ("me vs
   Talus", "attack vs defense", "ranked vs custom", "this week vs last week"),
   your best single matches and rounds ("most kills in a match", "my best
   round"), an evening's numbers ("how did Typhoon do last night"), summaries
-  ("how am I doing") and match lists ("my last 5 matches", "show my losses").
+  ("how am I doing") and match lists ("my last 5 matches", "show my losses");
+- **round situations**: how your team does after planting, on retakes, man
+  down, after the opening duel, in the round after a won or lost one and in
+  the first round ("our retake %", "post-plant win rate", "do we bounce back
+  after losing a round?", "how do we do after losing the first round?"),
+  on a map or side or over your last N matches.
 
 It always says how it read the question, and when it guesses (a misspelled
 name, or a name that's both a player and an operator) it says so. It works with
@@ -321,6 +351,15 @@ fragment, so chatting redraws only the panel, and the conversation stays when yo
 change tabs. The Windows app remembers whether it's switched on. Like Ask, it runs
 on your computer with no AI model or online service (`assistant.py`,
 `assistant_knowledge.py`, `assistant_ui.py`).
+
+It also **does simple tasks** when asked (`assistant_tasks.py`): "open my last
+match", "take me to Team Analytics", "mark my last match as a scrim", "my last 3
+matches were playoffs", "this match was a semifinal" (on the Dashboard), "add a
+note to my last match: work on retakes", "set my K/D goal to 1.2", "show me the
+tour", "start the demo season", "dock left", "check for updates". Moving around
+happens straight away; a task that changes your stats (a match type, a note, a
+goal) waits for its button, with **Cancel**, so a misread message changes nothing.
+On Ask, a task gets the same button.
 
 ### Leagues and tournaments
 
@@ -470,8 +509,12 @@ hasn't been published yet.
    `v1.1.0` (the app takes its version from the tag), and click **Publish
    release**. About ten minutes later the installer appears on the release.
 
-The installed app's **Get the Windows app** page tells users when a newer
-release is out, and running the new installer updates the app in place.
+The installed app's Dashboard and **Get the Windows app** page tell users when a
+newer release is out, and running the new installer updates the app in place. A
+release marked **Set as a pre-release** on GitHub is a **beta**: the app takes its
+whole version from the tag (`v1.11.0-beta.1`: "1.11.0-beta.1"), and offers it as a
+beta to try, never as the update. When a version has something new to say, add it
+to `WHATS_NEW` in `scripts/welcome.py` (a test reminds you).
 
 To build it on your own PC instead, run
 `powershell -ExecutionPolicy Bypass -File desktop\build.ps1`, then drag

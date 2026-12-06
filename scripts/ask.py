@@ -10,7 +10,7 @@ import streamlit as st
 
 from ask_engine import Answer, Vocab, suggestions
 from assistant import Reply, answer_anything
-from assistant_ui import as_message, forget_report, report_box, saved_reports
+from assistant_ui import as_message, forget_report, report_box, saved_reports, task_button
 from assistant_ui import show_reply as show_message
 from app_info import GITHUB_REPO
 from question_reports import issue_url
@@ -120,6 +120,8 @@ class AskTab(Tab):
         else:
             st.divider()
             show_message(as_message(reply))
+            if reply.kind == "task":  # "mark my last match as a scrim": its button
+                task_button(self.session, reply.task, "ask_task", reply.question)
         if follow_ups := reply.next_questions():
             columns = st.columns(min(3, len(follow_ups)))
             for i, follow in enumerate(follow_ups[:3]):

@@ -75,6 +75,8 @@ class TestAnswers(unittest.TestCase):
         self.assertEqual(self.answer("where do I rank in my league").kind, "stats")
 
     def test_analysis_of_me_another_player_a_team_and_a_match(self):
+        from ask_engine import team_summary
+
         mine = self.answer("analyze my stats")
         self.assertEqual(mine.kind, "analysis")
         self.assertIn("Strengths", mine.text)
@@ -86,6 +88,10 @@ class TestAnswers(unittest.TestCase):
         team = self.answer("analyze my team")
         self.assertIn("Lakeside Varsity: team analysis", team.text)
         self.assertIn("**Opening duels won 63%**", team.text)  # the demo team wins most first fights
+        s = team_summary(self.db, [self.db.me()], 1)
+        with mock.patch("assistant.team_summary", return_value={**s, "first_rounds": 8, "first_rounds_won": 2}):
+            self.assertIn("**First rounds won 25%**. The other team takes the map's first round too often",
+                          self.answer("analyze my team").text.split("What to work on")[1])
         self.assertEqual(team.columns[0], "Player")
         match = self.answer("analyze my last match")
         self.assertIn("Border", match.text)
@@ -168,6 +174,9 @@ class TestMoreAnswers(unittest.TestCase):
         day = answer_anything("which day do I play best", self.db, now=NOW)
         self.assertIn("Thursdays", day.text)
         self.assertEqual(day.columns[0], "When")
+        # a date, not the day of the week
+        self.assertEqual(answer_anything("which day did I get the most kills", self.db, now=NOW).answer.columns[0],
+                         "Day")
 
     def test_consistency_and_improvement(self):
         self.assertIn("consistent", self.text("how consistent am I"))
@@ -223,9 +232,12 @@ class TestEverydayQuestions(unittest.TestCase):
         self.assertEqual(self.answer("how is the weather").kind, "fallback")
 
     def test_about_the_app(self):
-        for question in ("who made this app", "who developed this", "what's new"):
+        for question in ("who made this app", "who developed this"):
             with self.subTest(question):
                 self.assertEqual(self.answer(question).text.splitlines()[0], "**About R6 Match Stats**")
+        for question in ("what's new", "What's new?", "what changed in this update", "changelog"):
+            with self.subTest(question):  # this version's (welcome.WHATS_NEW)
+                self.assertTrue(self.answer(question).text.startswith("**What's new in "), question)
         self.assertEqual(self.answer("is my data uploaded anywhere").text.splitlines()[0], "**Your data**")
         self.assertEqual(self.answer("help").text.splitlines()[0], "**The assistant**")
         for question in ("who built the best record", "who made the most kills"):  # stats, not the app
@@ -234,7 +246,7 @@ class TestEverydayQuestions(unittest.TestCase):
 
     def test_round_situations(self):
         """Post-plant, retakes and man down: your side's numbers, the one asked about first."""
-        from ask_engine import fmt, rate, team_summary
+        from ask_engine import fmt, rate, situation_table, team_summary
 
         s = team_summary(self.db, [self.db.me()], 1)
         reply = self.answer("how often do we win when we plant")
@@ -244,8 +256,7 @@ class TestEverydayQuestions(unittest.TestCase):
         self.assertIn(f"({s['retakes_won']} of {s['retakes']})", self.answer("our retakes").text)
         self.assertTrue(self.answer("how do we do man down").text.startswith("Down 2+ players, "))
         self.assertTrue(self.answer("plant rate").text.startswith("On attack, "))
-        self.assertEqual([r["Situation"] for r in reply.rows][:2], ["Attack: planted the defuser",
-                                                                     "Attack: won after planting"])
+        self.assertEqual(reply.table[1], situation_table(s))  # the table Team Analytics shows
         # after the opening duel: the duel won or lost, never the match ("when we lose" isn't "in our losses")
         for question in ("how often do we win after the opening kill", "round win % after first blood",
                          "do we win rounds when we lose the opening duel"):
@@ -257,27 +268,46 @@ class TestEverydayQuestions(unittest.TestCase):
                 self.assertIn(f"after losing it, Lakeside Varsity won {lost} ({s['first_death_won']} of "
                               f"{s['first_death']})", opening.text)
         self.assertTrue(self.answer("my opening duel %").text.startswith("Your opening duel win rate is"))  # a player's
-        self.assertIn("Opening duel: won it", [r["Situation"] for r in reply.rows])
+        self.assertIn("Opening duel: won it", [r["Situation"] for r in reply.table[1]])
         # the round after a lost one, and after a won one ("after losing a round" isn't "in our losses")
         for question in ("do we bounce back after losing a round", "how often do we win after a lost round",
-                         "our momentum", "win % when we lose a round"):
+                         "our momentum", "win % when we lose a round", "what's our round win rate after a loss"):
             with self.subTest(question):
                 momentum = self.answer(question)
                 self.assertTrue(momentum.text.startswith("After a lost round, "), momentum.text)
                 self.assertIn(f"won the next {fmt(rate(s['after_loss_won'], s['after_loss']), 'pct')} "
                               f"({s['after_loss_won']} of {s['after_loss']}); after a won round, ", momentum.text)
-        self.assertIn("After a lost round: won the next", [r["Situation"] for r in reply.rows])
+        self.assertIn("After a lost round: won the next", [r["Situation"] for r in reply.table[1]])
         self.assertTrue(self.answer("how often do we win after winning a round").text.startswith(
             f"After a won round, Lakeside Varsity won the next {fmt(rate(s['after_win_won'], s['after_win']), 'pct')} "
             f"({s['after_win_won']} of {s['after_win']}); after a lost round, "))
+        # the map's first round, then the maps won after winning and after losing it (not "in our losses")
+        first = f"{fmt(rate(s['first_rounds_won'], s['first_rounds']), 'pct')} ({s['first_rounds_won']} of " \
+                f"{s['first_rounds']})"
+        lost = s["first_rounds"] - s["first_rounds_won"]
+        maps = {"winning": f"{fmt(rate(s['first_won_maps_won'], s['first_rounds_won']), 'pct')} "
+                           f"({s['first_won_maps_won']} of {s['first_rounds_won']})",
+                "losing": f"{fmt(rate(s['first_lost_maps_won'], lost), 'pct')} ({s['first_lost_maps_won']} of {lost})"}
+        self.assertEqual(self.answer("how do we do after losing the first round").text,
+                         f"After losing the first round, Lakeside Varsity won {maps['losing']} of those maps; after "
+                         f"winning it, {maps['winning']}. Lakeside Varsity won the first round on {first} of maps.")
+        for question in ("our first round win rate", "round 1 win %", "how often do we win the first round",
+                         "do we usually win the map when we take the first round"):
+            with self.subTest(question):
+                self.assertIn(f"Lakeside Varsity won the first round on {first} of maps.", self.answer(question).text)
+        self.assertTrue(self.answer("when we win the opening round do we win the map").text.startswith(
+            f"After winning the first round, Lakeside Varsity won {maps['winning']} of those maps; "))
+        self.assertIn("First round: won it", [r["Situation"] for r in reply.table[1]])
+        self.assertNotIn("first round", self.answer("my kills in the first round").text)  # a player's, not a team's
         self.assertIn("After a lost round, ", self.answer("our round situations").text)
         self.assertEqual(self.answer("what is momentum").kind, "define")
         # matches added before opening duels were counted: how to count theirs, only when it's about them
-        with mock.patch("assistant.team_summary", return_value={**s, "maps_without_openings": 2}):
+        with mock.patch("ask_engine.team_summary", return_value={**s, "maps_without_openings": 2}):
             self.assertIn("2 matches here were added before opening duels were counted: count theirs in one click "
-                          "on Team Analytics.", self.answer("do we win after the opening kill").text)
-            self.assertNotIn("opening", self.answer("our retakes").text)
+                          "on Team Analytics.", self.answer("do we win after the opening kill").answer.notes)
+            self.assertNotIn("opening", " ".join(self.answer("our retakes").answer.notes))
         self.assertEqual(self.answer("what is a retake").kind, "define")
+        self.assertTrue(self.answer("how many clutch situations did I win").text.startswith("You have 1 clutch"))
         self.assertEqual(self.answer("how many plants do I have").text[:12], "You have 4 p"[:12])
 
     def test_tell_me_is_who_asks(self):
@@ -519,6 +549,7 @@ class TestPanel(unittest.TestCase):
         for patch in (mock.patch.object(season_stats, "DEFAULT_DB_PATH", Path(folder) / "stats.db"),
                       mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
                       mock.patch("rosters.update_on_launch"),
+                      mock.patch("app_info.latest_releases", return_value={"stable": None, "beta": None}),
                       mock.patch.dict(os.environ, {"LOCALAPPDATA": folder})):
             patch.start()
             self.addCleanup(patch.stop)

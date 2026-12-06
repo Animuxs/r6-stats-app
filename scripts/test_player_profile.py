@@ -208,6 +208,23 @@ class TestBests(unittest.TestCase):
         most = self.db.query("SELECT MAX(kills) AS n FROM round_players WHERE player_key = ?", [me])[0]["n"]
         self.assertTrue(bests["Most kills in a round"]["value"].startswith(f"{most} kills"))
         self.assertIn("round", bests["Most kills in a round"]["when"])
+        # out of every clutch played, won or lost; without that when some of them weren't counted
+        won, played = self.db.query("SELECT SUM(clutch IS NOT NULL) AS won, SUM(clutch_attempt > 0) AS played "
+                                    "FROM round_players WHERE player_key = ?", [me])[0].values()
+        self.assertTrue(won)
+        self.assertRegex(bests["Clutches won"]["value"], rf"^{won} of {played} \(biggest 1v[1-5]\)$")
+        where = "WHERE player_key = ? AND round = 1"
+        saved = [(r["clutch_attempt"], r["match_id"])
+                 for r in self.db.query(f"SELECT * FROM round_players {where}", [me])]
+        with self.db._conn:
+            self.db._conn.execute(f"UPDATE round_players SET clutch_attempt = NULL {where}", [me])
+        try:
+            self.assertRegex({b["label"]: b for b in pp.bests(self.db, me)}["Clutches won"]["value"],
+                             rf"^{won} \(biggest 1v[1-5]\)$")
+        finally:
+            with self.db._conn:
+                self.db._conn.executemany(f"UPDATE round_players SET clutch_attempt = ? {where} AND match_id = ?",
+                                          [(attempt, me, match_id) for attempt, match_id in saved])
 
     def test_profile_has_them(self):
         p = pp.profile(self.db, self.db.me())

@@ -17,9 +17,9 @@ APP_FILES = ["app.py", "report.py", "dock.py", "ask.py", "history.py", "operator
              "events.py", "liquipedia_events.json", "necc_divisions.json", "rosters.py", "necc_rosters.json", "team_ui.py",
              "download.py", "app_info.py", "ui.py", "presentation.py", "operator_stats.py", "team_tables.py", "branding.py", "appearance.py", "necc_data.py",
              "necc_season.json", "season_stats.py", "sources.py", "stats_db.py", "ask_engine.py",
-             "parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py", "demo_season.py", "session.py", "tab.py", "matchday.py", "match_types.py", "team_board.py", "boards.py", "matchday_data.py", "matchday_hub.py",
+             "parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py", "demo_season.py", "session.py", "tab.py", "matchday.py", "match_types.py", "older_matches.py", "updates.py", "welcome.py", "team_board.py", "boards.py", "matchday_data.py", "matchday_hub.py",
              "desktop_settings.py", "team_accounts.py", "team_runtime.py", "team_hub.py", "map_pool.py", "scoreboard_image.py",
-             "assistant.py", "assistant_knowledge.py", "assistant_ui.py", "question_reports.py",
+             "assistant.py", "assistant_knowledge.py", "assistant_tasks.py", "assistant_ui.py", "question_reports.py",
              "charts.py", "chart_engine.py", "chart_view.py", "players.py", "player_profile.py", "recap.py", "scouting.py", "team_finder.py", "parse_cache.py",
              "replay.py", "heatmaps.py", "replay_view.py", "replay_header.py", "icon.png"]
 datas = [(str(ROOT / "scripts" / name), "scripts") for name in APP_FILES]
@@ -55,7 +55,9 @@ if sys.platform == "win32":
     from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable,
                                                      VarFileInfo, VarStruct, VSVersionInfo)
 
-    numbers = tuple(int(n) for n in (APP_VERSION.split(".") + ["0", "0", "0"])[:4])
+    # the numbers only: a beta's "1.10.0-beta.3" is 1.10.0.0 here (the strings below keep its whole version)
+    numbers = tuple(int(n) for n in (re.match(r"\d+(?:\.\d+)*", APP_VERSION).group(0).split(".")
+                                     + ["0", "0", "0"])[:4])
     version = VSVersionInfo(
         ffi=FixedFileInfo(filevers=numbers, prodvers=numbers),
         kids=[

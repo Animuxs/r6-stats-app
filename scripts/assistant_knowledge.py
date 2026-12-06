@@ -180,8 +180,13 @@ GUIDE: list[Topic] = [
           "“what should I work on?”\n"
           "- **Recap and scout**: “how did we do last night?”, “scout Metro Tech”, “who beat us?”, "
           "“my best round”, “my goals”\n"
-          "- **Guide you around the app**: “how do I add my matches?”, “where are my replays?”\n"
-          "- **Explain stats**: “what is KOST?”\n\n"
+          "- **Guide you around the app**: “how do I add my matches?”, “where are my replays?”, “show me the "
+          "tour”, “what's new?”\n"
+          "- **Explain stats**: “what is KOST?”\n"
+          "- **Do simple tasks**: “open my last match”, “take me to Team Analytics”, “mark my last match as a "
+          "scrim”, “my last 3 matches were playoffs”, “add a note to my last match: work on retakes”, “set my K/D "
+          "goal to 1.2”, “start the demo season”, “check for updates”. When a task changes your stats, I ask "
+          "first.\n\n"
           "I remember the conversation, so you can follow up with “what about on defense?” or “and Paltry?”. "
           "Turn me off from the sidebar. Everything stays on this computer.",
           None, ("Analyze my stats", "What should I work on?", "How do I add my matches?")),
@@ -241,7 +246,8 @@ GLOSSARY: list[Topic] = [
           "negative entry number costs your team rounds."),
     Topic("clutch", "Clutch", ("clutch", "clutches", "1vx", "1v2", "1v3"),
           "A **clutch** is a round you win as your team's last player alive against one or more opponents "
-          "(1vX)."),
+          "(1vX). Every one you play counts, won or lost, so Ask gives your **clutch win rate** (\"my clutch win "
+          "rate\", \"how often do I win 1v1s\") and the clutches you lost."),
     Topic("trade", "Trades", ("trade", "trades", "trade kill", "traded", "refrag"),
           "A **trade kill** is killing the opponent who just killed your teammate, within a few seconds. "
           "**Deaths traded** counts your deaths a teammate avenged: a high number means you're dying in places "

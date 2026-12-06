@@ -97,7 +97,8 @@ class Situation:
         for patch in (mock.patch.object(season_stats, "DEFAULT_DB_PATH", folder / "stats.db"),
                       mock.patch("branding.DEFAULT_DB_PATH", folder / "stats.db"),
                       mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
-                      mock.patch("rosters.update_on_launch"),  # never online in a test
+                      mock.patch("rosters.update_on_launch"),
+                      mock.patch("app_info.latest_releases", return_value={"stable": None, "beta": None}),  # never online in a test
                       mock.patch.object(app_info, "is_loopback", return_value=self.local),
                       mock.patch("branding.is_loopback", return_value=self.local),
                       mock.patch("app_info.send_window_command"),  # no window to dock

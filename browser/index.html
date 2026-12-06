@@ -38,7 +38,7 @@ h1, h2, h3 { font-family:var(--display); font-weight:600; text-transform:upperca
 .tab { background:none; border:0; border-bottom:3px solid transparent; padding:10px 16px; cursor:pointer;
        font:600 1.05rem var(--display); letter-spacing:.06em; text-transform:uppercase; color:var(--dim); white-space:nowrap; }
 .tab[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--accent); }
-.panel { padding-top:22px; display:grid; gap:20px; }
+.panel { padding-top:22px; display:grid; grid-template-columns:minmax(0,1fr); gap:20px; }  /* a wide table or picker scrolls inside it, never widens the page */
 
 /* buttons */
 .btn { display:inline-flex; align-items:center; gap:8px; border:1px solid var(--border); background:var(--row);
@@ -159,7 +159,6 @@ td.eps { color:var(--accent); font-weight:700; }
 .workspace-bar {display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 0;border-bottom:1px solid var(--border);}
 .workspace-bar>span {margin-right:auto;color:var(--dim);font:12px var(--mono);}
 .workspace-panel h2, #replays h2 {font-size:2rem;margin-bottom:18px;}
-#replays {grid-template-columns:minmax(0,1fr);}  /* the viewer's pickers mustn't widen the page on a phone */
 #replays .replays-intro, #replays .replays-note {margin:0;font-size:.88rem;}
 #replay-link {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;}
 #replay-link[hidden] {display:none;}

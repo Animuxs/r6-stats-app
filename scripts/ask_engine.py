@@ -15,8 +15,9 @@ What it understands:
                   "Paltry"), a team built on the Team page, "we"/"our" (your side in
                   your matches), "teammates", "opponents", "everyone"
     what          K/D, kills, deaths, assists, KPR, headshot %, KOST, survival, entry,
-                  clutches, multikills, trades, plants, defuses, EPS, win rate, wins,
-                  losses, matches, rounds -- and everyday words for them
+                  clutches (all, or 1v1 to 1v5: won, lost, played, win rate), multikills,
+                  trades, plants, defuses, EPS, win rate, wins, losses, matches, rounds --
+                  and everyday words for them
     grouped by    player ("who", "which teammate"), map, operator, side, site, match
                   type, match ("over time", "trend", "improving"), day, week, month
     filtered by   a map, an operator, attack/defense, ranked/unranked, wins/losses,
@@ -24,6 +25,9 @@ What it understands:
                   "more than 10 kills" (matches where that happened), "at least 5 matches"
     and gives     a value, a ranking, a trend, a comparison ("X vs Y"), a count
                   ("how many"), a record, a summary ("how is X doing") or a match list
+    situations    a team's rounds: post-plant, retakes, man down, the opening duel,
+                  the round after a won or lost one, the first round ("our retake %",
+                  "do we bounce back after losing a round?", "after losing the first round")
 
 Only words the engine knows become SQL (metrics, groupings, orderings); every name,
 number and date from a question is passed as a parameter.
@@ -37,6 +41,7 @@ import sqlite3
 import unicodedata
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 
 from metrics_engine import round_eps
@@ -63,6 +68,25 @@ _M_UNIT, _R_UNIT = "t.match_id", "t.match_id || ':' || t.round"
 _WINS_M, _LOSS_M = _WON.format(v=1, unit=_M_UNIT), _WON.format(v=0, unit=_M_UNIT)
 _WINS_R, _LOSS_R = _WON.format(v=1, unit=_R_UNIT), _WON.format(v=0, unit=_R_UNIT)
 _HS = "100.0 * SUM(t.headshots) / NULLIF(SUM(t.kills), 0)"
+CLUTCH_SIZES = range(1, 6)  # 1v1 to 1v5
+# the clutches won (a metric each) and the clutches played that go with them: which ones (any size, or one), the
+# ending of their keys, and what one and more of them are called
+_CLUTCH_WON = {"clutches": ("> 0", "", "clutch", "clutches"),
+               **{f"clutch_1v{n}": (f"= {n}", f"_1v{n}", f"1v{n}", f"1v{n}s") for n in CLUTCH_SIZES}}
+
+
+def _clutches_played(size: str, end: str, one: str, many: str) -> list[Metric]:
+    """The clutches played as the team's last one alive, won or lost (`size`: "> 0" for any, "= 2" for the 1v2s):
+    their win rate, how many and how many were lost. Only the rounds know, and only those of the matches added since
+    clutch attempts were counted (data version 6): the rest have none (NULL), so all three leave them out."""
+    played = f"t.clutch_attempt {size}"
+    return [Metric(f"clutch_rate{end}", f"{one.capitalize()} win %", f"{one} win rate", None,
+                   f"100.0 * SUM({played} AND t.clutch IS NOT NULL) / NULLIF(SUM({played}), 0)", "pct"),
+            Metric(f"clutch_attempts{end}", f"{one.capitalize()} attempts", f"{one} attempts", None,
+                   f"SUM({played})", "count"),
+            Metric(f"clutches_lost{end}", f"{many.capitalize()} lost", f"{many} lost", None,
+                   f"SUM({played} AND t.clutch IS NULL)", "count", False)]
+
 
 METRICS: dict[str, Metric] = {m.key: m for m in [
     # not rounded here: SQLite rounds halves up, and the scoreboard's round() would show 112.5 as 112
@@ -92,6 +116,11 @@ METRICS: dict[str, Metric] = {m.key: m for m in [
     Metric("clutches", "Clutches", "clutches", "SUM(t.clutches)", "SUM(t.clutch IS NOT NULL)", "count"),
     Metric("multikills", "Multikill rounds", "multikill rounds", "SUM(t.multikills)", "SUM(t.kills >= 2)", "count"),
     Metric("aces", "Aces", "aces", None, "SUM(t.kills >= 5)", "count"),  # only the rounds know
+    # the clutches won of one size, 1v1 to 1v5: only the rounds know
+    *(Metric(f"clutch_1v{n}", f"1v{n} clutches", f"1v{n} clutches", None, f"SUM(t.clutch IS {n})", "count")
+      for n in CLUTCH_SIZES),
+    # the clutches played, won or lost: their win rate, how many and how many were lost (all, and of each size)
+    *(m for played in _CLUTCH_WON.values() for m in _clutches_played(*played)),
     Metric("trade_kills", "Trade kills", "trade kills", "SUM(t.trade_kills)", "SUM(t.trade_kills)", "count"),
     Metric("traded", "Deaths traded", "deaths traded", "SUM(t.traded)", "SUM(t.traded)", "count"),
     Metric("plants", "Plants", "plants", "SUM(t.plants)", "SUM(t.planted)", "count"),
@@ -105,6 +134,15 @@ METRICS: dict[str, Metric] = {m.key: m for m in [
     Metric("matches", "Matches", "matches", "COUNT(DISTINCT t.match_id)", "COUNT(DISTINCT t.match_id)", "count"),
     Metric("rounds", "Rounds", "rounds", "SUM(t.rounds)", f"COUNT(DISTINCT {_R_UNIT})", "count"),
 ]}
+CLUTCH_METRICS = set(_CLUTCH_WON)  # the clutches won
+# the clutch win rates (with what the clutches they're out of are called), and every number of the clutches played,
+# which the matches added before those were counted don't have
+_CLUTCH_RATES = {f"clutch_rate{end}": (end, one, many) for _, end, one, many in _CLUTCH_WON.values()}
+# the clutches played and lost, said as done: "You have lost 14 clutches", "You have played 1 1v2"
+_CLUTCH_COUNTS = {f"{kind}{end}": (done, one, many) for _, end, one, many in _CLUTCH_WON.values()
+                  for kind, done in (("clutch_attempts", "played"), ("clutches_lost", "lost"))}
+CLUTCH_PLAYED = {f"{kind}{end}" for _, end, _, _ in _CLUTCH_WON.values()
+                 for kind in ("clutch_rate", "clutch_attempts", "clutches_lost")}
 _ROUND_WORDS = {"win_rate": ("Round win %", "round win rate"), "wins": ("Rounds won", "rounds won"),
                 "losses": ("Rounds lost", "rounds lost")}
 RESULT_METRICS = {"win_rate", "wins", "losses"}
@@ -143,6 +181,9 @@ METRIC_WORDS: dict[str, list[str]] = {
                      for duel in _DUELS + ("the first kill",)],
     "entry": ["entry differential", "entry diff", "entries", "entry", "entrying", "opening duels", "opening duel"],
     "clutches": ["clutches", "clutch", "clutched", "1vx"],
+    # "1v1s", "1v4 situations" (a clutch, not a team's situations); "1 vs 2" and "one v three" are read as these
+    **{f"clutch_1v{n}": [f"1v{n}{end}" for end in ("", "s", " clutches", " clutch", " situations", " situation")]
+       for n in CLUTCH_SIZES},
     "multikills": ["multikill rounds", "multikills", "multikill", "multi kills", "multi kill"],
     "aces": ["aces", "ace", "aced", "5ks", "5k", "five kill rounds", "5 kill rounds"],
     "traded": ["dead for trade kill", "dead for trade", "deaths traded", "traded deaths", "got traded", "was traded"],
@@ -190,6 +231,16 @@ class Dim:
     key: str
     label: str
     sql: str
+
+    @property
+    def noun(self) -> str:
+        """One of them in a sentence: "map", "week" (its column says "Week of")."""
+        return self.label.lower().removesuffix(" of")
+
+    @property
+    def nouns(self) -> str:
+        """More than one: "maps", "matches", "leagues or tournaments"."""
+        return " or ".join(map(_plural_word, self.noun.split(" or ")))
 
 
 DIMS: dict[str, Dim] = {d.key: d for d in [
@@ -274,8 +325,8 @@ _WORDS = {  # each idea's wordings, matched as whole words in the cleaned questi
 }
 _GROUP_WORDS = {  # the first that matches decides the grouping
     "opponent": r"\b(which opponents?|what opponents?|by opponent|per opponent|each opponent|every opponent|"
-                r"(hardest|toughest|easiest|best|worst|strongest|weakest) (opponents?|teams? (we|i)(ve| have)? "
-                r"(play|played|face|faced))|"
+                r"(hardest|toughest|easiest|best|worst|strongest|weakest) "
+                r"(opponents?(?! players?\b)|teams? (we|i)(ve| have)? (play|played|face|faced))|"
                 r"opponents? (we|i) (beat|lose to|lost to|struggle against)|which teams? (do|did|have) (we|i) "
                 r"(beat|lose to|lost to|struggle against|play|played)|against which teams?|record against (each|every))\b",
     "side": r"\b(sides|by side|per side|each side|which side|what side)\b",
@@ -348,6 +399,14 @@ def _number(word: str) -> int:
 
 def _has(pattern: str, text: str) -> bool:
     return re.search(pattern, text) is not None
+
+
+# a clutch's size however it's written: "1 v 2", "1vs2", "1 versus 2", "one v two" (each read as "1v2")
+_ONE_VS = re.compile(r"\b(?:1|one) ?(?:v|vs|versus) ?([1-5]|one|two|three|four|five)(?=s?\b)")
+
+
+def _one_vs(text: str) -> str:
+    return _ONE_VS.sub(lambda m: f"1v{_number(m[1])}", text)
 
 
 _KNOWN_WORDS = set(_COMMON) | {loose(p) for p, _ in _PHRASES}
@@ -467,7 +526,7 @@ class Vocab:
         # a name typed slightly wrong: "Paltri" -> Paltry.FBRD; one that looks like a gamertag but matches
         # nobody is pointed out rather than quietly ignored
         for i, (token, start, end) in enumerate(tokens):
-            word = loose(re.sub(r"(?:'s|’s)$", "", token))
+            word = _one_vs(loose(re.sub(r"(?:'s|’s)$", "", token)))  # "1vs5" is a clutch's size, not a name
             if used[i] or len(word) < 4 or word in _KNOWN_WORDS or re.fullmatch(r"[\d/\-.:+%]+", token):
                 continue
             close = difflib.get_close_matches(word, list(self.aliases), n=1, cutoff=0.8) if len(word) >= 5 else []
@@ -516,13 +575,15 @@ def _clean(question: str, entities: list[Entity]) -> str:
     text = re.sub(r"[^0-9a-z+<>=./@ -]", " ", text)
     text = re.sub(r"(?<!\d)[/-]|[/-](?!\d)", " ", text)   # "/" and "-" only inside dates
     text = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", text)       # "." only inside numbers
-    return re.sub(r"\s+", " ", text).strip()
+    return _one_vs(re.sub(r"\s+", " ", text).strip())
 
 
 def _find_metrics(text: str) -> list[str]:
     """Metric keys in the order they're mentioned; the longest wording wins ("kills per round", not "kills")."""
     spans: list[tuple[int, int, str]] = []
     for phrase, key in _PHRASES:
+        if phrase not in text:
+            continue
         for m in re.finditer(r"\b" + re.escape(phrase) + r"\b", text):
             if not any(s < m.end() and m.start() < e for s, e, _ in spans):
                 spans.append((m.start(), m.end(), key))
@@ -733,6 +794,7 @@ class _Reading:
     defense: bool = False
     group: str | None = None
     single_match: bool = False
+    best_time: bool = False  # "my best week": the days, weeks or months ranked, not a trend over them
     counting: bool = False
 
 
@@ -850,6 +912,12 @@ def _read_grouping(r: _Reading, q: Query) -> None:
                           r"\b(?:best|worst|top|highest|lowest) (?:match|game)(?:es|s)?\b(?! type)", text)
     if r.single_match and group in (None, "match", "player"):
         group = "player_match" if group == "player" else "match"
+    # "my best week", "top 3 days by kills", "which day did I get the most kills": those periods ranked, not a
+    # trend ("which day do I play best" is the day of the week, the assistant's; "what day was my best match" a match)
+    elif best := re.search(r"\b(?:best|worst|top|bottom|strongest|weakest|greatest)(?: " + _NUM + r")? "
+                           r"(?P<period>day|week|month)s?\b(?! of the week)|"
+                           r"\b(?:which|what) (?P<asked>day|week|month) (?:did|was|were|had)\b", text):
+        group, r.best_time = best["period"] or best["asked"], True
     if group is None and len(r.named_types + r.tags) >= 2:
         group = "match_type"  # "ranked vs custom", "scrims vs game days"
     if group is None and len({e.value for e in r.entities if e.kind == "event"}) >= 2:
@@ -892,6 +960,17 @@ def _read_whose(r: _Reading, q: Query, vocab: Vocab) -> None:
         q.who = "me"
 
 
+# a clutch and its result, said together: "how many 1v1s did I win", "clutch win rate", "how often do I win 1v2s",
+# "clutches lost", "1v3s played" (not "my win rate and clutches": two stats)
+_CLUTCH_RATE = r"rate|ratio|percent\w*|success\w*|how often|record"
+_CLUTCH_LOST = r"lose|loses|losing|lost|loss|losses"
+_CLUTCH_TRIED = r"attempt\w*|tried|played|faced|been in"
+_CLUTCH_WORD = r"(clutch\w*|1v[1-5x]s?)"
+_OUTCOME = rf"(win|wins|winning|won|{_CLUTCH_RATE}|{_CLUTCH_LOST}|{_CLUTCH_TRIED})"
+_CLUTCH_RESULT = re.compile(rf"\b{_CLUTCH_WORD}( (?!and\b)\S+){{0,3}} {_OUTCOME}\b|"
+                            rf"\b{_OUTCOME}( (?!and\b)\S+){{0,3}} {_CLUTCH_WORD}\b")
+
+
 def _read_metrics(r: _Reading, q: Query) -> None:
     """What to measure: "matches"/"rounds" are only the thing asked about in counts and "most played"."""
     text = r.text
@@ -915,6 +994,19 @@ def _read_metrics(r: _Reading, q: Query) -> None:
         q.metrics = [m for m in q.metrics if m != "rounds"] or q.metrics
     if _has(_WORDS["record"], text):
         q.metrics = RECORD + [m for m in q.metrics if m not in RESULT_METRICS]
+    # "how many 1v1s did I win", "clutch win rate", "clutches lost": the clutch is what's won or lost, not the
+    # match or the round
+    if set(q.metrics) & CLUTCH_METRICS and (said := _CLUTCH_RESULT.search(text)):
+        kinds: tuple[str, ...] = ()  # what's asked of the clutches: the ones won (as found) unless it's one of these
+        if "win_rate" in q.metrics or _has(rf"\b({_CLUTCH_RATE})\b", said[0]):
+            kinds = ("clutch_rate", "clutch_attempts", "clutches_lost")  # the rate, and what it's out of
+        elif _has(rf"\b({_CLUTCH_LOST})\b", said[0]):
+            kinds = ("clutches_lost",)
+        elif _has(rf"\b({_CLUTCH_TRIED})\b", said[0]):
+            kinds = ("clutch_attempts",)
+        q.metrics = list(dict.fromkeys(
+            k for m in q.metrics if m not in RESULT_METRICS
+            for k in ([f"{kind}{_CLUTCH_WON[m][1]}" for kind in kinds] if kinds and m in CLUTCH_METRICS else [m])))
 
 
 def _read_order(r: _Reading, q: Query) -> None:
@@ -960,7 +1052,7 @@ def _read_kind(r: _Reading, q: Query) -> None:
         q.kind, q.group = "rank", group
     elif group == "match_type" and len(r.named_types) == 2:
         q.kind, q.compare, q.group, q.match_types = "compare", "match_type", "playlist", r.named_types
-    elif group in TIME_DIMS:
+    elif group in TIME_DIMS and not r.best_time:
         q.kind, q.group = "trend", group
     elif group:
         q.kind, q.group = "rank", group
@@ -1003,7 +1095,8 @@ def _fill_defaults(q: Query, vocab: Vocab) -> None:
         elif q.kind == "rank" and q.most_played:
             q.metrics = ["rounds" if round_level else "matches"]
         elif q.kind in ("rank", "compare") and q.group in ("map", "operator", "side", "site", "match_type",
-                                                            "playlist", "stage", "event", "opponent"):
+                                                            "playlist", "stage", "event", "opponent", "day",
+                                                            "week", "month"):
             q.metrics = ["win_rate", "kd"]
         elif q.kind == "trend":
             q.metrics = ["kd"]
@@ -1033,7 +1126,7 @@ def _fill_defaults(q: Query, vocab: Vocab) -> None:
         q.min_rounds = 5
     if q.kind == "rank" and q.group == "map" and q.min_matches is None and not q.most_played:
         q.min_matches = 2
-    if q.kind == "rank" and q.group in ("player", "match", "player_match") and q.limit is None:
+    if q.kind == "rank" and q.group in ("player", "player_match", *TIME_DIMS) and q.limit is None:
         q.limit = 10
     if q.kind == "matches" and q.limit is None:
         q.limit = q.last_matches or q.first_matches or 10
@@ -1199,6 +1292,8 @@ def _aggregate(db: StatsDB, q: Query, vocab: Vocab, metrics: list[str], group: s
             for k, op, v in q.conditions:
                 having.append(f"({_metric_sql(k, level)}) {op} ?")
                 params.append(v)
+        if q.kind == "rank" and metrics and not q.most_played:  # nothing to rank by: no kills for a headshot rate
+            having.append(f"({_metric_sql(metrics[0], level)}) IS NOT NULL")
         if minimums and q.min_matches:
             having.append(f"({_metric_sql('matches', level)}) >= ?")
             params.append(q.min_matches)
@@ -1210,7 +1305,12 @@ def _aggregate(db: StatsDB, q: Query, vocab: Vocab, metrics: list[str], group: s
         if group in TIME_DIMS and q.kind != "rank":  # a trend, oldest first; "my best matches" rank
             text += " ORDER BY MIN(m.played_at)"
         elif metrics:
-            text += f" ORDER BY {metrics[0]} {'DESC' if _descending(q, metrics[0]) else 'ASC'}, matches DESC, key"
+            # level on the first: more matches first, then the next stat ("my best day": the 2-0 day, then K/D)
+            worse_first = q.order in ("worst", "low")
+            then = [f"{k} {'DESC' if METRICS[k].higher_is_better != worse_first else 'ASC'}, "
+                    for k in metrics[1:2] if k not in SAMPLE_METRICS]
+            text += f" ORDER BY {metrics[0]} {'DESC' if _descending(q, metrics[0]) else 'ASC'}, matches DESC, " \
+                    f"{''.join(then)}key"
         if limit:
             text += " LIMIT ?"
             params.append(limit)
@@ -1258,12 +1358,18 @@ def _value(value: Any, kind: str) -> Any:
     return round_eps(value)  # whole numbers, the way the scoreboard rounds EPS
 
 
+def _plural_word(word: str) -> str:
+    return word + ("es" if word.endswith(("ch", "ss", "sh", "x")) else "s")
+
+
 def _plural(n: int, word: str) -> str:
-    return f"{n} {word}{'' if n == 1 else ('es' if word.endswith(('ch', 'ss', 'sh', 'x')) else 's')}"
+    return f"{n} {word if n == 1 else _plural_word(word)}"
 
 
 _SINGULAR = {"kills": "kill", "deaths": "death", "assists": "assist", "clutches": "clutch", "plants": "plant",
-             "aces": "ace",
+             "aces": "ace", **{f"1v{n} clutches": f"1v{n} clutch" for n in CLUTCH_SIZES},
+             **{f"{one} attempts": f"{one} attempt" for _, _, one, _ in _CLUTCH_WON.values()},
+             **{f"{many} lost": f"{one} lost" for _, _, one, many in _CLUTCH_WON.values()},
              "defuser disables": "defuser disable", "wins": "win", "losses": "loss", "trade kills": "trade kill",
              "deaths traded": "death traded", "multikill rounds": "multikill round", "objectives": "objective",
              "entry kills": "entry kill", "entry deaths": "entry death", "rounds won": "round won",
@@ -1278,6 +1384,13 @@ def _count(value: str, phrase: str) -> str:
 # the words a sentence can start with that aren't a name: only these are capitalized
 _SENTENCE_WORDS = re.compile(r"^(you|your|yours|everyone|everyone's|these|the|nobody|no one|none|your team|"
                              r"your teammates|your opponents|this|that|it|a|an|one|only|some|all)\b")
+
+
+def _and(names: list[str], most: int = 3) -> str:
+    """"Bank", "Bank and Border", "Bank, Border, Villa and Kafe", "Bank, Border, Villa and 3 more"."""
+    if len(names) > most + 1:
+        names = names[:most] + [f"{len(names) - most} more"]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def _cap(text: str) -> str:
@@ -1375,39 +1488,78 @@ def _table(rows: list[dict[str, Any]], group: str | None, metrics: list[str], le
     return columns, table, formats
 
 
-def ask(question: str, db: StatsDB, now: datetime | None = None, vocab: Vocab | None = None) -> Answer:
-    """Answer a plain-English question from the stats database."""
+def ask(question: str, db: StatsDB, now: datetime | None = None, vocab: Vocab | None = None,
+        q: Query | None = None) -> Answer:
+    """Answer a plain-English question from the stats database (q: the question as interpret already read it)."""
     if not question.strip():
         return Answer(False, "", "Type a question about your matches.")
     if not db.summary()["matches"]:
         return Answer(False, "", "There are no matches in your stats yet: load your replays on the Dashboard first.")
     vocab = vocab or Vocab.from_db(db)
-    q = interpret(question, vocab, now)
-    if q.kind == "unknown":
+    q = q or interpret(question, vocab, now)
+    situation = _SITUATION.search(text := _norm(question))
+    if q.kind == "unknown" and not situation:
         return Answer(False, "", "I didn't catch what to look up. Try one of the examples, like “my K/D over time”, "
                                  "“best map” or “top 5 players by EPS”.", notes=q.notes, query=q)
-    handler = {"trend": _answer_trend, "rank": _answer_rank, "compare": _answer_compare,
-               "matches": _answer_matches, "summary": _answer_summary}.get(q.kind, _answer_value)
+    handler = partial(_answer_situations, text=text) if situation else {
+        "trend": _answer_trend, "rank": _answer_rank, "compare": _answer_compare, "matches": _answer_matches,
+        "summary": _answer_summary}.get(q.kind, _answer_value)
     try:
         answer = handler(db, q, vocab)
     except (ValueError, sqlite3.Error):  # a question read in a way that can't be looked up
         return Answer(False, "", "Sorry, I couldn't work that one out. Try asking it another way.",
                       notes=q.notes, query=q)
     answer.headline = _cap(answer.headline)  # a sentence's first word, never a gamertag
+    if set(q.metrics) & CLUTCH_PLAYED and (uncounted := _clutches_uncounted(db, q, vocab)):
+        answer.notes.append(uncounted)
     answer.notes = q.notes + answer.notes
     answer.query = q
     return answer
 
 
+def _clutches_uncounted(db: StatsDB, q: Query, vocab: Vocab) -> str | None:
+    """Of the matches a question covers, those added before the clutches played were counted (data version 6),
+    which its clutch win rates, attempts and clutches lost leave out: how many, and how to count them."""
+    sql = _SQL(q, vocab, "round").only(_match_ids(db, q, vocab, "round"))
+    n = db.query(f"SELECT COUNT(DISTINCT t.match_id) AS n FROM {sql.from_}{sql.where_sql()}"
+                 f"{' AND ' if sql.where else ' WHERE '}t.clutch_attempt IS NULL", sql.params)[0]["n"]
+    if not n:
+        return None
+    one = n == 1
+    return (f"{_plural(n, 'match').capitalize()} {'was' if one else 'were'} added before clutch attempts were "
+            f"counted, so {'it is' if one else 'they are'} left out of these clutch numbers: count "
+            f"{'it from its replay' if one else 'them from their replays'} on Match History.")
+
+
+def _not_ranked(db: StatsDB, q: Query, vocab: Vocab, ids: list[str] | None) -> str | None:
+    """Why you're not in a ranking of players: nothing to rank you by (no clutch played for a clutch win rate), or
+    too few matches."""
+    first, level = q.metrics[0], q.level
+    mine = _aggregate(db, replace(q, who="me"), vocab, [first], None, ids=ids, level=level)[0]
+    if mine["matches"] and mine.get(first) is None:
+        return f"You're not in this ranking: there's no {_phrase(first, level)} for you yet."
+    if q.min_matches and (mine["matches"] or 0) < q.min_matches:
+        return f"You're not in this ranking: it needs at least {_plural(q.min_matches, 'match')}."
+    return None
+
+
 def _untracked(q: Query) -> str:
     """Why an opponent's players can be missing: a match keeps only the players picked when it was added."""
-    return (f"None of {' or '.join(q.opponents)}'s players are in your stats: a match keeps only the players "
+    whose = f"{' or '.join(q.opponents)}'s" if q.opponents else "your opponents'"
+    return (f"None of {whose} players are in your stats: a match keeps only the players "
             "picked when it's added. Pick theirs on the Dashboard to see them here.")
 
 
-def _no_matches(q: Query, vocab: Vocab, understood: str) -> Answer:
+def _opponents_untracked(db: StatsDB, q: Query, vocab: Vocab) -> bool:
+    """Whether the opponents' numbers are missing only because their players weren't picked: a named
+    team's ("PSU's K/D"), or anyone's in matches you've played ("the opponents' kills on Bank")."""
+    return q.who == "opponents" and (bool(q.opponents) or bool(
+        _aggregate(db, replace(q, who="me"), vocab, ["matches"], None)[0]["matches"]))
+
+
+def _no_matches(db: StatsDB, q: Query, vocab: Vocab, understood: str) -> Answer:
     who = _subject(q, vocab)[0]
-    if q.who == "opponents" and q.opponents:  # "PSU's K/D", their players never picked
+    if _opponents_untracked(db, q, vocab):
         return Answer(False, understood, _untracked(q))
     if why := _unset(q, vocab):
         return Answer(False, understood, why)
@@ -1429,7 +1581,7 @@ def _answer_value(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     understood = f"{_cap(whose)} {', '.join(_phrase(k, level) for k in q.metrics)}{_filters_text(q)}"
     row = rows[0] if rows else {}
     if not row.get("matches"):
-        return _no_matches(q, vocab, understood)
+        return _no_matches(db, q, vocab, understood)
     row["name"] = ""
     sample = f"over {_plural(row['matches'], 'match')}" if level == "match" else \
         f"over {_plural(row['rounds'], 'round')}"
@@ -1439,13 +1591,21 @@ def _answer_value(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         verb = "are" if who == "you" or q.who in ("teammates", "opponents") else "is"
         headline = f"{_cap(who)} {verb} {row['wins']}–{row['losses']} " \
                    f"({fmt(row['win_rate'], 'pct')} wins) {sample}{_filters_text(q)}."
+    elif first in _CLUTCH_RATES and (record := _clutch_record(q, who, row, first, sample)):
+        headline = record
     elif METRICS[first].kind == "count":
         verb = "have" if who in ("you", "your teammates", "your opponents") else "has"
         if first in SAMPLE_METRICS:
             played = _plural(row[first], "match" if first == "matches" else "round")
             headline = f"{_cap(who)} {verb} played {played}{_filters_text(q)}."
-        else:
-            headline = f"{_cap(who)} {verb} {_count(value, _phrase(first, level))} {sample}{_filters_text(q)}."
+        else:  # everyone's kills summed: together, not each player's
+            subject = "everyone together" if q.who == "everyone" else who
+            if first in _CLUTCH_COUNTS:
+                done, one, many = _CLUTCH_COUNTS[first]
+                said = f"{done} {value} {one if value == '1' else many}"
+            else:
+                said = _count(value, _phrase(first, level))
+            headline = f"{_cap(subject)} {verb} {said} {sample}{_filters_text(q)}."
     else:
         headline = f"{_cap(whose)} {_phrase(first, level)} is {value} {sample}{_filters_text(q)}."
     columns, table, formats = _table([row], None, q.metrics, level,
@@ -1453,15 +1613,41 @@ def _answer_value(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     return Answer(True, understood, headline, columns, table, None, [], formats)
 
 
+def _clutch_record(q: Query, who: str, row: dict[str, Any], rate: str, sample: str) -> str | None:
+    """A clutch win rate (`rate`, its key) said with the clutches it's out of: "You have won 3 of 7 clutches (43%)
+    over 120 rounds."; None when the row doesn't have those (Query's reading always asks for them with it)."""
+    end, one, many = _CLUTCH_RATES[rate]
+    if f"clutch_attempts{end}" not in row:
+        return None
+    played = row[f"clutch_attempts{end}"]
+    subject = "everyone together" if q.who == "everyone" else who
+    plural = who in ("you", "your teammates", "your opponents")
+    if played is None:  # only matches added before the clutches played were counted: ask's note says so
+        return f"No {many} are counted for {who} yet{_filters_text(q)}."
+    if not played:
+        return f"{_cap(subject)} {'have' if plural else 'has'}n't played a {one} yet " \
+               f"{sample.replace('over', 'in', 1)}{_filters_text(q)}."
+    return f"{_cap(subject)} {'have' if plural else 'has'} won {_won_of(row, rate)} " \
+           f"{one if played == 1 else many} ({fmt(row.get(rate), 'pct')}) {sample}{_filters_text(q)}."
+
+
+def _won_of(row: dict[str, Any], rate: str) -> str | None:
+    """The clutches a row's clutch win rate (`rate`, its key) is out of: "3 of 13"; None when it has none of them."""
+    end = _CLUTCH_RATES[rate][0]
+    played, lost = row.get(f"clutch_attempts{end}"), row.get(f"clutches_lost{end}")
+    return f"{played - lost} of {played}" if played and lost is not None else None
+
+
 def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     """How a team is doing, as a team: maps, rounds, and the situations that decide rounds."""
     level = q.level
-    sql = _SQL(q, vocab, level)  # the team's side of each match, within the question's filters
+    # the team's side of each match, within the question's filters, its last N and its per-match conditions
+    sql = _SQL(q, vocab, level).only(_match_ids(db, q, vocab, level))
     ids = [r["match_id"] for r in db.query(f"SELECT DISTINCT t.match_id FROM {sql.from_}{sql.where_sql()}",
                                            sql.params)]
     understood = f"How {q.team} is doing as a team{_filters_text(q)}"
     if not ids:
-        return _no_matches(q, vocab, understood)
+        return _no_matches(db, q, vocab, understood)
     s = team_summary(db, vocab.rosters.get(q.team, []), q.team_min or 3, ids, side=q.side)
     row = {"Maps": s["maps"], "Maps won": s["maps_won"], "Maps lost": s["maps_lost"],
            "Rounds won": s["rounds_won"], "Rounds lost": s["rounds_lost"],
@@ -1471,6 +1657,7 @@ def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
            "Opening lost: round win %": rate(s["first_death_won"], s["first_death"]),
            "After a won round: win %": rate(s["after_win_won"], s["after_win"]),
            "After a lost round: win %": rate(s["after_loss_won"], s["after_loss"]),
+           "First round win %": rate(s["first_rounds_won"], s["first_rounds"]),
            "Man-down rounds": s["man_down"],
            "Man-down back to even %": rate(s["man_down_even"], s["man_down"]),
            "Man-down win %": rate(s["man_down_won"], s["man_down"]),
@@ -1479,10 +1666,10 @@ def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
            "Post-plant win %": rate(s["post_plant_won"], s["post_plant"]),
            "Retake win %": rate(s["retakes_won"], s["retakes"])}
     row = {k: _value(v, "pct") if k.endswith("%") else v for k, v in row.items()}
-    headline = (f"{q.team}: {_plural(s['maps'], 'map')}, {s['maps_won']}–{s['maps_lost']}; rounds "
-                f"{s['rounds_won']}–{s['rounds_lost']} ({fmt(row['Round win %'], 'pct')} won); of the "
+    headline = (f"{q.team}{_filters_text(q)}: {_plural(s['maps'], 'map')}, {s['maps_won']}–{s['maps_lost']}; "
+                f"rounds {s['rounds_won']}–{s['rounds_lost']} ({fmt(row['Round win %'], 'pct')} won); of the "
                 f"{_plural(s['man_down'], 'round')} it went down 2+ players, it got back to even in "
-                f"{s['man_down_even']} and won {s['man_down_won']}{_filters_text(q)}.")
+                f"{s['man_down_even']} and won {s['man_down_won']}.")
     formats = {k: "pct" if k.endswith("%") else "count" for k in row}
     return Answer(True, understood, headline, list(row), [row], None, [], formats)
 
@@ -1492,7 +1679,7 @@ def _answer_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         answer = _answer_team_summary(db, q, vocab)
         if answer.ok and not q.maps and q.level == "match":
             maps = _aggregate(db, replace(q, kind="rank", min_matches=2, order="best", group="map", notes=[]),
-                              vocab, ["win_rate"], "map", limit=1)
+                              vocab, ["win_rate"], "map", ids=_match_ids(db, q, vocab, "match"), limit=1)
             if maps and maps[0].get("win_rate") is not None:
                 answer.notes.append(f"Best map: {maps[0]['key']} ({fmt(maps[0]['win_rate'], 'pct')} wins over "
                                     f"{_plural(maps[0]['matches'], 'match')}).")
@@ -1527,6 +1714,151 @@ def _answer_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     return answer
 
 
+# The situations that decide rounds: what only a team's rounds can tell (team_summary). Read from the question's
+# own words, whatever else interpret makes of them: "our post-plant win rate" names a win rate, but it's the rounds
+# after planting; "when we lose the opening duel" isn't "in our losses".
+
+def _norm(text: str) -> str:
+    """A question as these patterns read it: lowercase, no accents, only letters, digits and apostrophes, and a
+    clutch's size as "1v2"."""
+    return _one_vs(re.sub(r"\s+", " ", re.sub(r"[^0-9a-z' ]", " ", fold(text))).strip())
+
+
+# a round after its opening duel: "how often do we win after the opening kill?", "when we lose the first duel"
+# (not "my opening duel %": that's a player's)
+_OPENING = re.compile(r"\b(after|when|once) ((we|i) )?((win|won|lose|lost|get|got|take|took|winning|losing|getting|"
+                      r"taking) )?((the|an?) )?(opening|first) (kills?|duels?|picks?|blood|deaths?|fights?)\b")
+# the round after a won or lost one: "do we bounce back after losing a round?", "our momentum", "after a lost round",
+# "our round win rate after a loss" (a loss in a question about rounds is a round's)
+_MOMENTUM = re.compile(r"\b(bounc(e|es|ed|ing) back|momentum|tilt(s|ed|ing)?|(after|when) (we |i )?(los(e|ing)|lost|"
+                       r"drop(s|ped|ping)?|win(ning)?|won|tak(e|ing)|took) (a|one|the (last|previous)) rounds?|"
+                       r"after (a|one) (lost|won|losing|winning) rounds?|round after (a|one) (loss|win)|"
+                       r"after (a|one) round (loss|win)|rounds? (.+ )?after (a|one) (loss|win))\b")
+_AFTER_WIN = re.compile(r"\b((after|when) (we |i )?(win(ning)?|won|tak(e|ing)|took)|after (a|one) (won|winning)|"
+                        r"round after (a|one) win|after (a|one) (round )?win)\b")  # ...the round after a won one, first
+# the map's first round: "how do we do after losing the first round?", "our first round win rate", "round 1 win %"
+# (not "kills in the first round": that's a player's)
+_FIRST_ROUND = re.compile(r"\b((win|won|lose|lost|winning|losing|take|took|taking|drop|dropped|dropping) (the |our )?"
+                          r"((first|opening|1st) rounds?|round (1|one))|(first|opening|1st) rounds? (wins?|won|"
+                          r"loss(es)?|lost|record|results?)|round (1|one) (wins?|won|loss(es)?|lost|record)|"
+                          r"win(ning)? ((rate|percent\w*) )?(in|on|of|for) (the |our )?(first|opening|1st) rounds?)\b")
+# ...asked as what came after it: "when we lose the opening round, do we win the map?"
+_AFTER_FIRST = re.compile(r"\b(after|when|once|if) (we |i )?(win|won|winning|take|took|taking|(lose|lost|losing|drop|"
+                          r"dropped|dropping)) (the |our )?((first|opening|1st) round|round (1|one))\b")
+# the round situations a team's stats cover: "how often do we win after planting?", "our retake %"
+_SITUATION = re.compile(r"\b(post ?plants?|after (we|i) plant(ed)?|when (we|i) plant(ed)?|once (we|i) plant(ed)?|"
+                        r"retakes?|retaking|after (they|the enemy|the other team) plant(ed)?|plant (rate|%|percent\w*)|"
+                        r"how often (do|did) (we|i) plant|man ?down|men down|down (a|one|two|2) (players?|men|man)|"
+                        r"player disadvantage|outnumbered|stop(ped)? the plant|deny the plant|"
+                        r"(?<!clutch )(?<!1v\d )situations?)\b|"  # not "clutch situations", "1v2 situations"
+                        + _OPENING.pattern + "|" + _MOMENTUM.pattern + "|" + _FIRST_ROUND.pattern)
+
+
+def my_team(vocab: Vocab, db: StatsDB) -> str | None:
+    """The saved team the user plays on (the one with the most matches, if it's on more than one), if any."""
+    mine = [t for t, ps in vocab.rosters.items() if vocab.me in ps] if vocab.me else []
+    if len(mine) < 2:
+        return mine[0] if mine else None
+    return max(mine, key=lambda t: len(db.team_matches(vocab.rosters[t], min(3, len(vocab.rosters[t])))))
+
+
+def _answer_situations(db: StatsDB, q: Query, vocab: Vocab, text: str) -> Answer:
+    """How a team does in the situations that decide rounds: post-plant, retakes, man down, the opening duel,
+    the round after a won or lost one, and the map's first round. The team named, else your saved team (as on
+    Team Analytics), else your side of every match you're in; kept to the question's maps, opponents, side,
+    dates, match type, tag, stage, events, wins or losses and last or first N matches. text: the question, as
+    _norm reads it."""
+    team = q.team if q.who == "team" and q.team in vocab.rosters else my_team(vocab, db)
+    if team:
+        players = vocab.rosters[team]
+        need, who = min(q.team_min or 3, len(players)), team
+        scope = replace(q, who="team", team=team, team_min=need)
+    elif vocab.me:
+        players, need, who, scope = [vocab.me], 1, "your side", replace(q, who="me")
+    else:
+        return Answer(False, "", "I need to know which player is you first: add a match you recorded.")
+    # "when we lose the opening duel", "after we lose a round": the duel or the round lost, not the match
+    won = None if _OPENING.search(text) or _MOMENTUM.search(text) or _FIRST_ROUND.search(text) else q.won
+    scope = replace(scope, players=[], operators=[], conditions=[], won=won, kind="value", group=None, notes=[])
+    understood = f"How {who} does in the situations that decide rounds{_filters_text(scope)}"
+    ids = None
+    if _filters_text(scope):  # only the matches asked about
+        sql = _SQL(scope, vocab, "match").only(_match_ids(db, scope, vocab, "match"))
+        ids = [r["match_id"] for r in db.query(f"SELECT DISTINCT t.match_id FROM {sql.from_}{sql.where_sql()}",
+                                               sql.params)]
+    where = _filters_text(replace(scope, last_matches=None, first_matches=None))
+    s = team_summary(db, players, need, ids, side=scope.side)
+    if not s["rounds"]:
+        return Answer(False, understood, f"{_cap(who)} has no rounds with the details this needs{where} yet.")
+
+    def pct(part: int, whole: int) -> str:
+        return f"{fmt(rate(part, whole), 'pct')} ({part} of {whole})" if whole else "— (no rounds yet)"
+
+    openings = s["first_blood"] + s["first_death"]
+    after = {"lost": pct(s["after_loss_won"], s["after_loss"]), "won": pct(s["after_win_won"], s["after_win"])}
+    first, then = ("won", "lost") if _AFTER_WIN.search(text) else ("lost", "won")
+    after_first = {"winning": pct(s["first_won_maps_won"], s["first_rounds_won"]),
+                   "losing": pct(s["first_lost_maps_won"], s["first_rounds"] - s["first_rounds_won"])}
+    first_rate = f"{who} won the first round on {pct(s['first_rounds_won'], s['first_rounds'])} of maps"
+    if not s["first_rounds"]:
+        first_line = f"{who} has no first rounds counted yet."
+    elif asked := _AFTER_FIRST.search(text):  # what came after the first round asked about, then how often it's won
+        lead, other = ("losing", "winning") if asked.group(4) else ("winning", "losing")
+        first_line = (f"After {lead} the first round, {who} won {after_first[lead]} of those maps; after {other} it, "
+                      f"{after_first[other]}. {_cap(first_rate)}.")
+    else:
+        first_line = (f"{first_rate}. After winning it, {who} won {after_first['winning']} of those maps; after "
+                      f"losing it, {after_first['losing']}.")
+    lines = {
+        "plant": f"On attack, {who} planted in {pct(s['plants'], s['attack_rounds'])} of rounds.",
+        "post": f"After planting, {who} won {pct(s['post_plant_won'], s['post_plant'])}.",
+        "stop": f"On defense, {who} stopped the plant in "
+                f"{pct(s['defense_rounds'] - s['enemy_plants'], s['defense_rounds'])} of rounds.",
+        "retake": f"After the other team planted, {who} won {pct(s['retakes_won'], s['retakes'])} (retakes).",
+        "down": f"Down 2+ players, {who} got back to even in {pct(s['man_down_even'], s['man_down'])} and won "
+                f"{pct(s['man_down_won'], s['man_down'])}.",
+        "opening": f"{who} won the opening duel in {pct(s['first_blood'], openings)} of rounds and went on to win "
+                   f"{pct(s['first_blood_won'], s['first_blood'])} of those; after losing it, {who} won "
+                   f"{pct(s['first_death_won'], s['first_death'])}." if openings else
+                   f"{who} has no opening duels counted yet.",
+        "momentum": f"After a {first} round, {who} won the next {after[first]}; after a {then} round, {after[then]}.",
+        "first": first_line,
+    }
+    if re.search(r"\bretak|after (they|the enemy|the other team) plant", text):
+        order = ["retake", "stop"]
+    elif re.search(r"\b(post ?plant|after (we|i) plant|when (we|i) plant|once (we|i) plant)", text):
+        order = ["post", "plant"]
+    elif re.search(r"\bplant (rate|%|percent)|how often (do|did) (we|i) plant", text):
+        order = ["plant", "post"]
+    elif re.search(r"\bstop(ped)? the plant|deny the plant", text):
+        order = ["stop", "retake"]
+    elif re.search(r"\b(man ?down|men down|down (a|one|two|2)|disadvantage|outnumbered)", text):
+        order = ["down"]
+    elif _FIRST_ROUND.search(text):
+        order = ["first"]
+    elif _OPENING.search(text):
+        order = ["opening"]
+    elif _MOMENTUM.search(text):
+        order = ["momentum"]
+    else:  # the opening duel too once there are any (none in the matches added before they were counted)
+        order = ["plant", "post", "stop", "retake", "down"] + (["opening"] if openings else []) + ["momentum"]
+    notes = [] if team else ["Save your team on Team Analytics to count just its matches."]
+    if q.operators:
+        notes.append(f"These are all of {who}'s rounds: a situation is the whole team's, not one operator's.")
+    if "opening" in order and s["maps_without_openings"]:
+        older = s["maps_without_openings"]
+        notes.append(f"{_plural(older, 'match')} here {'was' if older == 1 else 'were'} added before opening duels "
+                     f"were counted: count {'its' if older == 1 else 'theirs'} in one click on Team Analytics.")
+    head = ""
+    if ids is not None:
+        whose = "your" if vocab.me in players else f"{team}'s"
+        span = f"{whose} last {_plural(q.last_matches, 'match')}" if q.last_matches else \
+            f"{whose} first {_plural(q.first_matches, 'match')}" if q.first_matches else _plural(s["maps"], "match")
+        head = f"Over {span}{where}: "
+    return Answer(True, understood, head + " ".join(_cap(lines[k]) for k in order), ["Situation", "%", "Rounds"],
+                  situation_table(s), None, notes, {"%": "pct"})
+
+
 def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     level = q.level
     ids = _match_ids(db, q, vocab, level)
@@ -1551,7 +1883,7 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     elif METRICS[first].kind != "count" and word in ("most", "least"):
         word = "highest" if word == "most" else "lowest"
     ranked_by = "most played" if q.most_played else f"{word} {_phrase(first, level)}"
-    understood = f"{dim.label}s ranked by {ranked_by}{among}{_filters_text(q)}"
+    understood = f"{dim.nouns.capitalize()} ranked by {ranked_by}{among}{_filters_text(q)}"
     if q.group in ("match", "player_match"):
         understood = f"Single matches ranked by {ranked_by}{among}{_filters_text(q)}"
     if relaxed:
@@ -1563,20 +1895,26 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         if q.min_rounds and level == "round":
             understood += f" (at least {q.min_rounds} rounds)"
     if not shown:
-        if q.who == "opponents" and q.opponents and q.group == "player":
+        if q.group == "player" and _opponents_untracked(db, q, vocab):
             return Answer(False, understood, _untracked(q), notes=notes)
         if why := _unset(q, vocab):
             return Answer(False, understood, why, notes=notes)
-        return Answer(False, understood, f"No {dim.label.lower()}s found{among}{_filters_text(q)}.", notes=notes)
+        return Answer(False, understood, f"No {dim.nouns} found{among}{_filters_text(q)}.", notes=notes)
     top = shown[0]
     kind = METRICS[first].kind
-    if kind == "count" and METRICS[first].higher_is_better and not q.most_played and q.order != "low"             and not any(r.get(first) for r in shown):  # "most clutches": nobody has any
-        nobody = "nobody" if q.group in ("player", "player_match") else f"no {dim.label.lower()}"
+    if kind == "count" and METRICS[first].higher_is_better and not q.most_played and q.order != "low" \
+            and not any(r.get(first) for r in shown):  # "most clutches": nobody has any
+        nobody = "nobody" if q.group in ("player", "player_match") else f"no {dim.noun}"
+        columns, table, formats = _table(shown, q.group, q.metrics, level, ())
         return Answer(True, understood, f"{_cap(nobody)} has any {_phrase(first, level)} yet{among}{_filters_text(q)}.",
-                      *_table(shown, q.group, q.metrics, level, ())[:2], None, notes,
-                      _table(shown, q.group, q.metrics, level, ())[2])
+                      columns, table, None, notes, formats)
     value = fmt(_value(top.get(first), kind), kind)
     sample = _plural(top["matches"], "match") if level == "match" else _plural(top["rounds"], "round")
+    if first in _CLUTCH_RATES and (won := _won_of(top, first)):  # "23% (3 of 13 won)"
+        sample = f"{won} won"
+    # level with the leader as shown ("1" and "1", "61%" and "61%"): a tie, you first if you're in it
+    tied = [r for r in rows if fmt(_value(r.get(first), kind), kind) == value]
+    tied.sort(key=lambda r: r.get("key") != vocab.me)
     if q.group in ("match", "player_match"):  # "Your most kills in a match: 11 (Sep 23, 9:30 PM · Villa)."
         where = top["name"]
         if q.group == "match":
@@ -1592,25 +1930,36 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
             unit = "rounds" if first == "rounds" else "matches"  # "who plays Twitch?" counts rounds on Twitch
             headline = f"{name} played the most {unit}{_filters_text(q)}{among}: {top[unit]}."
         else:
-            headline = f"{name} {verb} the {word} {_phrase(first, level)}{_filters_text(q)}{among}: {value} ({sample})."
             # everyone ranked and an opponent on top: say so, and who leads your side
-            if q.who == "everyone" and vocab.me and top["key"] != vocab.me:
+            mine: set[str] = set()
+            if q.who == "everyone" and vocab.me and any(r["key"] != vocab.me for r in tied):
                 mine = {r["player_key"] for r in db.query(
                     "SELECT DISTINCT t.player_key FROM match_players t JOIN match_players s "
                     "ON s.match_id = t.match_id AND s.player_key = ? AND s.team = t.team", [vocab.me])}
-                ours = next((r for r in rows if r["key"] in mine), None)
-                if top["key"] not in mine and ours:
-                    headline = headline.replace(f"{name} {verb}", f"{name} (an opponent) {verb}", 1)
-                    who_ours = "you" if ours["key"] == vocab.me else ours["name"]
-                    headline += f" On your side: {who_ours} ({fmt(_value(ours.get(first), kind), kind)})."
+            ours = next((r for r in rows if r["key"] in mine), None)
+            names = [("You" if r["key"] == vocab.me else r["name"]) + (" (an opponent)" if ours and r["key"] not in mine
+                                                                       else "") for r in tied]
+            what = f"the {word} {_phrase(first, level)}{_filters_text(q)}{among}"
+            headline = f"{_and(names)} share {what}: {value} each." if len(tied) > 1 else \
+                f"{names[0]} {verb} {what}: {value} ({sample})."
+            if ours and not any(r["key"] in mine for r in tied):
+                who_ours = "you" if ours["key"] == vocab.me else ours["name"]
+                headline += f" On your side: {who_ours} ({fmt(_value(ours.get(first), kind), kind)})."
         if q.highlight_me and vocab.me:
-            place = next((i for i, r in enumerate(rows, 1) if r["key"] == vocab.me), None)
-            if place is None and q.min_matches:
-                notes.append(f"You're not in this ranking: it needs at least {_plural(q.min_matches, 'match')}.")
+            # your place as shown: level with the one above you is the same place
+            shown_as = {r["key"]: fmt(_value(r.get(first), kind), kind) for r in rows}
+            place = next((i for i, r in enumerate(rows, 1) if vocab.me in shown_as
+                          and shown_as[r["key"]] == shown_as[vocab.me]), None)
+            if place is None and (why := _not_ranked(db, q, vocab, ids)):
+                notes.append(why)
             elif place and place > 1:  # at #1 the headline already says so
                 headline += f" You're #{place} of {len(rows)}."
     else:
-        what = dim.label.lower()
+        what = dim.noun
+        # "the week of Sep 7", "the weeks of Aug 31 and Sep 7": a week goes by its Monday
+        listed = _and([r["name"] for r in tied])
+        if q.group == "week":
+            listed = f"the week{'s' if len(tied) > 1 else ''} of {listed}"
         if q.most_played:
             played = _plural(top[first], {"matches": "match", "rounds": "round"}[first]) \
                 if first in SAMPLE_METRICS else f"{value} {_phrase(first, level)}"  # "1 match", not "1 matches"
@@ -1619,13 +1968,15 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
             # "Your best map by K/D is Bank", "Your map with the most kills is Border"
             if q.group == "opponent":  # the opponent you win least against is the hardest, not the "worst"
                 word = {"best": "easiest", "worst": "hardest"}.get(word, word)
+            what = dim.nouns if len(tied) > 1 else what  # "your best maps by win rate are Bank and Border"
             what += f" on {q.side}" if q.side else ""  # "your best map on attack"
             by = f"{word} {what} by {_phrase(first, level)}" if word not in ("most", "fewest", "least") else \
                 f"{what} with the {word} {_phrase(first, level)}"
-            headline = f"{_cap(whose)} {by} is {top['name']}: {value} ({sample})."
+            headline = f"{_cap(whose)} {by} are {listed}: {value} each." if len(tied) > 1 \
+                else f"{_cap(whose)} {by} is {listed}: {value} ({sample})."
             if len(rows) == 1:  # nothing to rank it against: no "hardest" opponent at a 100% win rate
-                plain = dim.label.lower() + (f" on {q.side}" if q.side else "")
-                headline = (f"Only one {plain} so far: {top['name']}, {_phrase(first, level)} {value} ({sample}). "
+                plain = dim.noun + (f" on {q.side}" if q.side else "")
+                headline = (f"Only one {plain} so far: {listed}, {_phrase(first, level)} {value} ({sample}). "
                             f"Play more to compare.")
     if q.group in ("match", "player_match"):
         extra: tuple[str, ...] = ()  # each row is one match
@@ -1646,7 +1997,7 @@ def _answer_trend(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     unit = {"match": "match", "day": "day", "week": "week", "month": "month"}[q.group]
     understood = f"{_cap(whose)} {', '.join(_phrase(k, level) for k in q.metrics)} per {unit}{_filters_text(q)}"
     if not rows:
-        return _no_matches(q, vocab, understood)
+        return _no_matches(db, q, vocab, understood)
     columns, table, formats = _table(rows, q.group, q.metrics, level, () if q.group == "match" else ("matches",))
     chart = {"kind": "line", "x": DIMS[q.group].label, "y": _label(first, level)}
     kind = METRICS[first].kind
@@ -1711,7 +2062,8 @@ def _answer_compare(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
             rows = [r for r in rows if r["key"] in q.match_types]
         _name_rows(rows, q.group, vocab)
         label = DIMS[q.group].label
-    understood = f"{label}s side by side{_filters_text(q)}"
+    things = DIMS[q.group].nouns if q.group and q.compare not in ("team", "period") else f"{label.lower()}s"
+    understood = f"{things.capitalize()} side by side{_filters_text(q)}"
     if len(rows) < 2:
         have = ", ".join(r["name"] for r in rows) or "none of them"
         return Answer(False, understood, f"I need two with matches to compare; only {have} had any.")
@@ -1734,8 +2086,11 @@ def _answer_compare(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         headline = f"{lead['name']} is {_subject(q, vocab)[1]} {better} by {_phrase(first, level)}: {a} vs {b}."
     else:
         name = "You" if lead.get("key") == vocab.me else lead["name"]
-        higher = "higher" if metric.higher_is_better else "lower"
-        headline = f"{name} {'have' if name == 'You' else 'has'} the {higher} {_phrase(first, level)}: {a} vs {b}" \
+        if metric.kind == "count":
+            ahead = "more" if metric.higher_is_better else "fewer"
+        else:
+            ahead = "the higher" if metric.higher_is_better else "the lower"
+        headline = f"{name} {'have' if name == 'You' else 'has'} {ahead} {_phrase(first, level)}: {a} vs {b}" \
                    f" ({other['name'] if other.get('key') != vocab.me else 'you'})."
     extra = ("matches",) if level == "match" else ("rounds",)
     columns, table, formats = _table(rows, q.group if q.compare != "team" else None, q.metrics, level, extra,
@@ -1784,7 +2139,7 @@ def _answer_matches(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     asked = f"{edge} {_plural(q.first_matches or q.last_matches, 'match')}" if edge else "matches"
     understood = f"{_cap(whose)} {asked}{filters}, {'oldest' if q.first_matches else 'newest'} first"
     if not rows:
-        return _no_matches(q, vocab, understood)
+        return _no_matches(db, q, vocab, understood)
     table = []
     named = any(named_team(r["opponent"]) for r in rows)  # Ranked's ENEMY TEAM every time: no column
     for r in rows:
@@ -1841,7 +2196,9 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
     - man down: rounds where it was two or more players down at some point, and of those, how many
       it brought back to even numbers (won or not) and how many it won;
     - on attack, how often it planted the defuser, and won once it was down (post-plant);
-    - on defense, how often it stopped the plant, and won once the defuser was down (retake).
+    - on defense, how often it stopped the plant, and won once the defuser was down (retake);
+    - the map's first round: how many it played (first_rounds: maps whose replay has every round the score
+      counts, so its first round is the map's) and won, and the maps it won after winning it and after losing it.
     match_ids limits it to those matches; side to attack or defense rounds. maps_without_openings
     counts the maps added before opening duels were (data version 5): their rounds have none."""
     keys = list(dict.fromkeys(p.strip().casefold() for p in players if p.strip()))
@@ -1849,10 +2206,15 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
                            "first_blood_won", "first_death", "first_death_won", "after_win", "after_win_won",
                            "after_loss", "after_loss_won", "man_down", "man_down_even",
                            "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won", "defense_rounds",
-                           "enemy_plants", "retakes", "retakes_won", "maps_without_rounds", "maps_without_openings"), 0)
+                           "enemy_plants", "retakes", "retakes_won", "first_rounds", "first_rounds_won",
+                           "first_won_maps_won", "first_lost_maps_won", "maps_without_rounds",
+                           "maps_without_openings"), 0)
     if not keys or match_ids == []:
         return empty
     sides, params = team_sides(keys, min_players, match_ids)
+    # the map's first round: a replay that starts late (its first round missing) has every round but that one
+    first = "r.round = 1 AND r.won IS NOT NULL AND m.rounds = m.score0 + m.score1"
+    map_won = "(CASE WHEN s.team = 0 THEN m.score0 > m.score1 ELSE m.score1 > m.score0 END)"
     maps = db.query(
         f"WITH sides AS ({sides}) SELECT COUNT(*) AS maps,"
         " SUM(CASE WHEN s.team = 0 THEN m.score0 > m.score1 ELSE m.score1 > m.score0 END) AS maps_won,"
@@ -1875,8 +2237,12 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
         " SUM(r.side = 'attack' AND r.planted AND r.won = 1) AS post_plant_won,"
         " SUM(r.side = 'defense') AS defense_rounds, SUM(r.side = 'defense' AND r.planted) AS enemy_plants,"
         " SUM(r.side = 'defense' AND r.planted AND r.won IS NOT NULL) AS retakes,"
-        " SUM(r.side = 'defense' AND r.planted AND r.won = 1) AS retakes_won"
+        " SUM(r.side = 'defense' AND r.planted AND r.won = 1) AS retakes_won,"
+        f" SUM({first}) AS first_rounds, SUM({first} AND r.won = 1) AS first_rounds_won,"
+        f" SUM({first} AND r.won = 1 AND {map_won}) AS first_won_maps_won,"
+        f" SUM({first} AND r.won = 0 AND {map_won}) AS first_lost_maps_won"
         " FROM sides s JOIN team_rounds r ON r.match_id = s.match_id AND r.team = s.team"
+        " JOIN matches m ON m.match_id = s.match_id"
         # the round before, by the table's key: one at most
         " LEFT JOIN team_rounds p ON p.match_id = r.match_id AND p.round = r.round - 1 AND p.team = r.team"
         + (" WHERE r.side = ?" if side else ""), params + ([side] if side else []))[0]
@@ -1886,6 +2252,30 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
 def rate(part: int, whole: int) -> float | None:
     """part of whole as a percentage, or None when there's nothing to go on."""
     return 100 * part / whole if whole else None
+
+
+def situation_table(s: dict[str, int]) -> list[dict[str, Any]]:
+    """A team's situations from its team_summary, as Team Analytics and Ask list them (Situation, %, Rounds): each
+    kind's first row counts all its rounds, the rows after it only the rounds that row counts or (lost) the rest of
+    them; the momentum rows count the rounds right after a won and a lost one, and the first round's, the maps."""
+    return [{"Situation": name, "%": _value(rate(part, whole), "pct"), "Rounds": f"{part} of {whole}"}
+            for name, part, whole in (
+                ("Opening duel: won it", s["first_blood"], s["first_blood"] + s["first_death"]),
+                ("Opening duel won: won the round", s["first_blood_won"], s["first_blood"]),
+                ("Opening duel lost: won the round anyway", s["first_death_won"], s["first_death"]),
+                ("Man down: went down 2+ players", s["man_down"], s["rounds_won"] + s["rounds_lost"]),
+                ("Man down: got back to even numbers", s["man_down_even"], s["man_down"]),
+                ("Man down: won the round anyway", s["man_down_won"], s["man_down"]),
+                ("Attack: planted the defuser", s["plants"], s["attack_rounds"]),
+                ("Attack: won after planting", s["post_plant_won"], s["post_plant"]),
+                ("Defense: stopped the plant", s["defense_rounds"] - s["enemy_plants"], s["defense_rounds"]),
+                ("Defense: won after their plant", s["retakes_won"], s["retakes"]),
+                ("After a won round: won the next", s["after_win_won"], s["after_win"]),
+                ("After a lost round: won the next", s["after_loss_won"], s["after_loss"]),
+                ("First round: won it", s["first_rounds_won"], s["first_rounds"]),
+                ("First round won: won the map", s["first_won_maps_won"], s["first_rounds_won"]),
+                ("First round lost: won the map anyway", s["first_lost_maps_won"],
+                 s["first_rounds"] - s["first_rounds_won"]))]
 
 
 def eps_by_player(db: StatsDB, players: list[str], match_ids: list[str] | None = None) -> dict[str, int | None]:
@@ -1940,13 +2330,15 @@ def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[st
 
 
 def operator_table(db: StatsDB, player: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
-    """Every operator a player has played, most played first, over all their matches (or only match_ids)."""
+    """Every operator a player has played, most played first, over all their matches (or only match_ids). Opening
+    duel % is the share of the rounds' first fights they won on it, None when they were in none."""
     vocab = Vocab.from_db(db)
     q = Query(kind="rank", group="operator", who="players", players=[player.casefold()], most_played=True)
-    rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs"], "operator", ids=match_ids,
-                      level="round")
+    rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs", "entry_rate"], "operator",
+                      ids=match_ids, level="round")
     return [{"Operator": r["key"], "Rounds": r["rounds"], "Round win %": _value(r["win_rate"], "pct"),
-             "K/D": _value(r["kd"], "ratio"), "KPR": _value(r["kpr"], "ratio"), "Headshot %": _value(r["hs"], "pct")}
+             "K/D": _value(r["kd"], "ratio"), "KPR": _value(r["kpr"], "ratio"), "Headshot %": _value(r["hs"], "pct"),
+             "Opening duel %": _value(r["entry_rate"], "pct")}
             for r in rows]
 
 

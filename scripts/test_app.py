@@ -44,6 +44,7 @@ def setUpModule():
         mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
         # nor are newer rosters looked for online
         mock.patch("rosters.update_on_launch"),
+        mock.patch("app_info.latest_releases", return_value={"stable": None, "beta": None}),
     ]
     for patch in _PATCHES:
         patch.start()
@@ -463,6 +464,8 @@ class TestAnalyticsPages(unittest.TestCase):
                                            team_names=["Liquid", "Spacestation"]), files=1, players=picked)
             db.set_type(["part-22"], "Game day", "Playoffs", "Fall League")
             db.save_note("part-22", "Comeback", "")
+            with db._conn:  # added before clutch attempts were counted, too
+                db._conn.execute("UPDATE round_players SET clutch_attempt = NULL WHERE match_id LIKE 'part-%'")
         found["groups"] = dict(found["groups"], **{newest: [f"{newest}-R01.rec", f"{newest}-R05.rec"]})
         del found["groups"][gone]  # the game deleted its replay
         found["parsed"][newest] = (dict(full, match_id="part-22"), {}, [])
@@ -477,6 +480,9 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertTrue(at.warning[0].value.startswith("**1 match in your stats is missing rounds.**"))
         self.assertEqual(at.dataframe[0].value.to_dict("records"),
                          [{"When": "Sep 20, 8:00 PM", "Map": "Bank", "Score": "6–3", "Rounds": "4 of 9"}])
+        # not counted on their own: their rounds wouldn't line up with the ones saved, and Update counts them too
+        self.assertNotIn("history_count_older", [b.key for b in at.button])
+        self.assertTrue(any("Update them on **Match History** first" in c.value for c in at.caption))
 
         at = at.button(key="history_update_rounds").click().run()
         self.assertFalse(at.exception)
@@ -488,6 +494,7 @@ class TestAnalyticsPages(unittest.TestCase):
             self.assertEqual(db.players_by_match()["part-22"], picked)
             self.assertEqual(db.kind("part-22"), ["Game day", "Playoffs", "Fall League"])
             self.assertEqual(db.notes()["part-22"]["note"], "Comeback")
+            self.assertEqual([r["match_id"] for r in db.to_fill()], ["part-20"])  # counted as it was read again
         with season_stats.StatsManager(season="Fall") as tracker:
             self.assertEqual(tracker.seasons_of("part-22"), ["Fall"])
             self.assertEqual({p.username: p.totals["rounds_played"] for p in tracker.all_player_stats()},
@@ -677,7 +684,7 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(metrics["Round W–L"], f"{2 * won}–{2 * (rounds - won)}")  # each round once
         situations = table(at, "Situation")
         self.assertEqual(list(situations.columns), ["Situation", "%", "Rounds"])
-        self.assertEqual(len(situations), 12)
+        self.assertEqual(len(situations), 15)
         # the rows after the first of a kind are out of its rounds: the opening duels won, or lost; man down
         openings = [opening for _, team, *_, opening in team_rounds(SAMPLE_MATCH) if team == 0 and opening is not None]
         won_first = 2 * sum(openings)
@@ -692,6 +699,12 @@ class TestAnalyticsPages(unittest.TestCase):
         for row, before in ((10, 1), (11, 0)):
             after = [now for was, now in zip(results, results[1:]) if was == before]
             self.assertEqual(situations["Rounds"][row], f"{2 * sum(after)} of {2 * len(after)}")
+        # the map's first round (the replay has every round), then the maps won after winning and after losing it
+        first = SAMPLE_MATCH["rounds"][0]["winner_team"] == 0
+        map_won = SAMPLE_MATCH["final_score"][0] > SAMPLE_MATCH["final_score"][1]
+        self.assertEqual(list(situations["Rounds"][12:]), [
+            f"{2 * first} of 2", f"{2 * (first and map_won)} of {2 * first}",
+            f"{2 * (not first and map_won)} of {2 * (not first)}"])
         stats = table(at, "K / D / A")
         self.assertEqual(sorted(stats["Player"]), sorted(players))
         self.assertEqual(set(stats["Matches"]), {2})
@@ -793,6 +806,15 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(set(picked), {"Ash", "Jäger"})  # Fabian's attack and defense picks
         self.assertEqual(list(table.columns[:2]), ["Operator", "Side"])
         self.assertEqual(dict(zip(table["Operator"], table["Side"])), {"Ash": "⚔\ufe0e Attack", "Jäger": "♜ Defense"})
+        duels = {op: Counter() for op in picked}  # the same match twice: the same share as in one
+        for rb in compute_match_metrics(SAMPLE_MATCH)["Fabian"].round_breakdown:
+            duels[rb.operator].update(won=rb.entry_kill, lost=rb.entry_death)
+        ash, jager = duels["Ash"], duels["Jäger"]
+        self.assertEqual((ash["won"], ash["lost"], jager["won"] + jager["lost"]), (2, 1, 0))
+        shares = table.set_index("Operator")["Opening duel %"]
+        self.assertEqual(shares["Ash"], round(100 * 2 / 3, 1))
+        self.assertTrue(shares.isna()["Jäger"])  # never in one on Jäger: blank
+        self.assertTrue(any("**Opening duel %**" in c.value for c in at.caption))
 
     def test_operators_over_the_matches_picked(self):
         from metrics_engine import compute_match_metrics
@@ -1332,6 +1354,31 @@ class TestWindowsAppBundle(unittest.TestCase):
         used = {m for m in imports if m.split(".")[0] in sys.stdlib_module_names} - {"__future__"}
         self.assertEqual(sorted(used - stdlib), [])
 
+    def test_the_exe_version_takes_a_betas_numbers(self):
+        """desktop/build.ps1 stamps the tag's whole version, "1.10.0-beta.3" for a beta. The exe's
+        Details tab takes only numbers there: the spec's version block runs here, with PyInstaller
+        stood in for, because a pull request's build never sees a tag."""
+        import re
+        import sys
+        import types
+
+        spec = (Path(__file__).resolve().parent.parent / "desktop" / "R6MatchStats.spec").read_text(encoding="utf-8")
+        block = spec[spec.index("version = None"):spec.index("a = Analysis(")]
+        made = {}
+        versioninfo = types.ModuleType("PyInstaller.utils.win32.versioninfo")
+        for name in ("FixedFileInfo", "StringFileInfo", "StringStruct", "StringTable", "VarFileInfo", "VarStruct",
+                     "VSVersionInfo"):
+            setattr(versioninfo, name, lambda *args, _name=name, **kwargs: made.setdefault(_name, []).append((args, kwargs)))
+        modules = {name: types.ModuleType(name) for name in ("PyInstaller", "PyInstaller.utils", "PyInstaller.utils.win32")}
+        modules[versioninfo.__name__] = versioninfo
+        for label, numbers in (("1.10.0-beta.3", (1, 10, 0, 0)), ("1.10.0", (1, 10, 0, 0)), ("1.9.1", (1, 9, 1, 0))):
+            with self.subTest(label), mock.patch.dict(sys.modules, modules):
+                made.clear()
+                exec(block, {"re": re, "sys": types.SimpleNamespace(platform="win32"), "APP_VERSION": label})
+                self.assertEqual(made["FixedFileInfo"], [((), {"filevers": numbers, "prodvers": numbers})])
+                strings = {args[0]: args[1] for args, _ in made["StringStruct"]}
+                self.assertEqual((strings["FileVersion"], strings["ProductVersion"]), (label, label))
+
 
 class TestDockedView(unittest.TestCase):
     """The Windows app docked to the edge of the screen: its compact page (dock.py) and the buttons
@@ -1448,9 +1495,12 @@ def download_page(release, **env: str) -> AppTest:
     release yet) or an OSError (GitHub unreachable)."""
     st.cache_data.clear()
     lookup = {"side_effect": release} if isinstance(release, Exception) else {"return_value": release}
+    both = {"side_effect": release} if isinstance(release, Exception) else {
+        "return_value": {"stable": release, "beta": None}}  # the update check (updates.py)
     with mock.patch.dict(os.environ, env), \
             mock.patch.object(app_info, "is_loopback", return_value=True), \
-            mock.patch.object(app_info, "latest_release", **lookup):
+            mock.patch.object(app_info, "latest_release", **lookup), \
+            mock.patch.object(app_info, "latest_releases", **both):
         at = AppTest.from_file(APP, default_timeout=60)
         at.run()
         at.switch_page("download.py").run()

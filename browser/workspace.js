@@ -94,6 +94,12 @@
     const val = v => typeof v === "number" && !Number.isInteger(v) ? Number(v.toFixed(2)) : v ?? "—";
     return `<div class="table-wrap"><table><thead><tr>${columns.map(c => `<th scope="col">${esc(c.includes("_")?c.replaceAll("_"," ").replace(/\b[a-z]/g,l=>l.toUpperCase()):c)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${columns.map(c => `<td>${esc(val(r[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
+  // a team's own stats, as the Windows app's Team Analytics shows them: its maps and rounds, then the situations
+  function teamStats(s, situations) {
+    if (!s?.maps) return table([]);
+    const played=s.rounds_won+s.rounds_lost;
+    return `<p>${s.maps} ${s.maps===1?"map":"maps"} · Map W–L ${s.maps_won}–${s.maps_lost} · Round W–L ${s.rounds_won}–${s.rounds_lost}${played?` · ${Math.round(100*s.rounds_won/played)}% of rounds won`:""}</p>${table(situations)}<p class="dim">${s.rounds} rounds, each counted once for the whole team. <b>Opening duel</b>: the round's first death; the team that lost that player lost it. <b>Man down</b>: two or more fewer players alive than the other team. <b>After a lost round</b>: how often the team won the very next round of the map. <b>First round</b>: the map's first round, from the replays that have every round.</p>`;
+  }
   function chart(answer) {
     if (!answer.chart || answer.rows.length < 2) return "";
     const {x, y, kind} = answer.chart, data = answer.rows.filter(r => Number.isFinite(r[y])).slice(0, 40);
@@ -190,8 +196,7 @@
       const name=$("analytics-team").value;if(!name)return;
       const result=await engine("team",{team:name,minimum:Number($("team-min").value)});
       $("team-name-save").value=name;$("team-players").value=state().teams[name].join("\n");
-      const summary=Object.entries(result.summary).filter(([,v])=>typeof v!=="object").map(([Metric,Value])=>({Metric:Metric.replaceAll("_"," "),Value}));
-      $("team-results").innerHTML=`<h3>${esc(name)}</h3>${table(summary)}<h3>Players</h3>${table(result.table)}<button class="btn small" id="team-csv">Download players CSV</button><h3>Matches</h3>${table(result.matches)}`;
+      $("team-results").innerHTML=`<h3>${esc(name)}</h3>${teamStats(result.summary, result.situations)}<h3>Players</h3>${table(result.table)}<button class="btn small" id="team-csv">Download players CSV</button><h3>Matches</h3>${table(result.matches)}`;
       $("team-csv").onclick=()=>download("r6-team-players.csv",csv(result.table),"text/csv");
     });
     $("track-team").onclick=()=>safely(async()=>{const name=$("analytics-team").value;if(!name)return;real.seasonTeams[name]=[...real.teams[name]];real.removedSeasonTeams[chosenSeason]=(real.removedSeasonTeams[chosenSeason]||[]).filter(n=>n!==name);await save();notify(`Tracking ${name} in Season Tracker.`);});
@@ -216,9 +221,7 @@
       const chosen=real.seasonTeamMatches[chosenSeason]?.[chosenSeasonTeam];
       $("season-matches").innerHTML=real.matches.map((m,i)=>`<label class="saved-match"><input type="checkbox" data-season-match="${i}" ${(chosen ? chosen.includes(m.data.match_id) : (m.seasons || [m.season]).includes(chosenSeason))?"checked":""}>${esc(m.key)} · ${esc(m.data.map)}</label>`).join("");
       const rows=snapshot.tables[chosenSeasonTeam] || [];
-      const summary=snapshot.summaries[chosenSeasonTeam];
-      const metrics=summary ? Object.entries(summary).map(([Metric,Value])=>({Metric:Metric.replaceAll("_"," "),Value})) : [];
-      $("season-results").innerHTML=`<p>${snapshot.rounds_logged} rounds counted in ${esc(chosenSeason)}</p><h3>${esc(chosenSeasonTeam || "No season team")}: players</h3>${table(rows)}<button class="btn small" id="season-player-csv">Download players CSV</button><h3>Team statistics</h3>${table(metrics)}`;
+      $("season-results").innerHTML=`<p>${snapshot.rounds_logged} rounds counted in ${esc(chosenSeason)}</p><h3>${esc(chosenSeasonTeam || "No season team")}: players</h3>${table(rows)}<button class="btn small" id="season-player-csv">Download players CSV</button><h3>Team statistics</h3>${teamStats(snapshot.summaries[chosenSeasonTeam], snapshot.situations[chosenSeasonTeam])}`;
       $("season-player-csv").onclick=()=>download("r6-season-players.csv",csv(rows),"text/csv");
     };
     const show=()=>safely(async()=>{

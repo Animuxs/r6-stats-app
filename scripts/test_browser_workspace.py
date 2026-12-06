@@ -22,11 +22,11 @@ class TestReport(unittest.TestCase):
 
     def test_rounds_missing_from_the_files_read(self):
         """The page says which of the match's rounds aren't in the files picked, as the Windows app does."""
-        def raw(*numbers: int) -> str:
+        def raw(*numbers: int, **header) -> str:
             return json.dumps({"rounds": [
                 {"roundNumber": n, "matchID": "m", "matchFeedback": [],
                  "teams": [{"name": "A", "score": n + 1, "won": True}, {"name": "B", "score": 0}],
-                 "players": [{"username": "a1", "teamIndex": 0}, {"username": "b1", "teamIndex": 1}]}
+                 "players": [{"username": "a1", "teamIndex": 0}, {"username": "b1", "teamIndex": 1}], **header}
                 for n in numbers]})
 
         files = json.dumps(["Match-2026-10-01_20-00-00-1-R01.rec", "Match-2026-10-01_20-00-00-1-R03.rec"])
@@ -40,6 +40,12 @@ class TestReport(unittest.TestCase):
         # every round there; and a page that doesn't send the file names, recorded partway through
         self.assertEqual(json.loads(bridge.analyze(raw(0, 1), "[]", files))["warnings"], [])
         self.assertIn("Rounds 1 and 2 of this match", json.loads(bridge.analyze(raw(2, 3)))["warnings"][0])
+        # and a replay that ends before the match did (A 2-0 up in a first to 7)
+        self.assertEqual(json.loads(bridge.analyze(raw(0, 1, roundsPerMatch=12), "[]", files))["warnings"], [
+            "This replay ends after round 2, at 2–0, before either team won the match (first to 7 rounds). If the "
+            "match went on, its later rounds aren't in this replay, so the stats leave them out. If you downloaded "
+            "these replays in parts (Google Drive splits a big download into several zip files), unzip every part "
+            "into the same folder."])
 
 
 class TestBrowserWorkspace(unittest.TestCase):
@@ -65,9 +71,12 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertEqual(self.run_engine("operators", player=self.entry["players"][0]), original)
 
     def test_match_can_belong_to_independent_seasons(self):
+        from ask_engine import situation_table
+
         fall = self.run_engine("season", season="Fall")
         practice = self.run_engine("season", season="Practice")
         self.assertGreater(fall["rounds_logged"], 0)
+        self.assertEqual(fall["situations"]["Test team"], situation_table(fall["summaries"]["Test team"]))
         self.assertEqual([{k: v for k, v in p.items() if k != "season"} for p in fall["players"]],
                          [{k: v for k, v in p.items() if k != "season"} for p in practice["players"]])
         self.assertEqual(self.run_engine("season", season="Other")["rounds_logged"], 0)
@@ -88,10 +97,21 @@ class TestBrowserWorkspace(unittest.TestCase):
             self.assertTrue(all("deaths" in r for r in player["rounds"]))
 
     def test_team_and_ask_use_saved_roster(self):
+        from ask_engine import situation_table
+
         result = self.run_engine("team", team="Test team", minimum=1)
         self.assertEqual(result["team"], "Test team")
         self.assertEqual({p["name"] for p in result["players"]}, set(self.entry["players"]))
+        # the team's situations as the Windows app lists them, not the summary's own keys
+        self.assertEqual(result["situations"], situation_table(result["summary"]))
+        s = result["summary"]
+        self.assertEqual(result["situations"][0]["Situation"], "Opening duel: won it")
+        duels = s["first_blood"] + s["first_death"]
+        self.assertEqual(result["situations"][0]["Rounds"], f"{s['first_blood']} of {duels}")
         self.assertTrue(self.run_engine("ask", question="Top 5 players by EPS")["ok"])
+        retakes = self.run_engine("ask", question="our retake %")  # a team's rounds, as on the desktop
+        self.assertTrue(retakes["headline"].startswith("After the other team planted, "), retakes["headline"])
+        self.assertEqual(retakes["columns"], ["Situation", "%", "Rounds"])
 
     def test_built_and_season_players_have_identical_detailed_columns(self):
         built = self.run_engine("team", team="Test team", minimum=1)["table"]

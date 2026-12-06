@@ -9,7 +9,7 @@ import random
 import unittest
 from collections import Counter
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from ask_engine import Vocab, ask, fmt, interpret, operator_table, suggestions, team_report, team_summary
 from metrics_engine import compute_match_metrics, round_eps
@@ -119,14 +119,16 @@ def team_rounds_truth(roster, min_players, no_openings=()):
     played counts once for the team; it was man down when, with both sides still alive, it had two
     or more fewer players standing, and got back to even when both later had as many standing; it
     lost the opening duel when the round's first death was one of its players; after a won or lost
-    round is the map's next round. The maps named in no_openings were added before opening duels
+    round is the map's next round; the map's first round is the replay's first when the replay has
+    every round the score counts. The maps named in no_openings were added before opening duels
     were counted."""
     t = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "first_blood",
                        "first_blood_won", "first_death", "first_death_won", "after_win", "after_win_won",
                        "after_loss", "after_loss_won", "man_down",
                        "man_down_even", "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won",
                        "defense_rounds",
-                       "enemy_plants", "retakes", "retakes_won", "maps_without_rounds", "maps_without_openings"), 0)
+                       "enemy_plants", "retakes", "retakes_won", "first_rounds", "first_rounds_won",
+                       "first_won_maps_won", "first_lost_maps_won", "maps_without_rounds", "maps_without_openings"), 0)
     for name, team in team_truth(roster, min_players)[0]:
         m = MATCHES[name]
         side_of = {p["name"]: p["team"] for p in m["players"]}
@@ -135,6 +137,11 @@ def team_rounds_truth(roster, min_players, no_openings=()):
         t["maps_won"] += ours > theirs
         t["maps_lost"] += ours < theirs
         t["maps_without_openings"] += name in no_openings
+        if len(m["rounds"]) == sum(m["final_score"]):  # every round, so the replay's first is the map's
+            won_first = m["rounds"][0]["winner_team"] == team
+            t["first_rounds"] += 1
+            t["first_rounds_won"] += won_first
+            t["first_won_maps_won" if won_first else "first_lost_maps_won"] += ours > theirs
         before = None  # whether the team won the map's round before
         for rnd in m["rounds"]:
             standing = [sum(side_of[n] == side for n in rnd["players"]) for side in (0, 1)]
@@ -415,6 +422,129 @@ class TestRankings(EngineTest):
         self.assertEqual(answer.rows[0]["Kills"], max(t.kills for t in truth().values()))
         self.assertTrue(answer.headline.split(":")[0].endswith("the most kills"))
 
+    def test_clutches_of_one_size(self):
+        """"1v2s", "1 vs 3", "one v one situations": the clutches won of that size, as metrics_engine counts them.
+        What's won is the clutch, not the match (and out of the ones played: test_clutch_win_rate)."""
+        sizes: dict[str, Counter] = {}
+        for m in MATCHES.values():
+            for p, s in compute_match_metrics(m).items():
+                sizes.setdefault(p, Counter()).update(s.clutches)
+        for question, n in (("how many 1v2s did I win?", 2), ("my 1 vs 3 clutches", 3), ("one v one situations", 1),
+                            ("1vs5", 5)):
+            answer = self.ask(question)
+            self.assertEqual(answer.query.metrics, [f"clutch_1v{n}"], question)
+            self.assertEqual(answer.rows[0][f"1v{n} clutches"], sizes["Alpha.TAG"][n], question)
+            self.assertEqual(answer.notes, [], question)
+        self.assertNotIn("Situation", self.ask("how do we do in 1v1 situations?").columns)  # not the team's
+        self.assertEqual(self.ask("my win rate and clutches").query.metrics, ["win_rate", "clutches"])  # two stats
+        # everyone has a count, 0 for none; and a tie at the top names everyone level with the leader
+        answer = self.ask("who has the most 1v2s?")
+        self.assertEqual([r["1v2 clutches"] for r in answer.rows], [sizes[r["Player"]][2] for r in answer.rows])
+        self.assertEqual([(c[2], p) for p, c in sizes.items() if c[2]], [(1, "Delta"), (1, "November")])
+        self.assertEqual(answer.headline, "Delta and November (an opponent) share the most 1v2 clutches: 1 each.")
+        # your place counts those above you, not those level with you
+        place = 1 + sum(c[2] > sizes["Alpha.TAG"][2] for c in sizes.values())
+        self.assertIn(f"You're #{place} of {len(sizes)}.", self.ask("where do I rank by 1v2s?").headline)
+
+    def test_clutch_win_rate(self):
+        """"clutch win rate", "1v3s lost", "clutches played": out of the clutches played as the team's last one alive,
+        won or lost, as metrics_engine counts them. A ranking leaves out those who played none; and a match added
+        before those were counted is left out too, with a note saying so until it's counted."""
+        played: dict[str, Counter] = {}
+        won: dict[str, Counter] = {}
+        for m in MATCHES.values():
+            for p, s in compute_match_metrics(m).items():
+                for b in s.round_breakdown:
+                    if b.clutch_attempt or b.clutch:
+                        played.setdefault(p, Counter())[int((b.clutch_attempt or b.clutch)[-1])] += 1
+                    if b.clutch:
+                        won.setdefault(p, Counter())[int(b.clutch[-1])] += 1
+        self.assertEqual((played["Alpha.TAG"], won.get("Alpha.TAG")), (Counter({3: 1}), None))
+        answer = self.ask("what's my clutch win rate?")
+        self.assertEqual(answer.query.metrics, ["clutch_rate", "clutch_attempts", "clutches_lost"])
+        self.assertEqual([answer.rows[0][c] for c in ("Clutch win %", "Clutch attempts", "Clutches lost")], [0, 1, 1])
+        self.assertTrue(answer.headline.startswith("You have won 0 of 1 clutch (0%) over "), answer.headline)
+        self.assertEqual(answer.notes, [])
+        for question, metric in (("my clutch record", "clutch_rate"), ("how often do I win 1v3s", "clutch_rate_1v3"),
+                                 ("how many clutches have I lost", "clutches_lost"), ("1v3s lost", "clutches_lost_1v3"),
+                                 ("how many clutches has Delta played", "clutch_attempts"),
+                                 ("how many clutch situations did I win", "clutches")):
+            self.assertEqual(self.ask(question).query.metrics[0], metric, question)
+        self.assertTrue(self.ask("how many 1v3s have I lost").headline.startswith("You have lost 1 1v3 over "))
+        self.assertTrue(self.ask("how many clutches has Delta played").headline.startswith(
+            f"Delta has played {sum(played['Delta'].values())} clutches over "))
+        # ranked out of each one's own, leaving out those who played none
+        answer = self.ask("who has the best 1v5 win rate?")
+        self.assertTrue(answer.rows)
+        for r in answer.rows:
+            ours = won.get(r["Player"], Counter())[5]
+            self.assertEqual(r["1v5 win %"], round(100 * ours / played[r["Player"]][5], 1))
+        self.assertEqual(answer.headline, "Foxtrot (an opponent) has the best 1v5 win rate: 100% (1 of 1 won). "
+                                          "On your side: Echo (0%).")
+        self.assertIn("You're not in this ranking: there's no 1v5 win rate for you yet.",
+                      self.ask("where do I rank by 1v5 win rate?").notes)
+        # a match added before the clutches played were counted
+        first = MATCHES["Match-0"]
+        before = self.ask("everyone's clutch attempts").rows[0]["Clutch attempts"]
+        in_first = sum(bool(b.clutch_attempt or b.clutch) for s in compute_match_metrics(first).values()
+                       for b in s.round_breakdown)
+        with self.db._conn:
+            self.db._conn.execute("UPDATE round_players SET clutch_attempt = NULL WHERE match_id = ?",
+                                  [first["match_id"]])
+        try:
+            answer = self.ask("everyone's clutch attempts")
+            self.assertEqual(answer.rows[0]["Clutch attempts"], before - in_first)
+            self.assertEqual(answer.notes, ["1 match was added before clutch attempts were counted, so it is left out "
+                                            "of these clutch numbers: count it from its replay on Match History."])
+        finally:
+            self.assertGreater(self.db.fill_in(first["match_id"], first), 0)
+        answer = self.ask("everyone's clutch attempts")
+        self.assertEqual((answer.rows[0]["Clutch attempts"], answer.notes), (before, []))
+
+    def test_maps_level_at_the_top(self):
+        with StatsDB(":memory:") as db:
+            for i, where in enumerate(("Bank", "Villa", "Bank", "Villa")):
+                match = dict(MATCHES["Match-0"], map=where, match_id=f"t{i}", played_at=DATES[i], final_score=[5, 2])
+                db.import_match(f"Match-t{i}", match)
+            answer = ask("best map by win rate", db, now=NOW)
+        self.assertEqual(answer.headline, "Your best maps by win rate are Bank and Villa: 100% each.")
+
+    def test_best_day_week_or_month(self):
+        """"my best week by K/D", "top 3 days by kills": those periods ranked by their own totals, not players
+        nor a trend over them. A week goes by its Monday."""
+        weeks: dict[str, list[str]] = {}
+        for name, m in MATCHES.items():
+            day = datetime.fromisoformat(m["played_at"])
+            weeks.setdefault(f"{day - timedelta(days=day.weekday()):%Y-%m-%d}", []).append(name)
+        by_kd = sorted(weeks, key=lambda w: -kd(truth(["Alpha.TAG"], weeks[w])["Alpha.TAG"]))
+        answer = self.ask("my best week by kd")
+        self.assertEqual(answer.understood, "Weeks ranked by best K/D for you")
+        self.assertEqual([r["Week of"] for r in answer.rows], [nice_day(w) for w in by_kd])
+        best, n = kd(truth(["Alpha.TAG"], weeks[by_kd[0]])["Alpha.TAG"]), len(weeks[by_kd[0]])
+        self.assertEqual(answer.headline, f"Your best week by K/D is the week of {nice_day(by_kd[0])}: {best:.2f} "
+                                          f"({n} match{'es' if n > 1 else ''}).")
+        self.assertEqual(self.ask("my kd per week").query.kind, "trend")  # over the weeks, oldest first
+        # one match a day here: the days with the most kills are those matches', level ones by date
+        kills = {m["played_at"][:10]: compute_match_metrics(m)["Alpha.TAG"].kills for m in MATCHES.values()}
+        top = sorted(kills, key=lambda d: (-kills[d], d))[:3]
+        answer = self.ask("top 3 days by kills")
+        self.assertEqual([(r["Day"], r["Kills"]) for r in answer.rows], [(nice_day(d), kills[d]) for d in top])
+        self.assertEqual(self.ask("which day did I get the most kills?").rows[0]["Day"], nice_day(top[0]))
+        # with no stat named, a day's results; level on those, more matches first and then the better K/D
+        answer = self.ask("what was my best day?")
+        self.assertEqual(answer.query.metrics, ["win_rate", "kd"])
+        days = {m["played_at"][:10]: kd(compute_match_metrics(m)["Alpha.TAG"]) for m in MATCHES.values()
+                if won(m, "Alpha.TAG")}
+        self.assertEqual(answer.headline, f"Your best days by win rate are "
+                                          f"{' and '.join(nice_day(d) for d in sorted(days, key=lambda d: -days[d]))}"
+                                          f": 100% each.")
+        self.assertTrue(self.ask("what was our worst month?").headline.startswith(
+            f"Only one month so far: {nice_day('2026-09')}, win rate "))
+
+    def test_the_best_opponent_player(self):  # one of their players, not the opponent you beat the most
+        q = self.ask("who is the best opponent player?").query
+        self.assertEqual((q.group, q.who), ("player", "opponents"))
+
     def test_at_the_top_of_a_ranking(self):
         from sample_data import SAMPLE_MATCH  # Fabian has the most kills
 
@@ -526,12 +656,20 @@ class TestTeamsAndComparisons(EngineTest):
                                     ("Opening won: round win %", "first_blood_won", ("first_blood",)),
                                     ("Opening lost: round win %", "first_death_won", ("first_death",)),
                                     ("After a won round: win %", "after_win_won", ("after_win",)),
-                                    ("After a lost round: win %", "after_loss_won", ("after_loss",))):
+                                    ("After a lost round: win %", "after_loss_won", ("after_loss",)),
+                                    ("First round win %", "first_rounds_won", ("first_rounds",))):
             self.assertEqual(row[column], round(100 * team[part] / sum(team[k] for k in whole), 1))
         self.assertNotIn("EPS", row)
         self.assertNotIn("K/D", row)
         self.assertIn(f"of the {team['man_down']} rounds it went down 2+ players, it got back to even in "
                       f"{team['man_down_even']} and won {team['man_down_won']}", answer.headline)
+        # its last 3 matches: those matches' numbers, not every match's with the words on the end
+        last = [m["match_id"] for m in self.db.team_matches(["Alpha.TAG", "Bravo.TAG", "Charlie"], 3)[:3]]
+        recent = self.ask("how is TAG doing in the last 3 matches")
+        self.assertEqual(recent.rows[0]["Maps"], 3)
+        self.assertEqual(recent.rows[0]["Rounds won"], team_summary(self.db, ["Alpha.TAG", "Bravo.TAG", "Charlie"], 3,
+                                                                    last)["rounds_won"])
+        self.assertTrue(recent.headline.startswith("TAG in the last 3 matches: 3 maps, "), recent.headline)
 
     def test_two_teams_are_compared_by_their_results(self):
         vocab = replace(self.vocab, rosters={"tag": ["alpha.tag", "bravo.tag"], "rivals": ["foxtrot", "golf"]})
@@ -570,6 +708,27 @@ class TestTeamsAndComparisons(EngineTest):
         self.assertEqual(got["maps_without_openings"], 1)
         self.assertEqual(got, team_rounds_truth(roster, 3, no_openings={"Match-0"}))
 
+    def test_the_first_round_is_the_maps_own(self):
+        """A replay that starts late (its first round missing) has no first round to count: its first is the
+        map's second. The rest of its rounds still count."""
+        roster = ["Alpha.TAG", "Bravo.TAG", "Charlie"]
+        db = StatsDB(":memory:")
+        self.addCleanup(db.close)
+        late = copy.deepcopy(MATCHES["Match-1"])
+        late["rounds"] = late["rounds"][1:]  # the score still counts the round the replay doesn't have
+        for name, match in MATCHES.items():
+            db.import_match(name, late if name == "Match-1" else match, files=len(match["rounds"]))
+        got, every = team_summary(db, roster, 3), team_rounds_truth(roster, 3)
+        lost_one = MATCHES["Match-1"]["rounds"][0]
+        won_first = lost_one["winner_team"] == 0  # TAG is team 0 in every match
+        map_won = late["final_score"][0] > late["final_score"][1]
+        self.assertEqual((got["first_rounds"], got["first_rounds_won"]),
+                         (every["first_rounds"] - 1, every["first_rounds_won"] - won_first))
+        self.assertEqual((got["first_won_maps_won"], got["first_lost_maps_won"]),
+                         (every["first_won_maps_won"] - (won_first and map_won),
+                          every["first_lost_maps_won"] - (not won_first and map_won)))
+        self.assertEqual(got["rounds"], every["rounds"] - 1)
+
     def test_compare_two_players(self):
         everyone = truth()
         answer = self.ask("compare me and bravo")
@@ -577,6 +736,18 @@ class TestTeamsAndComparisons(EngineTest):
         rows = {r["Player"]: r for r in answer.rows}
         for p in ("Alpha.TAG", "Bravo.TAG"):
             self.assertEqual(rows[p]["K/D"], round(kd(everyone[p]), 2))
+        # a count is more or fewer, not "the higher kills"
+        kills = {p: everyone[p].kills for p in ("Alpha.TAG", "Bravo.TAG")}
+        self.assertNotEqual(*kills.values())
+        lead = max(kills, key=kills.__getitem__)
+        self.assertTrue(self.ask("me vs bravo kills").headline.startswith(
+            f"{'You have' if lead == 'Alpha.TAG' else 'Bravo.TAG has'} more kills: {max(kills.values())} vs "
+            f"{min(kills.values())} "))
+
+    def test_everyones_total(self):  # summed: everyone's together, not each player's
+        self.assertEqual(self.ask("everyone's kills").headline,
+                         f"Everyone together has {sum(s.kills for s in truth().values())} kills over "
+                         f"{len(MATCHES)} matches.")
 
     def test_our_win_rate_counts_each_match_once(self):
         results = [won(m, "Alpha.TAG") for m in MATCHES.values()]
@@ -717,6 +888,23 @@ class TestTypesAndStages(unittest.TestCase):
         self.assertEqual({r["Operator"]: r["Rounds"] for r in operator_table(self.db, "alpha.tag", ids)}, picks)
         self.assertEqual(operator_table(self.db, "Alpha.TAG", None), operator_table(self.db, "Alpha.TAG"))
         self.assertEqual(operator_table(self.db, "Alpha.TAG", []), [])  # none picked: no operators
+
+    def test_operator_opening_duels(self):
+        """Opening duel % on each operator: of the rounds' first fights the player was in on it, the share they won,
+        None on one they were never in, worked out from each round's entry kill and death."""
+        shares = []
+        for player in US:
+            duels: dict[str, Counter] = {}
+            for match in MATCHES.values():
+                for rb in compute_match_metrics(match)[player].round_breakdown:
+                    duels.setdefault(rb.operator, Counter()).update(won=rb.entry_kill, lost=rb.entry_death)
+            want = {op: round(100 * c["won"] / (c["won"] + c["lost"]), 1) if c["won"] + c["lost"] else None
+                    for op, c in duels.items()}
+            got = {r["Operator"]: r["Opening duel %"] for r in operator_table(self.db, player)}
+            self.assertEqual(got, want, player)
+            shares += got.values()
+        self.assertIn(None, shares)  # some never in one, and some won and lost a few
+        self.assertTrue({0.0, 100.0} < set(shares) and any(0 < pct < 100 for pct in shares if pct is not None))
 
     def test_a_type_or_stage_nothing_has(self):
         for question, name in (("my kd in practice", "Practice"), ("my kd in round robin", "Round robin"),
