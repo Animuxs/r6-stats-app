@@ -259,8 +259,9 @@ It understands:
 
 - **stats**: K/D, kills, deaths, assists, EPS, KPR, headshot %, KOST, survival,
   entry kills and deaths and the opening duel ("who wins the first fight", "who
-  dies first"), clutches, multikills, aces, trades, plants, defuses, win rate,
-  wins and losses;
+  dies first"), clutches (all of them, or of one size: "how many 1v1s did I
+  win?"; only the clutches won are saved, so there's no clutch win rate),
+  multikills, aces, trades, plants, defuses, win rate, wins and losses;
 - **who**: you (the player who recorded the replays), any player by name or
   part of it ("Paltry" for Paltry.FBRD; typos are forgiven), your teammates,
   your opponents, everyone, or a team you built;
@@ -271,7 +272,8 @@ It understands:
   "since Sep 20", "in September", "yesterday"), your last or first N matches,
   and conditions ("matches where I had at least 3 kills");
 - **answers**: a single number, rankings ("top 5 players by EPS", "best map",
-  "where do I rank", "which opponent is the hardest"), trends ("over time", "per week"), comparisons ("me vs
+  "where do I rank", "which opponent is the hardest"; everyone level at the
+  top is named), trends ("over time", "per week"), comparisons ("me vs
   Talus", "attack vs defense", "ranked vs custom", "this week vs last week"),
   your best single matches and rounds ("most kills in a match", "my best
   round"), an evening's numbers ("how did Typhoon do last night"), summaries

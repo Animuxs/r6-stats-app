@@ -422,6 +422,42 @@ class TestRankings(EngineTest):
         self.assertEqual(answer.rows[0]["Kills"], max(t.kills for t in truth().values()))
         self.assertTrue(answer.headline.split(":")[0].endswith("the most kills"))
 
+    def test_clutches_of_one_size(self):
+        """"1v2s", "1 vs 3", "one v one situations": the clutches won of that size, as metrics_engine counts them.
+        What's won is the clutch, not the match; only the won ones are saved, so a rate is said to be missing."""
+        sizes: dict[str, Counter] = {}
+        for m in MATCHES.values():
+            for p, s in compute_match_metrics(m).items():
+                sizes.setdefault(p, Counter()).update(s.clutches)
+        for question, n in (("how many 1v2s did I win?", 2), ("my 1 vs 3 clutches", 3), ("one v one situations", 1),
+                            ("1vs5", 5)):
+            answer = self.ask(question)
+            self.assertEqual(answer.query.metrics, [f"clutch_1v{n}"], question)
+            self.assertEqual(answer.rows[0][f"1v{n} clutches"], sizes["Alpha.TAG"][n], question)
+            self.assertEqual(answer.notes, [], question)
+        self.assertNotIn("Situation", self.ask("how do we do in 1v1 situations?").columns)  # not the team's
+        answer = self.ask("what's my clutch win rate?")
+        self.assertEqual(answer.query.metrics, ["clutches"])
+        self.assertEqual(answer.notes, ["Only the clutches won are saved, not the ones lost, so there's no clutch "
+                                        "win rate: these are the clutches won."])
+        self.assertEqual(self.ask("my win rate and clutches").query.metrics, ["win_rate", "clutches"])  # two stats
+        # everyone has a count, 0 for none; and a tie at the top names everyone level with the leader
+        answer = self.ask("who has the most 1v2s?")
+        self.assertEqual([r["1v2 clutches"] for r in answer.rows], [sizes[r["Player"]][2] for r in answer.rows])
+        self.assertEqual([(c[2], p) for p, c in sizes.items() if c[2]], [(1, "Delta"), (1, "November")])
+        self.assertEqual(answer.headline, "Delta and November (an opponent) share the most 1v2 clutches: 1 each.")
+        # your place counts those above you, not those level with you
+        place = 1 + sum(c[2] > sizes["Alpha.TAG"][2] for c in sizes.values())
+        self.assertIn(f"You're #{place} of {len(sizes)}.", self.ask("where do I rank by 1v2s?").headline)
+
+    def test_maps_level_at_the_top(self):
+        with StatsDB(":memory:") as db:
+            for i, where in enumerate(("Bank", "Villa", "Bank", "Villa")):
+                match = dict(MATCHES["Match-0"], map=where, match_id=f"t{i}", played_at=DATES[i], final_score=[5, 2])
+                db.import_match(f"Match-t{i}", match)
+            answer = ask("best map by win rate", db, now=NOW)
+        self.assertEqual(answer.headline, "Your best maps by win rate are Bank and Villa: 100% each.")
+
     def test_at_the_top_of_a_ranking(self):
         from sample_data import SAMPLE_MATCH  # Fabian has the most kills
 
