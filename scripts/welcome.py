@@ -5,7 +5,8 @@ The tour for someone who's just installed the app, and a short "what's new" for 
 
 The Windows app shows one of them by itself the first time it starts after an install or an update: the tour when
 nothing's been done in the app yet (no matches in the stats, no replay folder chosen), else what's new in this
-version, once per version (a beta and its release are the same version here). Both open from the sidebar any time,
+version, once per version (a beta and its fixes are the same version here; its release shows it once more, with
+whatever was added after the betas). Both open from the sidebar any time,
 and from the assistant ("show me the tour", "what's new?"). desktop-settings.json keeps the version they were last
 shown for (welcome_version).
 """
@@ -16,7 +17,7 @@ from typing import Callable
 
 import streamlit as st
 
-from app_info import APP_NAME, APP_VERSION, desktop_data_dir, is_windows_app, release_label
+from app_info import APP_NAME, APP_VERSION, desktop_data_dir, is_beta, is_windows_app, release_label
 from desktop_settings import save_text_setting, text_setting
 from session import Session
 
@@ -40,6 +41,10 @@ WHATS_NEW: dict[str, tuple[str, list[str]]] = {
         "**Missing rounds**: the Dashboard says when a replay is missing some, and Match History updates those "
         "matches in one click once they're there.",
         "**Updates on the Dashboard**: it says when there's a newer version, and when there's a beta to try.",
+        "**Advanced charts**: turn on **Advanced** on Charts for every stat (post-plant, retakes, man down), per "
+        "match or per round, a stat of your own (kills minus deaths), any round (the score, the opening duel, round "
+        "numbers), periods side by side, and lines across, trend lines and values. Or just type it: “my K/D when "
+        "we're behind, by map”.",
     ]),
 }
 
@@ -117,8 +122,8 @@ def first_launch(used: Callable[[], bool]) -> None:
     session.set("welcome_checked", True)  # once per start
     folder = desktop_data_dir()
     seen = text_setting(folder, _SEEN)
-    if _minor(seen) == _minor(APP_VERSION):
-        return
+    if _minor(seen) == _minor(APP_VERSION) and not (is_beta(seen) and not is_beta(APP_VERSION)):
+        return  # seen for this version already (a beta's news and its release's are told once more)
     if not seen and not used():
         open_tour()
     elif whats_new():
