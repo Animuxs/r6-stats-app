@@ -29,7 +29,7 @@ Set-Content -Path build\repo.txt -Value $repo -Encoding ascii
 # the app's version: the numbers in $env:R6_VERSION (the release workflow passes the tag,
 # e.g. v1.2.0 or app-v1.2.0), else the one in app_info.py. The app is told a beta's whole version
 # (v1.10.0-beta.2: "1.10.0-beta.2"), so it knows it's a beta and offers the release when it's out;
-# the installer and the browser edition get just the numbers.
+# the browser edition shows it too; the installer gets just the numbers.
 $label = [regex]::Match("$env:R6_VERSION", '\d+(\.\d+){0,3}(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?').Value
 $version = [regex]::Match($label, '^\d+(\.\d+){0,3}').Value
 if (-not $version) {
@@ -107,7 +107,7 @@ if ($sign) {
 }
 
 # the browser edition (browser/build.py): the app as one HTML page that reads replays in the browser
-& $python browser\build.py --out build\browser --version $version
+& $python browser\build.py --out build\browser --version $label
 if ($LASTEXITCODE) { throw "building the browser edition failed" }
 Copy-Item build\browser\R6MatchStats.html dist\R6MatchStats-Browser.html
 
