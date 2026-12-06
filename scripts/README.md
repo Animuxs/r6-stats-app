@@ -272,7 +272,11 @@ It understands:
   Talus", "attack vs defense", "ranked vs custom", "this week vs last week"),
   your best single matches and rounds ("most kills in a match", "my best
   round"), an evening's numbers ("how did Typhoon do last night"), summaries
-  ("how am I doing") and match lists ("my last 5 matches", "show my losses").
+  ("how am I doing") and match lists ("my last 5 matches", "show my losses");
+- **round situations**: how your team does after planting, on retakes, man
+  down, after the opening duel and in the round after a won or lost one ("our
+  retake %", "post-plant win rate", "do we bounce back after losing a round?"),
+  on a map or side or over your last N matches.
 
 It always says how it read the question, and when it guesses (a misspelled
 name, or a name that's both a player and an operator) it says so. It works with

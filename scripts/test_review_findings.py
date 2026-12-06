@@ -81,7 +81,7 @@ class TestDemo(unittest.TestCase):
         on_bank = self.answer("our retake % on Bank")
         self.assertTrue(on_bank.text.startswith("Over 2 matches on Bank: "), on_bank.text)
         self.assertTrue(self.answer("our retakes in the last 3 matches").text.startswith("Over your last 3 matches: "))
-        self.assertNotEqual(on_bank.rows, self.answer("our retakes").rows)
+        self.assertNotEqual(on_bank.table, self.answer("our retakes").table)
 
 
 class TestStandInNames(unittest.TestCase):

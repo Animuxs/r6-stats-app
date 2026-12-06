@@ -98,6 +98,9 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertEqual(result["team"], "Test team")
         self.assertEqual({p["name"] for p in result["players"]}, set(self.entry["players"]))
         self.assertTrue(self.run_engine("ask", question="Top 5 players by EPS")["ok"])
+        retakes = self.run_engine("ask", question="our retake %")  # a team's rounds, as on the desktop
+        self.assertTrue(retakes["headline"].startswith("After the other team planted, "), retakes["headline"])
+        self.assertEqual(retakes["columns"], ["Situation", "%", "Rounds"])
 
     def test_built_and_season_players_have_identical_detailed_columns(self):
         built = self.run_engine("team", team="Test team", minimum=1)["table"]
