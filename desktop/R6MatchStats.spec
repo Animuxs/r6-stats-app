@@ -55,7 +55,9 @@ if sys.platform == "win32":
     from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable,
                                                      VarFileInfo, VarStruct, VSVersionInfo)
 
-    numbers = tuple(int(n) for n in (APP_VERSION.split(".") + ["0", "0", "0"])[:4])
+    # the numbers only: a beta's "1.10.0-beta.3" is 1.10.0.0 here (the strings below keep its whole version)
+    numbers = tuple(int(n) for n in (re.match(r"\d+(?:\.\d+)*", APP_VERSION).group(0).split(".")
+                                     + ["0", "0", "0"])[:4])
     version = VSVersionInfo(
         ffi=FixedFileInfo(filevers=numbers, prodvers=numbers),
         kids=[

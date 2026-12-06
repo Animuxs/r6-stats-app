@@ -1354,6 +1354,31 @@ class TestWindowsAppBundle(unittest.TestCase):
         used = {m for m in imports if m.split(".")[0] in sys.stdlib_module_names} - {"__future__"}
         self.assertEqual(sorted(used - stdlib), [])
 
+    def test_the_exe_version_takes_a_betas_numbers(self):
+        """desktop/build.ps1 stamps the tag's whole version, "1.10.0-beta.3" for a beta. The exe's
+        Details tab takes only numbers there: the spec's version block runs here, with PyInstaller
+        stood in for, because a pull request's build never sees a tag."""
+        import re
+        import sys
+        import types
+
+        spec = (Path(__file__).resolve().parent.parent / "desktop" / "R6MatchStats.spec").read_text(encoding="utf-8")
+        block = spec[spec.index("version = None"):spec.index("a = Analysis(")]
+        made = {}
+        versioninfo = types.ModuleType("PyInstaller.utils.win32.versioninfo")
+        for name in ("FixedFileInfo", "StringFileInfo", "StringStruct", "StringTable", "VarFileInfo", "VarStruct",
+                     "VSVersionInfo"):
+            setattr(versioninfo, name, lambda *args, _name=name, **kwargs: made.setdefault(_name, []).append((args, kwargs)))
+        modules = {name: types.ModuleType(name) for name in ("PyInstaller", "PyInstaller.utils", "PyInstaller.utils.win32")}
+        modules[versioninfo.__name__] = versioninfo
+        for label, numbers in (("1.10.0-beta.3", (1, 10, 0, 0)), ("1.10.0", (1, 10, 0, 0)), ("1.9.1", (1, 9, 1, 0))):
+            with self.subTest(label), mock.patch.dict(sys.modules, modules):
+                made.clear()
+                exec(block, {"re": re, "sys": types.SimpleNamespace(platform="win32"), "APP_VERSION": label})
+                self.assertEqual(made["FixedFileInfo"], [((), {"filevers": numbers, "prodvers": numbers})])
+                strings = {args[0]: args[1] for args, _ in made["StringStruct"]}
+                self.assertEqual((strings["FileVersion"], strings["ProductVersion"]), (label, label))
+
 
 class TestDockedView(unittest.TestCase):
     """The Windows app docked to the edge of the screen: its compact page (dock.py) and the buttons
