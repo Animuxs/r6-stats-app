@@ -490,6 +490,10 @@ class TestRankings(EngineTest):
         self.assertTrue(self.ask("what was our worst month?").headline.startswith(
             f"Only one month so far: {nice_day('2026-09')}, win rate "))
 
+    def test_the_best_opponent_player(self):  # one of their players, not the opponent you beat the most
+        q = self.ask("who is the best opponent player?").query
+        self.assertEqual((q.group, q.who), ("player", "opponents"))
+
     def test_at_the_top_of_a_ranking(self):
         from sample_data import SAMPLE_MATCH  # Fabian has the most kills
 
@@ -681,6 +685,18 @@ class TestTeamsAndComparisons(EngineTest):
         rows = {r["Player"]: r for r in answer.rows}
         for p in ("Alpha.TAG", "Bravo.TAG"):
             self.assertEqual(rows[p]["K/D"], round(kd(everyone[p]), 2))
+        # a count is more or fewer, not "the higher kills"
+        kills = {p: everyone[p].kills for p in ("Alpha.TAG", "Bravo.TAG")}
+        self.assertNotEqual(*kills.values())
+        lead = max(kills, key=kills.__getitem__)
+        self.assertTrue(self.ask("me vs bravo kills").headline.startswith(
+            f"{'You have' if lead == 'Alpha.TAG' else 'Bravo.TAG has'} more kills: {max(kills.values())} vs "
+            f"{min(kills.values())} "))
+
+    def test_everyones_total(self):  # summed: everyone's together, not each player's
+        self.assertEqual(self.ask("everyone's kills").headline,
+                         f"Everyone together has {sum(s.kills for s in truth().values())} kills over "
+                         f"{len(MATCHES)} matches.")
 
     def test_our_win_rate_counts_each_match_once(self):
         results = [won(m, "Alpha.TAG") for m in MATCHES.values()]

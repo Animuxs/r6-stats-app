@@ -296,8 +296,8 @@ _WORDS = {  # each idea's wordings, matched as whole words in the cleaned questi
 }
 _GROUP_WORDS = {  # the first that matches decides the grouping
     "opponent": r"\b(which opponents?|what opponents?|by opponent|per opponent|each opponent|every opponent|"
-                r"(hardest|toughest|easiest|best|worst|strongest|weakest) (opponents?|teams? (we|i)(ve| have)? "
-                r"(play|played|face|faced))|"
+                r"(hardest|toughest|easiest|best|worst|strongest|weakest) "
+                r"(opponents?(?! players?\b)|teams? (we|i)(ve| have)? (play|played|face|faced))|"
                 r"opponents? (we|i) (beat|lose to|lost to|struggle against)|which teams? (do|did|have) (we|i) "
                 r"(beat|lose to|lost to|struggle against|play|played)|against which teams?|record against (each|every))\b",
     "side": r"\b(sides|by side|per side|each side|which side|what side)\b",
@@ -1476,13 +1476,21 @@ def ask(question: str, db: StatsDB, now: datetime | None = None, vocab: Vocab | 
 
 def _untracked(q: Query) -> str:
     """Why an opponent's players can be missing: a match keeps only the players picked when it was added."""
-    return (f"None of {' or '.join(q.opponents)}'s players are in your stats: a match keeps only the players "
+    whose = f"{' or '.join(q.opponents)}'s" if q.opponents else "your opponents'"
+    return (f"None of {whose} players are in your stats: a match keeps only the players "
             "picked when it's added. Pick theirs on the Dashboard to see them here.")
 
 
-def _no_matches(q: Query, vocab: Vocab, understood: str) -> Answer:
+def _opponents_untracked(db: StatsDB, q: Query, vocab: Vocab) -> bool:
+    """Whether the opponents' numbers are missing only because their players weren't picked: a named
+    team's ("PSU's K/D"), or anyone's in matches you've played ("the opponents' kills on Bank")."""
+    return q.who == "opponents" and (bool(q.opponents) or bool(
+        _aggregate(db, replace(q, who="me"), vocab, ["matches"], None)[0]["matches"]))
+
+
+def _no_matches(db: StatsDB, q: Query, vocab: Vocab, understood: str) -> Answer:
     who = _subject(q, vocab)[0]
-    if q.who == "opponents" and q.opponents:  # "PSU's K/D", their players never picked
+    if _opponents_untracked(db, q, vocab):
         return Answer(False, understood, _untracked(q))
     if why := _unset(q, vocab):
         return Answer(False, understood, why)
@@ -1504,7 +1512,7 @@ def _answer_value(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     understood = f"{_cap(whose)} {', '.join(_phrase(k, level) for k in q.metrics)}{_filters_text(q)}"
     row = rows[0] if rows else {}
     if not row.get("matches"):
-        return _no_matches(q, vocab, understood)
+        return _no_matches(db, q, vocab, understood)
     row["name"] = ""
     sample = f"over {_plural(row['matches'], 'match')}" if level == "match" else \
         f"over {_plural(row['rounds'], 'round')}"
@@ -1519,8 +1527,9 @@ def _answer_value(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         if first in SAMPLE_METRICS:
             played = _plural(row[first], "match" if first == "matches" else "round")
             headline = f"{_cap(who)} {verb} played {played}{_filters_text(q)}."
-        else:
-            headline = f"{_cap(who)} {verb} {_count(value, _phrase(first, level))} {sample}{_filters_text(q)}."
+        else:  # everyone's kills summed: together, not each player's
+            subject = "everyone together" if q.who == "everyone" else who
+            headline = f"{_cap(subject)} {verb} {_count(value, _phrase(first, level))} {sample}{_filters_text(q)}."
     else:
         headline = f"{_cap(whose)} {_phrase(first, level)} is {value} {sample}{_filters_text(q)}."
     columns, table, formats = _table([row], None, q.metrics, level,
@@ -1537,7 +1546,7 @@ def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
                                            sql.params)]
     understood = f"How {q.team} is doing as a team{_filters_text(q)}"
     if not ids:
-        return _no_matches(q, vocab, understood)
+        return _no_matches(db, q, vocab, understood)
     s = team_summary(db, vocab.rosters.get(q.team, []), q.team_min or 3, ids, side=q.side)
     row = {"Maps": s["maps"], "Maps won": s["maps_won"], "Maps lost": s["maps_lost"],
            "Rounds won": s["rounds_won"], "Rounds lost": s["rounds_lost"],
@@ -1785,7 +1794,7 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         if q.min_rounds and level == "round":
             understood += f" (at least {q.min_rounds} rounds)"
     if not shown:
-        if q.who == "opponents" and q.opponents and q.group == "player":
+        if q.group == "player" and _opponents_untracked(db, q, vocab):
             return Answer(False, understood, _untracked(q), notes=notes)
         if why := _unset(q, vocab):
             return Answer(False, understood, why, notes=notes)
@@ -1884,7 +1893,7 @@ def _answer_trend(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     unit = {"match": "match", "day": "day", "week": "week", "month": "month"}[q.group]
     understood = f"{_cap(whose)} {', '.join(_phrase(k, level) for k in q.metrics)} per {unit}{_filters_text(q)}"
     if not rows:
-        return _no_matches(q, vocab, understood)
+        return _no_matches(db, q, vocab, understood)
     columns, table, formats = _table(rows, q.group, q.metrics, level, () if q.group == "match" else ("matches",))
     chart = {"kind": "line", "x": DIMS[q.group].label, "y": _label(first, level)}
     kind = METRICS[first].kind
@@ -1949,7 +1958,8 @@ def _answer_compare(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
             rows = [r for r in rows if r["key"] in q.match_types]
         _name_rows(rows, q.group, vocab)
         label = DIMS[q.group].label
-    understood = f"{label}s side by side{_filters_text(q)}"
+    things = DIMS[q.group].nouns if q.group and q.compare not in ("team", "period") else f"{label.lower()}s"
+    understood = f"{things.capitalize()} side by side{_filters_text(q)}"
     if len(rows) < 2:
         have = ", ".join(r["name"] for r in rows) or "none of them"
         return Answer(False, understood, f"I need two with matches to compare; only {have} had any.")
@@ -1972,8 +1982,11 @@ def _answer_compare(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         headline = f"{lead['name']} is {_subject(q, vocab)[1]} {better} by {_phrase(first, level)}: {a} vs {b}."
     else:
         name = "You" if lead.get("key") == vocab.me else lead["name"]
-        higher = "higher" if metric.higher_is_better else "lower"
-        headline = f"{name} {'have' if name == 'You' else 'has'} the {higher} {_phrase(first, level)}: {a} vs {b}" \
+        if metric.kind == "count":
+            ahead = "more" if metric.higher_is_better else "fewer"
+        else:
+            ahead = "the higher" if metric.higher_is_better else "the lower"
+        headline = f"{name} {'have' if name == 'You' else 'has'} {ahead} {_phrase(first, level)}: {a} vs {b}" \
                    f" ({other['name'] if other.get('key') != vocab.me else 'you'})."
     extra = ("matches",) if level == "match" else ("rounds",)
     columns, table, formats = _table(rows, q.group if q.compare != "team" else None, q.metrics, level, extra,
@@ -2022,7 +2035,7 @@ def _answer_matches(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     asked = f"{edge} {_plural(q.first_matches or q.last_matches, 'match')}" if edge else "matches"
     understood = f"{_cap(whose)} {asked}{filters}, {'oldest' if q.first_matches else 'newest'} first"
     if not rows:
-        return _no_matches(q, vocab, understood)
+        return _no_matches(db, q, vocab, understood)
     table = []
     named = any(named_team(r["opponent"]) for r in rows)  # Ranked's ENEMY TEAM every time: no column
     for r in rows:
