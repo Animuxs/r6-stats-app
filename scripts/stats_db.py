@@ -15,7 +15,8 @@ Tables (SQLite, in the same file as the season tracker's tables):
     matches        one per match (the replay's matchID): when, map, match type, teams, score,
                    and who recorded the replay ("you")
     match_players  one per player per match: the scoreboard's numbers, EPS rating, won or lost
-    round_players  one per player per round: operator, side, site, kills, died, round won
+    round_players  one per player per round: operator, side, site, kills, died, round won, and the
+                   clutch they played as their team's last one alive (won or not)
     team_rounds    one per team per round: side, round won, bomb planted, who won the opening duel,
                    whether the team was ever two or more players down, and whether it then got back
                    to even numbers. Every round of a match counts for both
@@ -43,7 +44,7 @@ import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 from urllib.parse import urlsplit
 
 import season_stats
@@ -116,6 +117,8 @@ CREATE TABLE IF NOT EXISTS round_players (
     defused     INTEGER NOT NULL,
     kost        INTEGER NOT NULL,
     clutch      INTEGER,           -- size of a clutch won (1 = 1v1, ...), NULL if none
+    clutch_attempt INTEGER,        -- size of the clutch played, won or lost (1 = 1v1, ...), 0 if none; NULL if
+                                   -- the match was added before data version 6
     PRIMARY KEY (match_id, round, player_key)
 );
 CREATE INDEX IF NOT EXISTS round_players_player ON round_players (player_key);
@@ -177,11 +180,12 @@ _INSERT_PLAYER = _insert("match_players", "match_id player_key player team won r
                                           "multikills trade_kills traded plants defuses rating")
 _INSERT_ROUND = _insert("round_players", "match_id round player_key player team side operator site won kills "
                                          "died headshots assists entry_kill entry_death traded trade_kills "
-                                         "planted defused kost clutch")
+                                         "planted defused kost clutch clutch_attempt")
 _INSERT_TEAM_ROUND = _insert("team_rounds", "match_id round team side won planted man_down back_to_even opening")
 # 2: team_rounds. 3: only confirmed matches and players; what an earlier version added on its own waits in review_*.
-# 4: match_types, filled from the notes' tags. 5: team_rounds.opening (the matches added before have none)
-DATA_VERSION = 5
+# 4: match_types, filled from the notes' tags. 5: team_rounds.opening (the matches added before have none).
+# 6: round_players.clutch_attempt (the same)
+DATA_VERSION = 6
 MATCH_TABLES = ("matches", "match_players", "round_players", "team_rounds")
 _PLAYER_TABLES = {"match_players", "round_players"}
 # how a round ends once the defuser is down, even when the kill feed missed the plant itself
@@ -266,6 +270,35 @@ def nice_day(stamp: str | None) -> str:
     return f"{d:%b} {d.day}" + (f", {d.year}" if d.year != datetime.now().year else "")
 
 
+def _player_rounds(rounds: list[dict[str, Any]], team_of: dict[str, int],
+                   stats: dict[str, Any]) -> Iterator[tuple[int, dict[str, Any], str, Any]]:
+    """Each player's breakdown of each round they were in, lined up with its round: (its number from 1, the round,
+    the player, the breakdown). compute_match_metrics (`stats`) gives each player one per round they were in, in
+    play order: the rounds are walked the same way."""
+    breakdowns = {name: iter(s.round_breakdown) for name, s in stats.items()}
+    for index, rnd in enumerate(rounds, 1):
+        for name in [n for n in (rnd.get("players") or team_of) if n in team_of]:
+            if (rb := next(breakdowns[name], None)) is not None:
+                yield index, rnd, name, rb
+
+
+def _clutch_size(label: str | None) -> int | None:
+    """A clutch's size from its label ("1v3": 3), or None for none."""
+    return int(label[-1]) if label else None
+
+
+def _clutch_attempt(rb: Any) -> int:
+    """The size of the clutch a player's round breakdown played, won or lost, or 0 for none."""
+    return _clutch_size(rb.clutch_attempt or rb.clutch) or 0
+
+
+def _none_of(table: str, column: str) -> str:
+    """Whether a match (`m`, its row in matches) has rows in `table`, none with `column`: a column a later data
+    version added, which its rows were saved without."""
+    return (f"(EXISTS (SELECT 1 FROM {table} r WHERE r.match_id = m.match_id) AND NOT EXISTS (SELECT 1 FROM {table} r"
+            f" WHERE r.match_id = m.match_id AND r.{column} IS NOT NULL))")
+
+
 def team_rounds(match: dict[str, Any]) -> list[tuple[int, int, str | None, int | None, int, int, int, int | None]]:
     """(round, team, side, won, planted, man_down, back_to_even, opening) for both teams in every
     round of a match. Man down: while both teams still had someone alive, the team had two or more
@@ -325,10 +358,12 @@ class StatsDB:
                 self._conn.execute(f"CREATE INDEX IF NOT EXISTS review_{table}_match ON review_{table} (match_id)")
             data = self._conn.execute("SELECT value FROM stats_meta WHERE key = 'data'").fetchone()
             version = int(data[0]) if data else 0
-            # 5 added team_rounds.opening (not to review_team_rounds: its matches are from before 3, with none)
-            if version < 5 and "opening" not in self._table_columns("team_rounds"):
-                self._conn.execute("ALTER TABLE team_rounds ADD COLUMN opening INTEGER")
-                del self._columns["team_rounds"]  # kept for _move: read again, with the new column
+            # 5 added team_rounds.opening, 6 round_players.clutch_attempt (not to the review_ tables: their
+            # matches are from before 3, with neither)
+            for added, table, column in ((5, "team_rounds", "opening"), (6, "round_players", "clutch_attempt")):
+                if version < added and column not in self._table_columns(table):
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} INTEGER")
+                    del self._columns[table]  # kept for _move: read again, with the new column
             if version < 3:  # filled on its own by an earlier version
                 self._hold_unconfirmed()
             if version < 4:
@@ -386,31 +421,24 @@ class StatsDB:
                 s.multikill_rounds, s.trade_kills, s.trades, s.plants, s.defuses, s.rating,
             ))
 
-        # compute_match_metrics gives each player one breakdown per round they were in, in play
-        # order; walk the rounds the same way to line each breakdown up with its round
         team_of = {p["name"]: p["team"] for p in match.get("players", [])}
         # a replay without each round's picks still shows who played one operator all match
         only_operator = {p["name"]: p["operator_history"][0] for p in match.get("players", [])
                          if len(p.get("operator_history") or []) == 1}
-        breakdowns = {name: iter(s.round_breakdown) for name, s in stats.items()}
         round_rows = []
-        for index, rnd in enumerate(rounds, 1):
-            attack, winner = rnd.get("attack_team"), rnd.get("winner_team")
-            operators = rnd.get("operators") or only_operator
-            for name in [n for n in (rnd.get("players") or team_of) if n in team_of]:
-                rb = next(breakdowns[name], None)
-                if rb is None or not kept(name):
-                    continue
-                team = team_of[name]
-                round_rows.append((
-                    match_id, index, name.casefold(), name, team,
-                    None if attack not in (0, 1) else ("attack" if team == attack else "defense"),
-                    operators.get(name), rnd.get("site") or None,
-                    None if winner not in (0, 1) else int(winner == team),
-                    rb.kills, rb.deaths, rb.headshots, rb.assists, int(rb.entry_kill), int(rb.entry_death),
-                    int(rb.traded), rb.trade_kills, int(rb.planted), int(rb.defused), int(rb.kost),
-                    int(rb.clutch[-1]) if rb.clutch else None,
-                ))
+        for index, rnd, name, rb in _player_rounds(rounds, team_of, stats):
+            if not kept(name):
+                continue
+            attack, winner, team = rnd.get("attack_team"), rnd.get("winner_team"), team_of[name]
+            round_rows.append((
+                match_id, index, name.casefold(), name, team,
+                None if attack not in (0, 1) else ("attack" if team == attack else "defense"),
+                (rnd.get("operators") or only_operator).get(name), rnd.get("site") or None,
+                None if winner not in (0, 1) else int(winner == team),
+                rb.kills, rb.deaths, rb.headshots, rb.assists, int(rb.entry_kill), int(rb.entry_death),
+                int(rb.traded), rb.trade_kills, int(rb.planted), int(rb.defused), int(rb.kost),
+                _clutch_size(rb.clutch), _clutch_attempt(rb),
+            ))
 
         now = datetime.now().isoformat(timespec="seconds")
         with self._conn:  # one transaction: a match is either fully in or not at all
@@ -432,28 +460,40 @@ class StatsDB:
             self._conn.executemany(_INSERT_TEAM_ROUND, [(match_id, *row) for row in team_rounds(match)])
         return match_id
 
-    def without_openings(self) -> list[dict[str, Any]]:
-        """The matches added before opening duels were counted (data version 5): their rounds are saved, none with
-        an opening duel. Newest first, each with the replay folder (source) it was read from."""
+    def to_fill(self) -> list[dict[str, Any]]:
+        """The matches added before what's counted from a replay now was: their rounds' opening duels (data version
+        5) or their players' clutch attempts (6), which fill_in counts from the replay read again. Newest first,
+        each with the replay folder (source) it was read from, and openings and clutch_attempts: 1 when it has none
+        of them."""
         return self.query(
-            "SELECT m.match_id, m.source, m.played_at, m.map FROM matches m"
-            " WHERE EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = m.match_id)"
-            " AND NOT EXISTS (SELECT 1 FROM team_rounds r WHERE r.match_id = m.match_id AND r.opening IS NOT NULL)"
-            " ORDER BY m.played_at DESC, m.match_id")
+            f"SELECT * FROM (SELECT m.match_id, m.source, m.played_at, m.map, {_none_of('team_rounds', 'opening')}"
+            f" AS openings, {_none_of('round_players', 'clutch_attempt')} AS clutch_attempts FROM matches m)"
+            " WHERE openings OR clutch_attempts ORDER BY played_at DESC, match_id")
 
-    def fill_openings(self, match_id: str, match: dict[str, Any]) -> int:
-        """Count the opening duels of match `match_id`, one of without_openings(), from its replay read again
-        (parser.parse_match's MatchData), and change nothing else: its players, picks and numbers stay as they
-        were confirmed. Returns how many of its rounds got one (0 when `match` is another match)."""
+    def fill_in(self, match_id: str, match: dict[str, Any]) -> int:
+        """Count what match `match_id`, one of to_fill(), lacks from its replay read again (parser.parse_match's
+        MatchData): its rounds' opening duels and its players' clutch attempts. Nothing else changes: its players,
+        picks and numbers stay as they were confirmed. Returns how many of its rounds got something (0 when
+        `match` is another match)."""
         if str(match.get("match_id") or "") not in (match_id, "", "unknown"):
             return 0
         filled = set()
-        with self._conn:  # one transaction: all of the match's rounds or none
+        with self._conn:  # one transaction: all of the match or none
             for index, team, *_, opening in team_rounds(match):
                 if opening is not None and self._conn.execute(
                         "UPDATE team_rounds SET opening = ? WHERE match_id = ? AND round = ? AND team = ?"
                         " AND opening IS NULL", (opening, match_id, index, team)).rowcount:
                     filled.add(index)
+            if self._conn.execute("SELECT 1 FROM round_players WHERE match_id = ? AND clutch_attempt IS NULL"
+                                  " LIMIT 1", (match_id,)).fetchone():  # only then: its players' numbers again
+                team_of = {p["name"]: p["team"] for p in match.get("players", [])}
+                for index, _, name, rb in _player_rounds(match.get("rounds") or [], team_of,
+                                                          compute_match_metrics(match)):
+                    if self._conn.execute(  # a clutch won was played: the size saved stays
+                            "UPDATE round_players SET clutch_attempt = COALESCE(clutch, ?) WHERE match_id = ?"
+                            " AND round = ? AND player_key = ? AND clutch_attempt IS NULL",
+                            (_clutch_attempt(rb), match_id, index, name.casefold())).rowcount:
+                        filled.add(index)
         return len(filled)
 
     def remove_match(self, *match_ids: str) -> None:

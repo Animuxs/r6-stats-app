@@ -139,7 +139,11 @@ Dashboard:
   above it keep the list to one match type, tournament, stage or map. Tick a match to open its
   scoreboards on the Dashboard, to remove it from your stats, or to write a note
   and link its video. Notes stay when a match is added again and go when it's
-  removed. Below the list, **Session recap** groups the
+  removed. Matches added by an earlier version, before their opening duels
+  or their clutches played (won or lost) were counted, are listed above it:
+  with their replay folder open on the Dashboard, **Count** reads them again
+  and counts what they're missing, changing nothing else about them. Until
+  then, Ask says which numbers leave them out. Below the list, **Session recap** groups the
   matches played in one sitting (less than 4 hours apart): your record that
   session, each match, and every player's numbers over it, with the top EPS
   named. Pick an earlier session from its list.
@@ -260,8 +264,10 @@ It understands:
 - **stats**: K/D, kills, deaths, assists, EPS, KPR, headshot %, KOST, survival,
   entry kills and deaths and the opening duel ("who wins the first fight", "who
   dies first"), clutches (all of them, or of one size: "how many 1v1s did I
-  win?"; only the clutches won are saved, so there's no clutch win rate),
-  multikills, aces, trades, plants, defuses, win rate, wins and losses;
+  win?"), the clutches played and lost, and the clutch win rate out of them
+  ("my clutch win rate", "how often do I win 1v2s", "who has the best clutch
+  win rate"), multikills, aces, trades, plants, defuses, win rate, wins and
+  losses;
 - **who**: you (the player who recorded the replays), any player by name or
   part of it ("Paltry" for Paltry.FBRD; typos are forgiven), your teammates,
   your opponents, everyone, or a team you built;

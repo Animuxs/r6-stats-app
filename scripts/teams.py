@@ -10,6 +10,7 @@ import re
 import streamlit as st
 
 import match_types
+import older_matches
 import team_finder
 from ask_engine import rate, situation_table, team_report, team_summary
 from map_pool import MIN_SITE_ROUNDS, MIN_VETO_MAPS, map_pool, site_table, veto_hint
@@ -71,9 +72,8 @@ def _openings_hint(maps: int, key: str) -> None:
         getattr(st, note[0])(md(note[1]))
     if not maps:
         return
-    source = session.replays
     with session.stats() as db:
-        older = [r for r in db.without_openings() if source is not None and source.has(r["source"])]
+        older = older_matches.readable([r for r in db.to_fill() if r["openings"]])
     said = (f"{maps} of these maps {'was' if maps == 1 else 'were'} added before opening duels were counted, so the "
             f"opening duel numbers leave {'it' if maps == 1 else 'them'} out.")
     if not older:
@@ -83,32 +83,10 @@ def _openings_hint(maps: int, key: str) -> None:
     text.caption(f"{said} Count them from their replays: nothing else about those matches changes.")
     if button.button(f"Count {match_types.matches(len(older))}", key=f"{key}_openings", icon=":material/calculate:",
                      help="Reads the replays of your matches added before opening duels were counted, and counts "
-                          "theirs. The players and numbers you confirmed stay as they are."):
-        _count_openings(older, key)
+                          "theirs (and their clutch attempts). The players and numbers you confirmed stay as they "
+                          "are."):
+        older_matches.count(older, f"openings_{key}")
         st.rerun()
-
-
-def _count_openings(older: list[dict], key: str) -> None:
-    """Read again the replays of these matches (StatsDB.without_openings' rows), count their opening duels, and say how
-    it went on the next run."""
-    session = Session()
-    source = session.replays
-    bar = st.progress(0.0, text="Counting opening duels from your replays…")
-    counted, failed = 0, []
-    with session.stats() as db:
-        for done, r in enumerate(older, 1):
-            parsed = source.open(r["source"])
-            if not isinstance(parsed, Exception) and db.fill_openings(r["match_id"], parsed[0]):
-                counted += 1
-            else:
-                failed.append(match_label(r["source"], r))
-            bar.progress(done / len(older))
-    bar.empty()
-    text = f"Counted the opening duels of {match_types.matches(counted)}." if counted else "No opening duels were counted."
-    if failed:
-        text += f" Couldn't read {match_types.matches(len(failed))}: " + "; ".join(failed[:5]) + (
-            "…" if len(failed) > 5 else ".")
-    session.leave_note(f"openings_{key}", "warning" if failed else "success", text)
 
 
 def _names(choice: str) -> list[str]:

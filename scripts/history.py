@@ -7,6 +7,7 @@ from __future__ import annotations
 import streamlit as st
 
 import match_types
+import older_matches
 from ask_engine import named_team
 from metrics_engine import eps_from_rating, round_eps, rows_csv
 from recap import headline, recap, sittings
@@ -149,6 +150,30 @@ def missing_rounds(found: list[dict]) -> None:
                        "game may have saved those as a match of their own.")
 
 
+def counted_since(older: list[dict]) -> None:
+    """The matches added before their opening duels or clutch attempts were counted (StatsDB.to_fill's rows), with
+    a button to count them from their replays in one go (or, when those aren't open here, where to open them)."""
+    if not older:
+        return
+    n, one = len(older), len(older) == 1
+    said = (f"**{match_types.matches(n).capitalize()}** in your stats {'was' if one else 'were'} added before "
+            f"{older_matches.lacking(older)} were counted, so those numbers leave {'it' if one else 'them'} out.")
+    readable = older_matches.readable(older)
+    if not readable:
+        st.caption(f"{said} To count them, open the replay folder they're in on the **Dashboard**, then come back "
+                   "here.")
+        return
+    text, button = st.columns([3, 1], vertical_alignment="center")
+    text.info(f"{said} Count them from their replays: the players you picked and their numbers stay as they are.",
+              icon=":material/calculate:")
+    if button.button(f"Count {match_types.matches(len(readable))}", key="history_count_older",
+                     icon=":material/calculate:", width="stretch",
+                     help="Reads these matches again from their replays and counts what they're missing. Nothing "
+                          "else about them changes."):
+        older_matches.count(readable, "history")
+        st.rerun()
+
+
 def _update(grown: list[dict]) -> None:
     """Read these matches (StatsDB.round_files' rows) again from their replays, which have more rounds now: with the
     players picked for each and the team names each was added with, and again in each season it's saved to. Says how
@@ -213,12 +238,14 @@ class HistoryTab(Tab):
             waiting = db.to_check()
             notes = db.notes()
             found = db.round_files()
+            older = db.to_fill()
             if not rows and not waiting:
                 self.has_matches(db)
                 return
         if waiting:
             check_earlier(waiting)
         missing_rounds(found)
+        counted_since(older)
         if rows:
             self.summary(rows, me)
             self.matches(rows, tracked, notes)

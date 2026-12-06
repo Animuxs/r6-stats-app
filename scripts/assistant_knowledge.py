@@ -241,7 +241,8 @@ GLOSSARY: list[Topic] = [
           "negative entry number costs your team rounds."),
     Topic("clutch", "Clutch", ("clutch", "clutches", "1vx", "1v2", "1v3"),
           "A **clutch** is a round you win as your team's last player alive against one or more opponents "
-          "(1vX)."),
+          "(1vX). Every one you play counts, won or lost, so Ask gives your **clutch win rate** (\"my clutch win "
+          "rate\", \"how often do I win 1v1s\") and the clutches you lost."),
     Topic("trade", "Trades", ("trade", "trades", "trade kill", "traded", "refrag"),
           "A **trade kill** is killing the opponent who just killed your teammate, within a few seconds. "
           "**Deaths traded** counts your deaths a teammate avenged: a high number means you're dying in places "

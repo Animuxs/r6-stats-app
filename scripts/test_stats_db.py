@@ -190,23 +190,75 @@ class TestImport(unittest.TestCase):
                 self.assertEqual({r["match_id"]: r["n"] for r in known}, {"m0": every, "m1": every})
 
     def test_older_matches_count_their_opening_duels_from_their_replays(self):
-        """fill_openings counts a match's opening duels from its replay read again, and touches nothing else."""
+        """fill_in counts a match's opening duels from its replay read again, and touches nothing else."""
         picked = [TEAM0[0], TEAM1[0]]
         self.db.import_match("Match-0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0"), files=1, players=picked)
         self.db.import_match("Match-1", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1"), files=1, players=picked)
-        self.assertEqual(self.db.without_openings(), [])
+        self.assertEqual(self.db.to_fill(), [])
         with self.db._conn:  # as a match added before data version 5 has it
             self.db._conn.execute("UPDATE team_rounds SET opening = NULL WHERE match_id = 'm0'")
-        self.assertEqual([(r["match_id"], r["source"]) for r in self.db.without_openings()], [("m0", "Match-0")])
+        self.assertEqual([(r["match_id"], r["source"], r["openings"], r["clutch_attempts"]) for r in self.db.to_fill()],
+                         [("m0", "Match-0", 1, 0)])
         before = {t: self.db.query(f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in ("match_players", "round_players")}
         rounds = {r for r, _team, *_, opening in team_rounds(SAMPLE_MATCH) if opening is not None}
-        self.assertEqual(self.db.fill_openings("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1")), 0)  # not it
-        self.assertEqual(self.db.fill_openings("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")), len(rounds))
-        self.assertEqual(self.db.without_openings(), [])
-        self.assertEqual(self.db.fill_openings("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")), 0)  # once
+        self.assertEqual(self.db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1")), 0)  # not it
+        self.assertEqual(self.db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")), len(rounds))
+        self.assertEqual(self.db.to_fill(), [])
+        self.assertEqual(self.db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")), 0)  # once
         filled = self.db.query("SELECT round, team, opening FROM team_rounds WHERE match_id = 'm0' ORDER BY 1, 2")
         other = self.db.query("SELECT round, team, opening FROM team_rounds WHERE match_id = 'm1' ORDER BY 1, 2")
         self.assertEqual(filled, other)  # the same as a match added now
+        self.assertEqual({t: self.db.query(f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in before}, before)
+
+    def test_a_database_from_before_clutch_attempts(self):
+        """Its rounds stay, with no clutches played (NULL), and to_fill lists their matches until each is counted."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stats.db"
+            with StatsDB(path) as db:
+                db.import_match("Match-0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0"), files=1)
+                db._conn.executescript(  # as data version 5 left it
+                    "ALTER TABLE round_players DROP COLUMN clutch_attempt; "
+                    "UPDATE stats_meta SET value = '5' WHERE key = 'data';")
+            for _ in range(2):  # the column is added once
+                with StatsDB(path) as db:
+                    self.assertEqual(db.query("SELECT COUNT(*) > 0 AS rows, COUNT(clutch_attempt) AS known "
+                                              "FROM round_players"), [{"rows": 1, "known": 0}])
+                    self.assertEqual([(r["match_id"], r["openings"], r["clutch_attempts"]) for r in db.to_fill()],
+                                     [("m0", 0, 1)])
+            with StatsDB(path) as db:
+                db.import_match("Match-1", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1"), files=1)
+                self.assertEqual([r["match_id"] for r in db.to_fill()], ["m0"])
+                self.assertGreater(db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")), 0)
+                self.assertEqual(db.to_fill(), [])
+
+    def test_older_matches_count_their_clutch_attempts_from_their_replays(self):
+        """Each player's clutch played in a round, won or lost (its size), as compute_match_metrics counts it: saved
+        when a match is added, and counted by fill_in from the replay read again for a match added before (data
+        version 6), touching nothing else."""
+        index_of = {rnd["round_num"]: i for i, rnd in enumerate(SAMPLE_MATCH["rounds"], 1)}
+        expected = {(index_of[b.round_num], name.casefold()): int((b.clutch_attempt or b.clutch)[-1])
+                    for name, s in compute_match_metrics(SAMPLE_MATCH).items() for b in s.round_breakdown
+                    if b.clutch_attempt or b.clutch}
+        self.assertTrue(expected)
+        for n in (0, 1):
+            self.db.import_match(f"Match-{n}", dict(copy.deepcopy(SAMPLE_MATCH), match_id=f"m{n}"), files=1)
+        played = "SELECT round, player_key, clutch, clutch_attempt FROM round_players WHERE match_id = ? ORDER BY 1, 2"
+        saved = self.db.query(played, ["m1"])
+        self.assertEqual({(r["round"], r["player_key"]): r["clutch_attempt"] for r in saved if r["clutch_attempt"]},
+                         expected)
+        self.assertTrue(all(r["clutch_attempt"] == 0 for r in saved if (r["round"], r["player_key"]) not in expected))
+        self.assertTrue(all(r["clutch_attempt"] == r["clutch"] for r in saved if r["clutch"]))  # a clutch won: played
+        with self.db._conn:  # as a match added before data version 6 has it
+            self.db._conn.execute("UPDATE round_players SET clutch_attempt = NULL WHERE match_id = 'm0'")
+        self.assertEqual([(r["match_id"], r["openings"], r["clutch_attempts"]) for r in self.db.to_fill()],
+                         [("m0", 0, 1)])
+        before = {t: self.db.query(f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in ("match_players", "team_rounds")}
+        self.assertEqual(self.db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1")), 0)  # not it
+        self.assertEqual(self.db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0")),
+                         len(SAMPLE_MATCH["rounds"]))  # every round: none played is counted too, as 0
+        self.assertEqual((self.db.to_fill(), self.db.fill_in("m0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0"))),
+                         ([], 0))  # once
+        self.assertEqual(self.db.query(played, ["m0"]), saved)  # the same as a match added now
         self.assertEqual({t: self.db.query(f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in before}, before)
 
     def test_only_the_picked_players_are_kept(self):

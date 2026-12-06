@@ -17,7 +17,7 @@ APP_FILES = ["app.py", "report.py", "dock.py", "ask.py", "history.py", "operator
              "events.py", "liquipedia_events.json", "necc_divisions.json", "rosters.py", "necc_rosters.json", "team_ui.py",
              "download.py", "app_info.py", "ui.py", "presentation.py", "operator_stats.py", "team_tables.py", "branding.py", "appearance.py", "necc_data.py",
              "necc_season.json", "season_stats.py", "sources.py", "stats_db.py", "ask_engine.py",
-             "parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py", "demo_season.py", "session.py", "tab.py", "matchday.py", "match_types.py", "team_board.py", "boards.py", "matchday_data.py", "matchday_hub.py",
+             "parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py", "demo_season.py", "session.py", "tab.py", "matchday.py", "match_types.py", "older_matches.py", "team_board.py", "boards.py", "matchday_data.py", "matchday_hub.py",
              "desktop_settings.py", "team_accounts.py", "team_runtime.py", "team_hub.py", "map_pool.py", "scoreboard_image.py",
              "assistant.py", "assistant_knowledge.py", "assistant_ui.py", "question_reports.py",
              "charts.py", "chart_engine.py", "chart_view.py", "players.py", "player_profile.py", "recap.py", "scouting.py", "team_finder.py", "parse_cache.py",

@@ -424,7 +424,7 @@ class TestRankings(EngineTest):
 
     def test_clutches_of_one_size(self):
         """"1v2s", "1 vs 3", "one v one situations": the clutches won of that size, as metrics_engine counts them.
-        What's won is the clutch, not the match; only the won ones are saved, so a rate is said to be missing."""
+        What's won is the clutch, not the match (and out of the ones played: test_clutch_win_rate)."""
         sizes: dict[str, Counter] = {}
         for m in MATCHES.values():
             for p, s in compute_match_metrics(m).items():
@@ -436,10 +436,6 @@ class TestRankings(EngineTest):
             self.assertEqual(answer.rows[0][f"1v{n} clutches"], sizes["Alpha.TAG"][n], question)
             self.assertEqual(answer.notes, [], question)
         self.assertNotIn("Situation", self.ask("how do we do in 1v1 situations?").columns)  # not the team's
-        answer = self.ask("what's my clutch win rate?")
-        self.assertEqual(answer.query.metrics, ["clutches"])
-        self.assertEqual(answer.notes, ["Only the clutches won are saved, not the ones lost, so there's no clutch "
-                                        "win rate: these are the clutches won."])
         self.assertEqual(self.ask("my win rate and clutches").query.metrics, ["win_rate", "clutches"])  # two stats
         # everyone has a count, 0 for none; and a tie at the top names everyone level with the leader
         answer = self.ask("who has the most 1v2s?")
@@ -449,6 +445,61 @@ class TestRankings(EngineTest):
         # your place counts those above you, not those level with you
         place = 1 + sum(c[2] > sizes["Alpha.TAG"][2] for c in sizes.values())
         self.assertIn(f"You're #{place} of {len(sizes)}.", self.ask("where do I rank by 1v2s?").headline)
+
+    def test_clutch_win_rate(self):
+        """"clutch win rate", "1v3s lost", "clutches played": out of the clutches played as the team's last one alive,
+        won or lost, as metrics_engine counts them. A ranking leaves out those who played none; and a match added
+        before those were counted is left out too, with a note saying so until it's counted."""
+        played: dict[str, Counter] = {}
+        won: dict[str, Counter] = {}
+        for m in MATCHES.values():
+            for p, s in compute_match_metrics(m).items():
+                for b in s.round_breakdown:
+                    if b.clutch_attempt or b.clutch:
+                        played.setdefault(p, Counter())[int((b.clutch_attempt or b.clutch)[-1])] += 1
+                    if b.clutch:
+                        won.setdefault(p, Counter())[int(b.clutch[-1])] += 1
+        self.assertEqual((played["Alpha.TAG"], won.get("Alpha.TAG")), (Counter({3: 1}), None))
+        answer = self.ask("what's my clutch win rate?")
+        self.assertEqual(answer.query.metrics, ["clutch_rate", "clutch_attempts", "clutches_lost"])
+        self.assertEqual([answer.rows[0][c] for c in ("Clutch win %", "Clutch attempts", "Clutches lost")], [0, 1, 1])
+        self.assertTrue(answer.headline.startswith("You have won 0 of 1 clutch (0%) over "), answer.headline)
+        self.assertEqual(answer.notes, [])
+        for question, metric in (("my clutch record", "clutch_rate"), ("how often do I win 1v3s", "clutch_rate_1v3"),
+                                 ("how many clutches have I lost", "clutches_lost"), ("1v3s lost", "clutches_lost_1v3"),
+                                 ("how many clutches has Delta played", "clutch_attempts"),
+                                 ("how many clutch situations did I win", "clutches")):
+            self.assertEqual(self.ask(question).query.metrics[0], metric, question)
+        self.assertTrue(self.ask("how many 1v3s have I lost").headline.startswith("You have lost 1 1v3 over "))
+        self.assertTrue(self.ask("how many clutches has Delta played").headline.startswith(
+            f"Delta has played {sum(played['Delta'].values())} clutches over "))
+        # ranked out of each one's own, leaving out those who played none
+        answer = self.ask("who has the best 1v5 win rate?")
+        self.assertTrue(answer.rows)
+        for r in answer.rows:
+            ours = won.get(r["Player"], Counter())[5]
+            self.assertEqual(r["1v5 win %"], round(100 * ours / played[r["Player"]][5], 1))
+        self.assertEqual(answer.headline, "Foxtrot (an opponent) has the best 1v5 win rate: 100% (1 of 1 won). "
+                                          "On your side: Echo (0%).")
+        self.assertIn("You're not in this ranking: there's no 1v5 win rate for you yet.",
+                      self.ask("where do I rank by 1v5 win rate?").notes)
+        # a match added before the clutches played were counted
+        first = MATCHES["Match-0"]
+        before = self.ask("everyone's clutch attempts").rows[0]["Clutch attempts"]
+        in_first = sum(bool(b.clutch_attempt or b.clutch) for s in compute_match_metrics(first).values()
+                       for b in s.round_breakdown)
+        with self.db._conn:
+            self.db._conn.execute("UPDATE round_players SET clutch_attempt = NULL WHERE match_id = ?",
+                                  [first["match_id"]])
+        try:
+            answer = self.ask("everyone's clutch attempts")
+            self.assertEqual(answer.rows[0]["Clutch attempts"], before - in_first)
+            self.assertEqual(answer.notes, ["1 match was added before clutch attempts were counted, so it is left out "
+                                            "of these clutch numbers: count it from its replay on Match History."])
+        finally:
+            self.assertGreater(self.db.fill_in(first["match_id"], first), 0)
+        answer = self.ask("everyone's clutch attempts")
+        self.assertEqual((answer.rows[0]["Clutch attempts"], answer.notes), (before, []))
 
     def test_maps_level_at_the_top(self):
         with StatsDB(":memory:") as db:

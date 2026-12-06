@@ -219,13 +219,16 @@ def bests(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[dic
         as_op = f" as {r['operator']}" if r["operator"] else ""
         out.append({"label": "Most kills in a round", "value": f"{_count(r['kills'], 'kill')}{as_op}",
                     "match_id": None, "when": f"{nice_day(r['played_at'])}, round {r['round']}", "map": r["map"] or ""})
-    totals = db.query("SELECT SUM(kills >= 5) AS aces, SUM(clutch IS NOT NULL) AS clutches, MAX(clutch) AS biggest "
+    # the clutches played, won or lost, are known for the matches added since they were counted (data version 6)
+    totals = db.query("SELECT SUM(kills >= 5) AS aces, SUM(clutch IS NOT NULL) AS clutches, MAX(clutch) AS biggest, "
+                      "SUM(clutch_attempt > 0) AS played, COUNT(*) - COUNT(clutch_attempt) AS uncounted "
                       f"FROM round_players t WHERE t.player_key = ?{only}", [key, *ids])[0]
     if totals["aces"]:
         out.append({"label": "Aces", "value": _count(totals["aces"], "ace"),
                     "match_id": None, "when": "", "map": ""})
     if totals["clutches"]:
-        out.append({"label": "Clutches won", "value": f"{totals['clutches']} (biggest 1v{totals['biggest']})",
+        played = "" if totals["uncounted"] else f" of {totals['played']}"  # "3 of 7": out of every one played
+        out.append({"label": "Clutches won", "value": f"{totals['clutches']}{played} (biggest 1v{totals['biggest']})",
                     "match_id": None, "when": "", "map": ""})
     return out
 
