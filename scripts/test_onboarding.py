@@ -222,10 +222,20 @@ class TestWelcome(AppCase):
         self.assertIn("welcome_got_it", self.keys(at))
         self.assertNotIn("welcome_next", self.keys(at))
 
-    def test_a_beta_and_its_release_are_the_same_news(self):
+    def test_a_beta_and_its_fixes_are_the_same_news(self):
         desktop_settings.save_text_setting(self.data, "welcome_version", "1.10.0-beta.2")
-        with mock.patch.object(welcome, "APP_VERSION", "1.10.0"):
+        with mock.patch.object(welcome, "APP_VERSION", "1.10.0-beta.3"):
             self.assertNotIn("welcome_got_it", self.keys(self.start()))
+        desktop_settings.save_text_setting(self.data, "welcome_version", "1.10.0")
+        with mock.patch.object(welcome, "APP_VERSION", "1.10.1"):
+            self.assertNotIn("welcome_got_it", self.keys(self.start()))
+
+    def test_the_release_after_its_betas_says_it_once_more(self):
+        """What was added after the betas (Charts' Advanced options in 1.10) reaches those who tried them."""
+        desktop_settings.save_text_setting(self.data, "welcome_version", "1.10.0-beta.3")
+        with mock.patch.object(welcome, "APP_VERSION", "1.10.0"):
+            self.assertIn("welcome_got_it", self.keys(self.start()))
+            self.assertNotIn("welcome_got_it", self.keys(self.start()))  # once
 
     def test_from_the_sidebar_on_the_website_too(self):
         at = self.start(windows=False)
