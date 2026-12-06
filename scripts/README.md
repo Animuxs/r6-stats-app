@@ -152,6 +152,8 @@ Dashboard:
   one click, every match whose replay has more rounds now, with the same players,
   match type and notes, and in the seasons it's saved to. A replay that began
   recording partway through its match says so: the rounds before can't be added.
+  So does one that ends before either team won (at 2–3 in a first to 7, say): if
+  the match went on, the rounds after aren't in it.
 - **Match types**: tick any number of matches on Match History (or rows on Team
   Analytics) and pick **Set match type** to say what they were: a **type** (Game
   day, Scrim, Practice, Ranked, Casual), a **stage** of the season (Regular

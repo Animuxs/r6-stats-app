@@ -448,18 +448,41 @@ def _round_list(numbers: list[int]) -> str:
     return ("round " if len(numbers) == 1 else "rounds ") + text
 
 
+def _count(n: Any) -> bool:
+    """Whether n is a count r6-dissect writes (a round number, a score): a whole number, not below 0."""
+    return isinstance(n, int) and not isinstance(n, bool) and n >= 0
+
+
+def _unfinished(rounds: list[dict[str, Any]]) -> str:
+    """What the replay's last round says when the match wasn't over after it: the score then (each team's score after
+    it, which counts any rounds played before the recording began too) with neither team at the win, more than half
+    the match's roundsPerMatch rounds, and not tied after all of them (overtime). "" when it was over, or the replay
+    doesn't say: no roundsPerMatch, or a score that isn't one round won for each round played (an older replay's,
+    or a round cut short when a match was abandoned, which ended it there)."""
+    last = max(rounds, key=lambda r: r["roundNumber"])
+    played, per_match, teams = last["roundNumber"] + 1, last.get("roundsPerMatch"), last.get("teams")
+    scores = [t.get("score") for t in teams] if isinstance(teams, list) and len(teams) == 2 and all(
+        isinstance(t, dict) for t in teams) else []
+    if not scores or not all(map(_count, [per_match, *scores])) or sum(scores) != played:
+        return ""
+    win = per_match // 2 + 1
+    if max(scores) >= win or played >= per_match:
+        return ""
+    return (f"This replay ends after round {played}, at {scores[0]}–{scores[1]}, before either team won the "
+            f"match (first to {win} rounds). If the match went on, its later rounds aren't in this replay, so the "
+            "stats leave them out.")
+
+
 def missing_rounds(rec_paths: list[str], raw: dict[str, Any], warnings: list[str] = ()) -> list[str]:
     """What a match's replay is missing, from the number each round has in the match (r6-dissect's roundNumber,
     counted from 0): rounds whose file isn't with the others (a download in parts with only some of them unzipped,
-    say), or a recording that started partway through the match. Rounds after its last one can't be told apart from
-    a match that ended there, so they aren't said."""
-    rounds = raw.get("rounds") if isinstance(raw.get("rounds"), list) else [raw]
-    have = {r.get("roundNumber") for r in rounds if isinstance(r, dict)}
-    if not have or not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in have):
+    say), a recording that started partway through the match, or rounds after its last one when the score then says
+    the match wasn't over (see _unfinished)."""
+    rounds = [r for r in (raw.get("rounds") if isinstance(raw.get("rounds"), list) else [raw]) if isinstance(r, dict)]
+    have = {r.get("roundNumber") for r in rounds}
+    if not have or not all(map(_count, have)):
         return []  # an r6-dissect that doesn't number rounds: nothing to go by
     missing = [n + 1 for n in range(max(have)) if n not in have]  # as people count them, from 1
-    if not missing:
-        return []
     said = []
     first = min(have)
     skipped = any(w.startswith("Skipped ") for w in warnings)  # a round file that couldn't be read
@@ -472,9 +495,12 @@ def missing_rounds(rec_paths: list[str], raw: dict[str, Any], warnings: list[str
                     f"{it} out. If the game saved {it} as a replay of its own, that shows here as a separate match.")
     if missing:
         said.append(f"{_round_list(missing).capitalize()} of this match {'isn' if len(missing) == 1 else 'aren'}'t "
-                    f"in its replay, so the stats leave {'it' if len(missing) == 1 else 'them'} out."
-                    + ("" if skipped else " If you downloaded these replays in parts (Google Drive splits a big "
-                                          "download into several zip files), unzip every part into the same folder."))
+                    f"in its replay, so the stats leave {'it' if len(missing) == 1 else 'them'} out.")
+    if ended := _unfinished(rounds):
+        said.append(ended)
+    if (missing or ended) and not skipped:  # once, after the last thing missing
+        said[-1] += (" If you downloaded these replays in parts (Google Drive splits a big download into several zip "
+                     "files), unzip every part into the same folder.")
     return said
 
 

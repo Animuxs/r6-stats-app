@@ -279,19 +279,24 @@ class TestReadingReplays(unittest.TestCase):
         self.assertEqual((len(match["rounds"]), warnings), (1, []))
         self.assertEqual((one, raw), (match, raw_round(0, A, B, [])))
 
-    def read(self, files: list[int], numbers: list[int | None]) -> list[str]:
+    def read(self, files: list[int], numbers: list[int | None], score: tuple[int, int] | None = None,
+             per_match: int | None = None) -> list[str]:
         """parse_match's warnings for a match folder holding round files `files` (R01 = 1), which r6-dissect says are
-        the match's rounds `numbers` (counted from 0, as it does; None: it doesn't say)."""
+        the match's rounds `numbers` (counted from 0, as it does; None: it doesn't say), the last of them ending at
+        `score`, in a match of `per_match` rounds (its roundsPerMatch; None: it doesn't say)."""
         folder = self.folder / "Match-2026-10-01_20-00-00-1"
         folder.mkdir(exist_ok=True)
         paths = []
         for i in files:
             paths.append(folder / f"Match-2026-10-01_20-00-00-1-R{i:02d}.rec")
             paths[-1].write_bytes(b"round")
-        rounds = [raw_round(n, A, B, [kill(90, "a1", "b1")]) for n in numbers]
+        header = {} if per_match is None else {"roundsPerMatch": per_match, "roundsPerMatchOvertime": 3}
+        rounds = [raw_round(n, A, B, [kill(90, "a1", "b1")], **header) for n in numbers]
         for r, n in zip(rounds, numbers):
             if n is None:
                 del r["roundNumber"]
+        for team, n in zip(rounds[-1]["teams"], score or ()):
+            team["score"] = n
         raw = {"rounds": rounds} if len(rounds) > 1 else rounds[0]
         with mock.patch.object(replay_parser, "_run_r6_dissect", return_value=raw):
             return replay_parser.parse_match([str(p) for p in paths])[2]
@@ -312,6 +317,39 @@ class TestReadingReplays(unittest.TestCase):
         self.assertEqual(self.read([1], [0]), [])
         # an r6-dissect that doesn't number rounds: nothing to go by
         self.assertEqual(self.read([1, 3], [None, None]), [])
+
+    def test_a_replay_that_ends_before_the_match_did(self):
+        """Its last round's score says neither team had won yet (more than half the match's rounds), and it wasn't
+        tied after all of them (overtime): the rounds after it aren't in the replay, or the match was stopped there."""
+        parts = (" If you downloaded these replays in parts (Google Drive splits a big download into several zip "
+                 "files), unzip every part into the same folder.")
+        ended = ("This replay ends after round 5, at 2–3, before either team won the match (first to 7 rounds). If the "
+                 "match went on, its later rounds aren't in this replay, so the stats leave them out.")
+        five = [1, 2, 3, 4, 5], [0, 1, 2, 3, 4]
+        self.assertEqual(self.read(*five, score=(2, 3), per_match=12), [ended + parts])
+        self.assertEqual(self.read([1, 2, 3, 4, 5, 6, 7, 8], list(range(8)), score=(4, 4), per_match=9),
+                         ["This replay ends after round 8, at 4–4, before either team won the match (first to 5 "
+                          "rounds). If the match went on, its later rounds aren't in this replay, so the stats leave "
+                          "them out." + parts])
+        # with a round missing before it too, the advice once, after both
+        self.assertEqual(self.read([1, 2, 4, 5], [0, 1, 3, 4], score=(2, 3), per_match=12),
+                         ["Round 3 of this match isn't in its replay, so the stats leave it out.", ended + parts])
+        # nothing said once a team is at the win, the score is tied after every round (a draw, or overtime next),
+        # or in overtime (7-7 isn't over, but how overtime goes differs from one kind of match to another)
+        for played, score, per_match in ((12, (7, 5), 12), (9, (7, 2), 12), (12, (6, 6), 12), (14, (7, 7), 12),
+                                         (15, (7, 8), 12), (9, (5, 4), 9), (1, (1, 0), 1)):
+            self.assertEqual(self.read(list(range(1, played + 1)), list(range(played)), score, per_match), [],
+                             (played, score, per_match))
+        # nothing to go by: no roundsPerMatch, or a score that isn't one round won for each one played (an older
+        # replay's, or the last round cut short when the match was abandoned)
+        self.assertEqual(self.read(*five, score=(2, 3)), [])
+        self.assertEqual(self.read(*five, score=(2, 2), per_match=12), [])
+        self.assertEqual(self.read(*five, score=(0, 0), per_match=12), [])
+        # a round file that couldn't be read: the advice about downloads in parts isn't it
+        paths = [str(self.folder / f"Match-2026-10-01_20-00-00-1-R{i:02d}.rec") for i in five[0]]
+        raw = {"rounds": [raw_round(n, A, B, [], roundsPerMatch=12) for n in five[1]]}
+        raw["rounds"][-1]["teams"][0]["score"], raw["rounds"][-1]["teams"][1]["score"] = 2, 3
+        self.assertEqual(replay_parser.missing_rounds(paths, raw, ["Skipped round 6: corrupt"]), [ended])
 
     def test_a_recording_that_started_partway_through_the_match(self):
         """Its first file is round 1 of the recording but not of the match (say the lobby was remade at 2-0)."""
