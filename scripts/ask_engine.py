@@ -1637,19 +1637,6 @@ def _answer_situations(db: StatsDB, q: Query, vocab: Vocab, text: str) -> Answer
         order = ["momentum"]
     else:  # the opening duel too once there are any (none in the matches added before they were counted)
         order = ["plant", "post", "stop", "retake", "down"] + (["opening"] if openings else []) + ["momentum"]
-    rows = [{"Situation": name, "%": _value(rate(part, whole), "pct"), "Rounds": f"{part} of {whole}"}
-            for name, part, whole in (
-                ("Attack: planted the defuser", s["plants"], s["attack_rounds"]),
-                ("Attack: won after planting", s["post_plant_won"], s["post_plant"]),
-                ("Defense: stopped the plant", s["defense_rounds"] - s["enemy_plants"], s["defense_rounds"]),
-                ("Defense: won after their plant", s["retakes_won"], s["retakes"]),
-                ("Man down: got back to even", s["man_down_even"], s["man_down"]),
-                ("Man down: won the round anyway", s["man_down_won"], s["man_down"]),
-                ("Opening duel: won it", s["first_blood"], openings),
-                ("Opening duel won: won the round", s["first_blood_won"], s["first_blood"]),
-                ("Opening duel lost: won the round anyway", s["first_death_won"], s["first_death"]),
-                ("After a won round: won the next", s["after_win_won"], s["after_win"]),
-                ("After a lost round: won the next", s["after_loss_won"], s["after_loss"]))]
     notes = [] if team else ["Save your team on Team Analytics to count just its matches."]
     if q.operators:
         notes.append(f"These are all of {who}'s rounds: a situation is the whole team's, not one operator's.")
@@ -1664,7 +1651,7 @@ def _answer_situations(db: StatsDB, q: Query, vocab: Vocab, text: str) -> Answer
             f"{whose} first {_plural(q.first_matches, 'match')}" if q.first_matches else _plural(s["maps"], "match")
         head = f"Over {span}{where}: "
     return Answer(True, understood, head + " ".join(_cap(lines[k]) for k in order), ["Situation", "%", "Rounds"],
-                  rows, None, notes, {"%": "pct"})
+                  situation_table(s), None, notes, {"%": "pct"})
 
 
 def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
@@ -2026,6 +2013,26 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
 def rate(part: int, whole: int) -> float | None:
     """part of whole as a percentage, or None when there's nothing to go on."""
     return 100 * part / whole if whole else None
+
+
+def situation_table(s: dict[str, int]) -> list[dict[str, Any]]:
+    """A team's situations from its team_summary, as Team Analytics and Ask list them (Situation, %, Rounds): each
+    kind's first row counts all its rounds, the rows after it only the rounds that row counts or (lost) the rest of
+    them; the last two, the rounds right after a won and a lost one."""
+    return [{"Situation": name, "%": _value(rate(part, whole), "pct"), "Rounds": f"{part} of {whole}"}
+            for name, part, whole in (
+                ("Opening duel: won it", s["first_blood"], s["first_blood"] + s["first_death"]),
+                ("Opening duel won: won the round", s["first_blood_won"], s["first_blood"]),
+                ("Opening duel lost: won the round anyway", s["first_death_won"], s["first_death"]),
+                ("Man down: went down 2+ players", s["man_down"], s["rounds_won"] + s["rounds_lost"]),
+                ("Man down: got back to even numbers", s["man_down_even"], s["man_down"]),
+                ("Man down: won the round anyway", s["man_down_won"], s["man_down"]),
+                ("Attack: planted the defuser", s["plants"], s["attack_rounds"]),
+                ("Attack: won after planting", s["post_plant_won"], s["post_plant"]),
+                ("Defense: stopped the plant", s["defense_rounds"] - s["enemy_plants"], s["defense_rounds"]),
+                ("Defense: won after their plant", s["retakes_won"], s["retakes"]),
+                ("After a won round: won the next", s["after_win_won"], s["after_win"]),
+                ("After a lost round: won the next", s["after_loss_won"], s["after_loss"]))]
 
 
 def eps_by_player(db: StatsDB, players: list[str], match_ids: list[str] | None = None) -> dict[str, int | None]:

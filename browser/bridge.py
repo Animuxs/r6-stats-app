@@ -72,7 +72,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
     """
     from stats_db import StatsDB
     from season_stats import StatsManager
-    from ask_engine import ask, team_report, operator_table, team_summary
+    from ask_engine import ask, operator_table, situation_table, team_report, team_summary
     from team_tables import player_table, season_player_table
 
     state, args = json.loads(payload), json.loads(argument)
@@ -101,6 +101,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                 result = team_report(db, str(args.get("team", "")),
                                      min_players=max(1, min(5, int(args.get("minimum", 3)))))
                 result["table"] = player_table(result["players"])
+                result["situations"] = situation_table(result["summary"])
             elif action == "operators":
                 result = operator_table(db, str(args.get("player") or db.me() or ""))
             elif action == "season":
@@ -125,6 +126,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                     result["summaries"] = {name: team_summary(db, players, 1,
                         [m["match_id"] for m in manager.match_history(players)])
                         for name, players in manager.tracked_teams().items()}
+                    result["situations"] = {name: situation_table(s) for name, s in result["summaries"].items()}
             else:
                 result = {"summary": db.summary(), "me": db.me(), "players": list(db.players().values()),
                           "matches": db.match_list(db.me()), "teams": db.rosters(),

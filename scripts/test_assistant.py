@@ -234,7 +234,7 @@ class TestEverydayQuestions(unittest.TestCase):
 
     def test_round_situations(self):
         """Post-plant, retakes and man down: your side's numbers, the one asked about first."""
-        from ask_engine import fmt, rate, team_summary
+        from ask_engine import fmt, rate, situation_table, team_summary
 
         s = team_summary(self.db, [self.db.me()], 1)
         reply = self.answer("how often do we win when we plant")
@@ -244,8 +244,7 @@ class TestEverydayQuestions(unittest.TestCase):
         self.assertIn(f"({s['retakes_won']} of {s['retakes']})", self.answer("our retakes").text)
         self.assertTrue(self.answer("how do we do man down").text.startswith("Down 2+ players, "))
         self.assertTrue(self.answer("plant rate").text.startswith("On attack, "))
-        self.assertEqual([r["Situation"] for r in reply.table[1]][:2], ["Attack: planted the defuser",
-                                                                         "Attack: won after planting"])
+        self.assertEqual(reply.table[1], situation_table(s))  # the table Team Analytics shows
         # after the opening duel: the duel won or lost, never the match ("when we lose" isn't "in our losses")
         for question in ("how often do we win after the opening kill", "round win % after first blood",
                          "do we win rounds when we lose the opening duel"):

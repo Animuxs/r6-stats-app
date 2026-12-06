@@ -11,7 +11,7 @@ import streamlit as st
 
 import match_types
 import team_finder
-from ask_engine import rate, team_report, team_summary
+from ask_engine import rate, situation_table, team_report, team_summary
 from map_pool import MIN_SITE_ROUNDS, MIN_VETO_MAPS, map_pool, site_table, veto_hint
 from metrics_engine import rows_csv
 from team_tables import player_table, season_player_table
@@ -47,26 +47,8 @@ def _team_stats(summary: dict, key: str) -> None:
     m[1].metric("Map W–L", f"{s['maps_won']}–{s['maps_lost']}", help="Maps won–lost")
     m[2].metric("Round W–L", f"{s['rounds_won']}–{s['rounds_lost']}")
     m[3].metric("Round win %", _pct(s["rounds_won"], played))
-    stopped = s["defense_rounds"] - s["enemy_plants"]
-    # (situation, how many, out of how many): the rows after the first of each kind count only the
-    # rounds that first row counts, or (opening duel lost) the rest of its rounds; the last two, the
-    # rounds right after a won and a lost one
-    rows = [
-        ("Opening duel: won it", s["first_blood"], s["first_blood"] + s["first_death"]),
-        ("Opening duel won: won the round", s["first_blood_won"], s["first_blood"]),
-        ("Opening duel lost: won the round anyway", s["first_death_won"], s["first_death"]),
-        ("Man down: went down 2+ players", s["man_down"], played),
-        ("Man down: got back to even numbers", s["man_down_even"], s["man_down"]),
-        ("Man down: won the round anyway", s["man_down_won"], s["man_down"]),
-        ("Attack: planted the defuser", s["plants"], s["attack_rounds"]),
-        ("Attack: won after planting", s["post_plant_won"], s["post_plant"]),
-        ("Defense: stopped the plant", stopped, s["defense_rounds"]),
-        ("Defense: won after their plant", s["retakes_won"], s["retakes"]),
-        ("After a won round: won the next", s["after_win_won"], s["after_win"]),
-        ("After a lost round: won the next", s["after_loss_won"], s["after_loss"]),
-    ]
-    st.dataframe([{"Situation": name, "%": rate(part, whole), "Rounds": f"{part} of {whole}"}
-                  for name, part, whole in rows], hide_index=True, height=35 * (len(rows) + 1) + 3,  # every row in sight
+    rows = situation_table(s)
+    st.dataframe(rows, hide_index=True, height=35 * (len(rows) + 1) + 3,  # every row in sight
                  column_config={"%": st.column_config.ProgressColumn("%", format="%.0f%%", min_value=0, max_value=100)})
     st.caption(f"{s['rounds']} rounds, each counted once for the whole team, even if a player disconnected. "
                "**Opening duel**: the round's first death; the team that lost that player lost it. "
