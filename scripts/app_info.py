@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
@@ -223,6 +224,16 @@ def is_public_host() -> bool:
     """Running on a public web host: Streamlit Community Cloud (apps live under
     /mount/src), Hugging Face Spaces, or anywhere R6_HOSTED is set."""
     return bool(os.environ.get("R6_HOSTED") or os.environ.get("SPACE_ID")) or _HERE.as_posix().startswith("/mount/src/")
+
+
+def local_server_options(env: Mapping[str, str]) -> list[str]:
+    """`python app.py`'s server settings, over .streamlit/config.toml's: only this computer can reach it (anyone else
+    on the same Wi-Fi could otherwise open your stats), and other websites can't talk to it, except in GitHub
+    Codespaces, whose port forwarding needs those checks off (config.toml) and keeps the port private to you."""
+    options = ["--server.address=127.0.0.1"]
+    if env.get("CODESPACES") != "true":
+        options += ["--server.enableCORS=true", "--server.enableXsrfProtection=true"]
+    return options
 
 
 def is_loopback(ip: str | None) -> bool:

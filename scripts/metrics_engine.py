@@ -44,7 +44,7 @@ import csv
 import io
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Any, Callable
 
 TRADE_WINDOW_SECONDS = 10.0
 
@@ -588,10 +588,24 @@ def rounds_text(match: dict, stats: dict[str, PlayerStats]) -> str:
                                   for row in [header, *lines]])
 
 
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sheet_safe(value: Any) -> Any:
+    """A cell as Excel and Google Sheets open it as text: a name like "=HYPERLINK(...)" or "@SUM(...)" (a gamertag, a
+    team name, a note) would run as a formula, so it's kept as text with a leading ' (which they don't show). Only
+    text with letters can call a function or point at a cell or another program, so "-3", "+6" and "+/-" stay."""
+    if isinstance(value, str) and value.startswith(_FORMULA_START) and any(c.isalpha() for c in value):
+        return "'" + value
+    return value
+
+
 def rows_csv(rows: list[dict]) -> str:
-    """Rows that share their keys (e.g. leaderboard_rows) as CSV text, columns in key order."""
+    """Rows that share their keys (e.g. leaderboard_rows) as CSV text, columns in key order, safe to open in a
+    spreadsheet (sheet_safe)."""
     out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=list(rows[0]) if rows else [])
-    writer.writeheader()
-    writer.writerows(rows)
+    fields = list(rows[0]) if rows else []
+    writer = csv.writer(out)
+    writer.writerow([sheet_safe(f) for f in fields])
+    writer.writerows([sheet_safe(row.get(f, "")) for f in fields] for row in rows)
     return out.getvalue()

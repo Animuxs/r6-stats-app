@@ -20,8 +20,9 @@ from typing import Any
 
 import streamlit as st
 
-from app_info import APP_VERSION, GITHUB_REPO, desktop_data_dir, is_public_host, is_windows_app
+from app_info import APP_VERSION, GITHUB_REPO, desktop_data_dir, is_windows_app
 import assistant_tasks
+import sources
 from assistant import Conversation, Reply, starters
 from chart_engine import Chart, ChartSpec
 from chart_view import draw
@@ -75,8 +76,9 @@ def sidebar_toggle(session: Session) -> None:
 # --------------------------------------------------------------- reports --
 
 def reports_folder() -> Path | None:
-    """Where reports are kept: the app's data folder, or nowhere on the public website."""
-    return None if is_public_host() else desktop_data_dir()
+    """Where reports are kept: the app's data folder, or nowhere (this session only) on the public website and for
+    someone reaching the app from another computer."""
+    return desktop_data_dir() if sources.can_read_local_files() else None
 
 
 def saved_reports(session: Session) -> list[dict[str, Any]]:

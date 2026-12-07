@@ -100,6 +100,20 @@ class TestReportPage(unittest.TestCase):
         self.assertEqual(len(at.radio), 0)
         self.assertEqual(len(at.text_input), 0)
 
+    def test_remote_visitor_never_sees_the_owners_stats(self):
+        """Someone on the same network reaching an app run on another PC gets a database of their own, as on the
+        public website, and no season tracking: the owner's stay on the owner's PC."""
+        import sources
+
+        with mock.patch.object(app_info, "is_loopback", return_value=False):
+            at = run_app(local_visitor=False)
+            self.assertIn("stats_db_folder", at.session_state)
+            own = Path(at.session_state["stats_db_folder"])
+            self.assertNotEqual(own, Path(_DB_FOLDER))
+            self.assertIn("another computer", sources.tracker_off())
+        self.assertEqual(sources.tracker_off(), "")  # on this PC
+        shutil.rmtree(own, ignore_errors=True)
+
     def test_with_nothing_loaded_it_says_how_to_start_and_offers_the_demo(self):
         at = run_app(R6_HOSTED="1")
         self.assertFalse(at.exception)
@@ -1644,6 +1658,12 @@ class TestAppInfo(unittest.TestCase):
             self.assertTrue(app_info.is_loopback(ip), ip)
         for ip in ("10.0.0.5", "::ffff:34.12.1.9", "2001:db8::1", "not an ip"):
             self.assertFalse(app_info.is_loopback(ip), ip)
+
+    def test_a_run_from_source_is_for_this_computer_only(self):
+        self.assertEqual(app_info.local_server_options({}), [
+            "--server.address=127.0.0.1", "--server.enableCORS=true", "--server.enableXsrfProtection=true"])
+        # Codespaces' port forwarding needs the origin checks off (config.toml); it still only listens on localhost
+        self.assertEqual(app_info.local_server_options({"CODESPACES": "true"}), ["--server.address=127.0.0.1"])
 
     def test_repo_override(self):
         with mock.patch.dict(os.environ, {"R6_GITHUB_REPO": "someone/r6-stats"}):

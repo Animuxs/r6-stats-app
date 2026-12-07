@@ -581,6 +581,15 @@ To build it on your own PC instead, run
   everything the app has saved. On the public website each visitor gets their
   own stats database, deleted with their uploads after an hour unused, and
   season tracking is turned off so visitors' stats are never mixed.
+- **Only your computer can open your stats.** The Windows app and
+  `python scripts/app.py` only answer this computer, not others on the same
+  Wi-Fi or school network, and other websites can't talk to them. If someone
+  still reaches an app you run another way (say, `streamlit run` on a shared
+  server), they get a stats database of their own, as on the public website,
+  and never see yours, your replay folder, your saved boards or your reports.
+- **Exports open safely in spreadsheets.** A name that starts like a formula
+  (`=HYPERLINK(...)`, `@SUM(...)`) is kept as text in every CSV, so a gamertag
+  can't run anything when a teammate opens the file in Excel or Google Sheets.
 
 ## Ubisoft's terms
 

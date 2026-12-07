@@ -10,7 +10,7 @@ directory), appearance.py (team colors and logo) and download.py (get the Window
 (assistant_ui.py) floats in the corner of every page. The sidebar's
 demo season (or ?demo in the address) fills every page with made-up matches (demo_season.py).
 
-Run with:  streamlit run scripts/app.py   (from the repo root)
+Run with:  python scripts/app.py   (only this computer can reach it; see app_info.local_server_options)
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ from pathlib import Path
 import streamlit as st
 
 import rosters
-from app_info import APP_NAME, can_dock, is_windows_app, quiet_windows_connection_resets, send_window_command
+from app_info import (APP_NAME, can_dock, is_windows_app, local_server_options, quiet_windows_connection_resets,
+                      send_window_command)
 from branding import render_identity
 from session import Session
 from sources import demo_active, start_demo, stop_demo
@@ -38,7 +39,7 @@ if __name__ == "__main__":
 
         quiet_windows_connection_resets()
         os.chdir(Path(__file__).resolve().parent.parent)
-        sys.argv = ["streamlit", "run", str(Path(__file__).resolve())]
+        sys.argv = ["streamlit", "run", str(Path(__file__).resolve()), *local_server_options(os.environ)]
         sys.exit(stcli.main())
 
 # for `streamlit run app.py`, which starts the server before this script runs
