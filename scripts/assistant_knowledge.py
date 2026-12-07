@@ -66,12 +66,16 @@ GUIDE: list[Topic] = [
           "ask", ("What's my best map?", "Top 5 players by EPS")),
     Topic("charts", "Charts",
           ("charts", "chart", "graph", "graphs", "plot", "visualize", "visualise", "visual", "pie chart",
-           "heatmap", "scatter", "histogram"),
+           "heatmap", "scatter", "histogram", "advanced charts", "advanced options", "trend line",
+           "custom stat", "my own stat"),
           "**Charts** draws any stat any way. Type what you want to see, like “my K/D over time vs Sacri”, "
           "“pie of the operators I play”, “heatmap of win rate by map and side” or “scatter K/D vs KOST for every "
           "player”, or pick the chart, stat, grouping, players and filters from the menus. Lines, areas, bars, "
-          "stacked bars, pies, scatters, heatmaps, histograms and box plots, with the numbers as a CSV. You can also "
-          "just ask me for a chart.",
+          "stacked bars, pies, scatters, heatmaps, histograms and box plots, with the numbers as a CSV. Turn on "
+          "**Advanced** for every stat (post-plant, retakes, man down and more), per match or per round, a stat of "
+          "your own (kills minus deaths), any round (the score, the opening duel, the plant, round numbers), "
+          "periods side by side, and lines across, trend lines, values and colors. You can also just ask me for a "
+          "chart.",
           "charts", ("My K/D over time", "Pie of the operators I play")),
     Topic("players", "Players",
           ("players page", "players tab", "player profile", "profile", "head to head", "head-to-head",

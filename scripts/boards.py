@@ -20,7 +20,7 @@ from uuid import uuid4
 import streamlit as st
 
 from branding import local_preferences, preference_path, write_json
-from chart_engine import AXES, CHART_METRICS, KINDS as CHARTS, SPLITS, WHO, ChartSpec
+from chart_engine import AXES, CHART_METRICS, KINDS as CHARTS, SPLITS, WHO, ChartSpec, valid
 from session import Session
 from team_accounts import AccountError
 from team_runtime import shared_active, store
@@ -88,7 +88,7 @@ def clean_spec(value: Any) -> dict[str, Any] | None:
         return None
     text = lambda v: v is None or (isinstance(v, str) and len(v) <= MAX_TEXT)
     whole = lambda v: type(v) is int and 0 <= v <= 100_000
-    ok = (spec.kind in list(CHARTS) and spec.metric in CHART_METRICS and spec.metric2 in (None, *CHART_METRICS)
+    ok = (spec.kind in list(CHARTS) and valid(spec) and spec.metric2 in (None, *CHART_METRICS)
           and spec.x in list(AXES) and spec.split in list(SPLITS) and spec.who in list(WHO)
           and spec.side in (None, "attack", "defense")
           and all(isinstance(v, list) and len(v) <= 200 and all(isinstance(i, str) and text(i) for i in v)

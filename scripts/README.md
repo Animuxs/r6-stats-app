@@ -342,6 +342,33 @@ the assistant draw charts too ("chart my K/D over time"), with a button to chang
 it on Charts. The numbers come from the same queries as Ask (`chart_engine.py`),
 drawn with Altair (`chart_view.py`).
 
+Turn on **Advanced** (the Windows app remembers it) for every option, in five tabs:
+
+- **Stat**: every stat Ask knows, including the team's situations (opening duels won,
+  win % after winning or losing the opening duel, plant rate, post-plant, retakes, plants
+  stopped, man down, back to even, after a won or lost round, the first round); a count
+  in total, per match or per round; or a **stat of your own**: one stat plus, minus,
+  times or divided by another, with a name ("kills minus deaths by map").
+- **Filters**: wins or losses, a date range, maps, operators or opponents to leave out,
+  sites, players you played with or against, conditions on each match ("matches with
+  at least 5 kills"), the first N matches, and a minimum sample for each bar.
+- **Rounds**: round numbers ("rounds 1-4"), rounds won or lost, the opening duel, the
+  plant, being 2+ players down, the score at the time ("when we're behind"), the day of
+  the week and the time of day. Charts can also go along the round number, hour or
+  weekday, or split by operator, site, opponent, result, score, opening and more.
+- **Compare**: this week vs last week, this month vs last month, the last 30 days vs
+  the 30 before, this year vs last, or two periods you pick, side by side.
+- **Look**: the order, how many bars, colors, a line across (the average, your goal, a
+  value), a trend line, values on the chart, a stat axis that needn't start at zero,
+  and stacked bars as shares.
+
+Typed requests turn these on too: "my K/D by map without Bank", "kills per match by
+map", "my K/D when we're behind", "our post-plant win % by map", "my K/D by round
+number", "win rate by day of the week", "my kills by map with a trend line", "my K/D by
+map with a line at 1.2". With Advanced off, a chart that uses them says so, with a
+button to clear them. Kept charts take a name and, in the Windows app, are still
+there next time; **⬇ The chart** downloads it as a page to open in any browser.
+
 **The assistant** is a chat in the corner of every page that answers everything
 Ask does, plus small talk and follow-ups: it remembers the conversation, so
 "what about on defense?", "and Sacri?", "how does he do on Bank?", "why?" and
