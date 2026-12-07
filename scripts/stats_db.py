@@ -532,10 +532,11 @@ class StatsDB:
             # "game day" typed again is the same one
             chosen.append(next((k for k in known if k.casefold() == name.casefold()), name))
         with self._conn:
-            self._conn.executemany("INSERT INTO match_types VALUES (?1, COALESCE(?2, ''), COALESCE(?3, ''), COALESCE(?4, '')) "
-                                   "ON CONFLICT DO UPDATE SET type = COALESCE(?2, type), stage = COALESCE(?3, stage), "
-                                   "event = COALESCE(?4, event)",
-                                   [(match_id, *chosen) for match_id in match_ids])
+            # named, as each is used twice (numbered ones from a tuple stop working in Python 3.14)
+            self._conn.executemany("INSERT INTO match_types VALUES (:id, COALESCE(:type, ''), COALESCE(:stage, ''), "
+                                   "COALESCE(:event, '')) ON CONFLICT DO UPDATE SET type = COALESCE(:type, type), "
+                                   "stage = COALESCE(:stage, stage), event = COALESCE(:event, event)",
+                                   [dict(zip(("type", "stage", "event"), chosen), id=match_id) for match_id in match_ids])
 
     def _in_use(self, sql: str, order: tuple[str, ...]) -> list[str]:
         found = {r[0] for r in self._conn.execute(f"SELECT DISTINCT {sql} FROM matches m") if r[0]}
