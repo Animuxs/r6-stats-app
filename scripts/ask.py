@@ -14,7 +14,7 @@ from assistant_ui import as_message, forget_report, report_box, saved_reports, t
 from assistant_ui import show_reply as show_message
 from app_info import GITHUB_REPO
 from question_reports import issue_url
-from metrics_engine import rows_csv
+from table_export import export_menu
 from stats_db import nice_day
 from boards import panel, pin_button
 from branding import current_theme, readable_accent
@@ -164,8 +164,7 @@ class AskTab(Tab):
         if answer.ok and answer.rows:
             config = {c: st.column_config.NumberColumn(format=_FORMATS[k]) for c, k in answer.formats.items()}
             st.dataframe(answer.rows, column_order=answer.columns, column_config=config, hide_index=True)
-            st.download_button("⬇ CSV", rows_csv(answer.rows).encode("utf-8"), file_name="r6_answer.csv",
-                               mime="text/csv")
+            export_menu(answer.rows, "r6_answer", key="ask_export", sheet="Answer")
 
 
 AskTab().run()

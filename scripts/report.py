@@ -25,7 +25,8 @@ from app_info import APP_NAME, APP_VERSION, NOTICE, is_windows_app
 from matchday_data import head_to_head
 from metrics_engine import (
     PRO_LEAGUE_COLUMNS, SIDE_ICONS, SIDE_NAMES, compute_match_metrics, kills_between, leaderboard_rows,
-    pro_league_rows, opening_duel_label, opening_duels, round_player_rows, round_rows, rounds_text, rows_csv,
+    pro_league_rows, opening_duel_label, opening_duels, round_player_rows, round_rows, round_summary_rows,
+    rounds_text, rows_csv,
     running_scores, scoreboard_text, side_split, team_side, win_condition_label,
 )
 from ask_engine import named_team
@@ -40,6 +41,7 @@ from sources import (
     saved_replay_folder, start_demo, start_workdir_sweeper,
 )
 from scoreboard_image import scoreboard_png
+from spreadsheet import MIME, workbook
 from stats_db import BadNote, NotAdded, nice_time
 from tab import Tab
 from ui import md
@@ -597,28 +599,33 @@ class DashboardTab(Tab):
             st.caption(md(f"Against {opponent} before this match · {record.removeprefix('Your record: ')}"))
 
     def exports(self, match: dict, stats: dict, rows: list[dict]) -> None:
-        team_names, score = match["team_names"], match["final_score"]
+        team_names, score, name = match["team_names"], match["final_score"], match["match_id"]
         rounds = round_rows(match, stats)
-        # the data files in one menu; the picture, the one people share, beside it
+        scoreboard = [{"Player": r["Player"], "Team Name": team_names[r["Team"]], **r} for r in leaderboard_rows(stats)]
+        # the data files in one menu, each made only when it's clicked; the picture, the one people share, beside it
         files, picture, _ = st.columns([1, 1.2, 2.5])
         menu = files.popover("⬇ Download", width="stretch",
-                             help="The scoreboard and every round, as CSV, JSON or plain text.")
-        menu.download_button("⬇ CSV", rows_csv([{"Player": r["Player"], "Team Name": team_names[r["Team"]], **r}
-                                                 for r in leaderboard_rows(stats)]).encode("utf-8"),
-                             file_name=f"{match['match_id']}_stats.csv", mime="text/csv", width="stretch",
+                             help="The scoreboard and every round: Excel, CSV, JSON or plain text.")
+        menu.download_button("⬇ Excel workbook", lambda: workbook({
+            "Scoreboard": scoreboard, "Rounds": round_summary_rows(rounds), "Round by round": round_player_rows(rounds)}),
+            file_name=f"{name}_stats.xlsx", mime=MIME, width="stretch", on_click="ignore",
+            help="The scoreboard, the rounds and each player's rounds as three sheets, for Excel or Google Sheets "
+                 "(File > Import).")
+        menu.download_button("⬇ CSV", lambda: rows_csv(scoreboard).encode("utf-8"),
+                             file_name=f"{name}_stats.csv", mime="text/csv", width="stretch", on_click="ignore",
                              help="The scoreboard's numbers, for a spreadsheet.")
-        menu.download_button("⬇ JSON", json.dumps({
-            "map": match["map"], "match_id": match["match_id"], "teams": team_names,
+        menu.download_button("⬇ JSON", lambda: json.dumps({
+            "map": match["map"], "match_id": name, "teams": team_names,
             "score": score, "players": rows, "rounds": rounds},
             indent=2, ensure_ascii=False).encode("utf-8"),
-            file_name=f"{match['match_id']}_stats.json", mime="application/json", width="stretch",
+            file_name=f"{name}_stats.json", mime="application/json", width="stretch", on_click="ignore",
             help="The scoreboard and every round, for other programs.")
-        text = scoreboard_text(match, rows) + "\n\n" + rounds_text(match, stats) + "\n"
-        menu.download_button("⬇ TXT", text.encode("utf-8"),
-                             file_name=f"{match['match_id']}_stats.txt", mime="text/plain", width="stretch",
+        menu.download_button("⬇ TXT", lambda: (scoreboard_text(match, rows) + "\n\n" + rounds_text(match, stats)
+                                               + "\n").encode("utf-8"),
+                             file_name=f"{name}_stats.txt", mime="text/plain", width="stretch", on_click="ignore",
                              help="The scoreboard and the round list as plain text.")
-        menu.download_button("⬇ Rounds CSV", rows_csv(round_player_rows(rounds)).encode("utf-8"),
-                             file_name=f"{match['match_id']}_rounds.csv", mime="text/csv", width="stretch",
+        menu.download_button("⬇ Rounds CSV", lambda: rows_csv(round_player_rows(rounds)).encode("utf-8"),
+                             file_name=f"{name}_rounds.csv", mime="text/csv", width="stretch", on_click="ignore",
                              help="One row per player per round: side, operator, result, K-D-A and highlights.")
         accent = current_theme()["primary"]
         # everything the picture shows: the cache is shared by every visitor to the website

@@ -1,0 +1,62 @@
+"""Tests for table_export.py: copies for a sheet or a chat, and the Export menu on every table."""
+
+from __future__ import annotations
+
+import unittest
+
+from streamlit.testing.v1 import AppTest
+
+from table_export import DISCORD_LIMIT, file_name, text_table, tsv
+
+ROWS = [{"Player": "Ace", "K": 12, "K/D": 1.5, "Note": "first\tline\nsecond"},
+        {"Player": "=EVIL()", "K": -3, "K/D": None, "Note": ""}]
+
+
+class TestCopies(unittest.TestCase):
+    def test_tsv_puts_each_value_in_its_own_cell(self):
+        self.assertEqual(tsv(ROWS).split("\n"), ["Player\tK\tK/D\tNote",
+                                                  "Ace\t12\t1.5\tfirst line second",
+                                                  "'=EVIL()\t-3\t\t"])
+
+    def test_tsv_keeps_numbers_in_full(self):
+        self.assertEqual(tsv([{"x": 2 / 3}]).split("\n")[1], repr(2 / 3))
+
+    def test_text_table_lines_up_numbers_on_the_right(self):
+        text, shown = text_table([{"Player": "Ace", "K/D": 1.5}, {"Player": "Bumblebee", "K/D": 10.25}])
+        self.assertEqual(shown, 2)
+        self.assertEqual(text.split("\n"), ["```", "Player       K/D", "---------  -----",
+                                            "Ace          1.5", "Bumblebee  10.25", "```"])
+
+    def test_text_table_fits_one_message(self):
+        rows = [{"Player": f"Player number {i}", "Kills": i} for i in range(500)]
+        text, shown = text_table(rows)
+        self.assertLessEqual(len(text), DISCORD_LIMIT)
+        self.assertLess(shown, 500)
+        self.assertEqual(text.count("\n"), shown + 3)  # the fences, the header and its rule
+        self.assertEqual(text_table(rows[:shown], DISCORD_LIMIT)[1], shown)
+        self.assertLess(text_table(rows, DISCORD_LIMIT - len(text.split("\n")[-2]) - 1)[1], shown)  # as many as fit
+
+    def test_file_names_any_computer_takes(self):
+        self.assertEqual(file_name("Team: Alpha/Beta  map pool"), "Team_Alpha_Beta_map_pool")
+        self.assertEqual(file_name("???"), "r6_stats")
+
+
+def _page():
+    from table_export import export_menu
+
+    export_menu([{"Player": "Ace", "K": 12}], "Test rows", key="t")
+    export_menu(lambda: [{"Player": "Ace"}], "made", key="m")
+
+
+class TestMenu(unittest.TestCase):
+    def test_files_and_copies(self):
+        at = AppTest.from_function(_page).run()
+        self.assertFalse(at.exception)
+        self.assertEqual([b.proto.label for b in at.get("download_button")],
+                         ["Excel workbook (.xlsx)", "CSV"] * 2)
+        # copies only for rows already made: one for a sheet, one for a chat
+        self.assertEqual([c.value for c in at.code], ["Player\tK\nAce\t12", text_table([{"Player": "Ace", "K": 12}])[0]])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -559,6 +559,18 @@ def round_rows(match: dict, stats: dict[str, PlayerStats]) -> list[dict]:
     return rows
 
 
+def round_summary_rows(rounds: list[dict]) -> list[dict]:
+    """round_rows as one flat row per round, for a spreadsheet: who attacked, who won and how, the opening duel and
+    the score after it."""
+    return [{
+        "Round": r["round"], "Site": r["site"], "Attack": r["attack"] or "", "Defense": r["defense"] or "",
+        "Winner": r["winner"] or "", "How it was won": r["win_condition"] or "",
+        "Opening kill": (r["opening_duel"] or {}).get("killer") or "",
+        "Opening death": (r["opening_duel"] or {}).get("victim") or "",
+        "Score": "-".join(map(str, r["score"])),
+    } for r in rounds]
+
+
 def round_player_rows(rounds: list[dict]) -> list[dict]:
     """round_rows flattened to one row per player per round, for the rounds CSV."""
     return [{

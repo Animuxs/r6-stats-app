@@ -10,11 +10,13 @@ import os
 import shutil
 import tempfile
 import unittest
+import zipfile
 from collections import Counter
 from pathlib import Path
 from unittest import mock
 
 import streamlit as st
+from streamlit.runtime.media_file_manager import MediaFileManager
 from streamlit.testing.v1 import AppTest
 
 import app_info
@@ -68,6 +70,20 @@ def run_app(local_visitor: bool = True, **env: str) -> AppTest:
         at = AppTest.from_file(APP, default_timeout=60)
         at.run()
     return at
+
+
+def downloads(at: AppTest) -> dict[str, bytes | str]:
+    """Run the app and click every download made only when it's clicked: {file name: what the file holds}."""
+    made = {}
+    keep = MediaFileManager.add_deferred
+
+    def record(manager, data, mimetype, coordinates, file_name=None, **options):
+        made[file_name] = data
+        return keep(manager, data, mimetype, coordinates, file_name=file_name, **options)
+
+    with mock.patch.object(MediaFileManager, "add_deferred", record):
+        at.run()
+    return {name: make() for name, make in made.items()}
 
 
 def tick(at: AppTest, key: str, rows: list, *which: int) -> AppTest:
@@ -127,13 +143,20 @@ class TestReportPage(unittest.TestCase):
         at = run_app(R6_DESKTOP="1")
         self.assertEqual(at.radio[0].options, ["Folder or zip on this computer", "Upload"])
 
-    def test_demo_match_can_be_downloaded_as_csv_json_txt_and_a_picture(self):
+    def test_demo_match_can_be_downloaded_as_excel_csv_json_txt_and_a_picture(self):
         at = run_app(R6_HOSTED="1")
-        demo_toggle(at).set_value(True).run()
+        demo_toggle(at).set_value(True)
+        files = downloads(at)
         buttons = at.get("download_button")
         self.assertEqual([b.proto.label for b in buttons],
-                         ["⬇ CSV", "⬇ JSON", "⬇ TXT", "⬇ Rounds CSV", "⬇ Scoreboard image"])
-        self.assertEqual([Path(b.proto.url).suffix for b in buttons], [".csv", ".json", ".txt", ".csv", ".png"])
+                         ["⬇ Excel workbook", "⬇ CSV", "⬇ JSON", "⬇ TXT", "⬇ Rounds CSV", "⬇ Scoreboard image"])
+        self.assertEqual(sorted(Path(name).suffix for name in files), [".csv", ".csv", ".json", ".txt", ".xlsx"])
+        book = next(data for name, data in files.items() if name.endswith(".xlsx"))
+        with zipfile.ZipFile(io.BytesIO(book)) as z:
+            self.assertEqual(z.read("xl/workbook.xml").decode().count("<sheet "), 3)
+        match = json.loads(next(data for name, data in files.items() if name.endswith(".json")))
+        self.assertEqual(len(match["players"]), 10)
+        self.assertEqual(Path(buttons[-1].proto.url).suffix, ".png")  # the picture is made with the page
         at = at.run()  # drawn once per scoreboard and color, then kept
         self.assertFalse(at.exception)
         self.assertEqual(at.get("download_button")[-1].proto.url, buttons[-1].proto.url)

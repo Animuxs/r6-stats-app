@@ -9,7 +9,8 @@ import streamlit as st
 import match_types
 import older_matches
 from ask_engine import named_team
-from metrics_engine import eps_from_rating, round_eps, rows_csv
+from metrics_engine import eps_from_rating, round_eps
+from table_export import export_menu
 from recap import headline, recap, sittings
 from session import Session
 from sources import match_label
@@ -312,7 +313,7 @@ class HistoryTab(Tab):
         match_types.menu("history", [r["match_id"] for r in chosen])
         if len(chosen) == 1:
             self.selected(chosen[0], notes.get(chosen[0]["match_id"], {}))
-        st.download_button("⬇ CSV", rows_csv(table).encode("utf-8"), file_name="match_history.csv", mime="text/csv")
+        export_menu(table, "match_history", key="history_export", sheet="Matches")
 
     def selected(self, r: dict, note: dict) -> None:
         """What you can do with the match picked in the table: open it, write about it, or remove it."""

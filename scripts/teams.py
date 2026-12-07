@@ -14,7 +14,7 @@ import older_matches
 import team_finder
 from ask_engine import rate, situation_table, team_report, team_summary
 from map_pool import MIN_SITE_ROUNDS, MIN_VETO_MAPS, map_pool, site_table, veto_hint
-from metrics_engine import rows_csv
+from table_export import export_menu
 from team_tables import player_table, season_player_table
 from season_stats import StatsError
 from session import Session
@@ -376,8 +376,7 @@ class TeamsTab(Tab):
                     match_types.matches_table(rows)
                     dl, track = st.columns([1, 2])
                     safe_name = re.sub(r"[^\w\- ]+", "", team).strip() or "team"  # a usable file name
-                    dl.download_button("⬇ CSV", rows_csv(table).encode("utf-8"), file_name=f"{safe_name}_team_stats.csv",
-                                       mime="text/csv")
+                    export_menu(table, f"{safe_name}_team_stats", key="team_export", sheet=f"{team} players", where=dl)
                     if not self.session.tracker_off and track.button(f"Also track {md(team)} in the season tracker"):
                         with self.session.tracker() as manager:
                             manager.add_players(teams[team], team=team)
@@ -443,8 +442,8 @@ class TeamsTab(Tab):
                     detail = season_player_table(db, manager, selected, ids)
                 st.dataframe(detail, hide_index=True)
                 match_types.matches_table(rows)
-                st.download_button("Download season players CSV", rows_csv(detail).encode("utf-8"),
-                                   file_name="season_players.csv", mime="text/csv")
+                export_menu(detail, "season_players", key="season_players_export", sheet="Season players",
+                            label="Export season players")
             if season_teams:
                 st.subheader("All season teams")
                 st.dataframe([{
@@ -540,8 +539,7 @@ class TeamsTab(Tab):
         else:
             st.caption(f"The replays of {md(picked)} don't say which sites were played.")
         safe_name = re.sub(r"[^\w\- ]+", "", me if whose == YOU else whose).strip() or "team"
-        st.download_button("⬇ CSV", rows_csv(table).encode("utf-8"), file_name=f"{safe_name}_map_pool.csv",
-                           mime="text/csv", key="pool_csv")
+        export_menu(table, f"{safe_name}_map_pool", key="pool_export", sheet="Map pool")
 
 
 TeamsTab().run()

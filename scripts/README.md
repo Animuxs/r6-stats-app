@@ -9,7 +9,7 @@ League-style scoreboard**: one row per player, split by team, with the same
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Player1 | 116 | 8-2 (+6) | 4-0 (+4) | 100% | 1.14 | 62% | 71% | 0 | 1 | 0 | 1 | 0 |
 
-It comes three ways, all with CSV, JSON and TXT export:
+It comes three ways, all with Excel, CSV, JSON and TXT export:
 
 - **a website** (`app.py`, a Streamlit app you can host for free),
 - **a Windows app** (`R6MatchStats-Setup.exe`, built from `desktop/`) with its
@@ -85,9 +85,11 @@ round-by-round section:
   (2K to ACE), entry kills and deaths, trade kills, traded deaths, plants,
   disables and clutches. Rounds they weren't in say so. Above it, their attack
   and defense split: rounds, rounds won, K-D and the operators they played.
-- **Download**: a menu with CSV (the scoreboard's numbers), JSON (the scoreboard
-  plus every round), TXT (the scoreboard and the round list as plain text) and
-  Rounds CSV (one row per player per round, for spreadsheets). Beside it,
+- **Download**: a menu with an Excel workbook (the scoreboard, the rounds and
+  each player's rounds as three sheets), CSV (the scoreboard's numbers), JSON (the
+  scoreboard plus every round), TXT (the scoreboard and the round list as plain
+  text) and Rounds CSV (one row per player per round, for spreadsheets). Each
+  file is made when its button is clicked. Beside it,
   **Scoreboard image** (a PNG of the scoreboard in your Team Theme's color, to
   post in a team chat).
 
@@ -268,7 +270,7 @@ each one, keep only your own stats in all of them at once, or remove them.
 Matches you'd saved to a season stay, with the players saved from them.
 
 **Ask** turns a plain-English question into a database query and answers with
-a sentence, a table (downloadable as CSV) and, for trends and rankings, a chart.
+a sentence, a table (with **Export**: see below) and, for trends and rankings, a chart.
 It understands:
 
 - **stats**: K/D, kills, deaths, assists, EPS, KPR, headshot %, KOST, survival,
@@ -337,7 +339,7 @@ menus (a request fills them in, so it can be adjusted):
 Every stat Ask knows, for you, any players, saved teams, everyone, your teammates or
 your opponents (each player or team its own line or bar), filtered by map, side,
 operator, match type, stage, league or tournament, dates or your last N matches. **The numbers** shows the
-table (and a CSV); **Keep this chart** keeps it in a list for the session. Ask and
+table (and **Export**); **Keep this chart** keeps it in a list for the session. Ask and
 the assistant draw charts too ("chart my K/D over time"), with a button to change
 it on Charts. The numbers come from the same queries as Ask (`chart_engine.py`),
 drawn with Altair (`chart_view.py`).
@@ -387,6 +389,27 @@ tour", "start the demo season", "dock left", "check for updates". Moving around
 happens straight away; a task that changes your stats (a match type, a note, a
 goal) waits for its button, with **Cancel**, so a misread message changes nothing.
 On Ask, a task gets the same button.
+
+### Sharing your stats: Excel, Google Sheets, Discord
+
+Every table (Match History, Team Analytics, the map pool, Ask's answers, a
+chart's numbers) has an **Export** menu:
+
+- **Excel workbook (.xlsx)**: the header bold and frozen, a filter on every
+  column, numbers as numbers. Opens in Excel, LibreOffice, Numbers and Google
+  Sheets (*File > Import > Upload*, or drop it in Google Drive and open it with
+  Google Sheets).
+- **CSV**: plain values for any spreadsheet or program.
+- **Paste into Google Sheets or Excel**: copy the box (the icon at its corner),
+  click a cell in your sheet and paste. Each value lands in its own cell.
+- **Paste into Discord** or a team chat: the table lined up in a code block,
+  as many rows as fit in one message.
+
+Nothing is uploaded anywhere: the files are made on your computer when you click.
+Text that starts like a formula (a gamertag such as `=HYPERLINK(...)`) stays text
+in every file and copy, so opening a teammate's export can't run anything.
+Everything is made by `spreadsheet.py` (standard library only, no Excel needed)
+and `table_export.py`.
 
 ### Leagues and tournaments
 

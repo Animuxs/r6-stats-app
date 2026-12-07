@@ -24,7 +24,7 @@ from chart_engine import (AXES, BASIC_AXES, BASIC_METRICS, BASIC_SPLITS, CHART_M
                           CONDITION_METRICS, COUNTS, CUSTOM, KINDS, OPS, PER, REFERENCES, SCHEMES, SORTS, SPLITS,
                           VALUES, WHO, ChartSpec, build, describe, formula_ok, parse)
 from chart_view import altair_chart, draw
-from metrics_engine import rows_csv
+from table_export import export_menu
 from session import Session
 from stats_db import EVENT, nice_day
 from tab import Tab
@@ -620,8 +620,7 @@ class ChartsTab(Tab):
             table = chart.table()
             st.dataframe(table, hide_index=True)
             left, right = st.columns(2)
-            left.download_button("⬇ CSV", rows_csv(table).encode("utf-8"), file_name="r6_chart.csv", mime="text/csv",
-                                 key="chart_csv")
+            export_menu(table, "r6_chart", key="chart_export", sheet="Chart", where=left)
             right.download_button("⬇ The chart", altair_chart(chart, 420).to_html().encode("utf-8"),
                                   file_name="r6_chart.html", mime="text/html", key="chart_html",
                                   help="Opens in a web browser (online), where its ⋯ menu saves it as a PNG or SVG picture")
