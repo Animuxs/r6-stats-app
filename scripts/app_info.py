@@ -228,9 +228,10 @@ def is_public_host() -> bool:
 
 def local_server_options(env: Mapping[str, str]) -> list[str]:
     """`python app.py`'s server settings, over .streamlit/config.toml's: only this computer can reach it (anyone else
-    on the same Wi-Fi could otherwise open your stats), and other websites can't talk to it, except in GitHub
-    Codespaces, whose port forwarding needs those checks off (config.toml) and keeps the port private to you."""
-    options = ["--server.address=127.0.0.1"]
+    on the same Wi-Fi could otherwise open your stats), Streamlit's usage statistics are off, and other websites
+    can't talk to it, except in GitHub Codespaces, whose port forwarding needs those checks off (config.toml) and
+    keeps the port private to you."""
+    options = ["--server.address=127.0.0.1", "--browser.gatherUsageStats=false"]  # wherever it's started from
     if env.get("CODESPACES") != "true":
         options += ["--server.enableCORS=true", "--server.enableXsrfProtection=true"]
     return options

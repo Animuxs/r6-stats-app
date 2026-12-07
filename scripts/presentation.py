@@ -127,10 +127,11 @@ ASSISTANT_CSS = """
 @media print {.st-key-r6_assistant {display:none;}}
 """
 
-STREAMLIT_CSS = FONT_CSS + TOKENS_CSS + COMPONENT_CSS + STREAMLIT_OVERRIDES + MATCHDAY_CSS + ASSISTANT_CSS
+STREAMLIT_CSS = TOKENS_CSS + COMPONENT_CSS + STREAMLIT_OVERRIDES + MATCHDAY_CSS + ASSISTANT_CSS
 
 
-def render_styles(extra: str = ""):
-    """The app's styles, then `extra` (the display settings' CSS) over them."""
+def render_styles(extra: str = "", fonts: bool = True):
+    """The app's styles, then `extra` (the display settings' CSS) over them. fonts: the web fonts, fetched by the
+    browser (offline mode leaves them out, for the fonts already on the computer)."""
     import streamlit as st
-    st.markdown("<style>" + STREAMLIT_CSS + extra + "</style>", unsafe_allow_html=True)
+    st.markdown("<style>" + (FONT_CSS if fonts else "") + STREAMLIT_CSS + extra + "</style>", unsafe_allow_html=True)

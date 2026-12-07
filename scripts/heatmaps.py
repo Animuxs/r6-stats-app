@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+import connections
 import match_types
 import replay_view
 from tab import Tab
@@ -55,7 +56,7 @@ class HeatmapsTab(Tab):
             st.warning(md("Left out, as their replays couldn't be read:\n\n" + "\n".join(f"- {p}" for p in problems)))
         if not matches:
             return
-        replay_view.show(replay_view.page(matches, "heat", replay_view.accent()))
+        replay_view.show(replay_view.page(matches, "heat", replay_view.accent(), fonts=not connections.offline()))
         for note in (replay_view.map_note(matches), replay_view.warnings_note(warnings)):
             if note:
                 st.caption(md(note))

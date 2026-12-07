@@ -224,12 +224,15 @@ GUIDE: list[Topic] = [
     Topic("privacy", "Your data",
           ("privacy", "my data", "data", "online", "offline", "internet", "ubisoft account", "ban", "banned",
            "cheat", "cheating", "anti cheat", "battleye", "safe to use", "uploaded", "upload my data", "stored",
-           "who can see", "private", "shared"),
+           "who can see", "private", "shared", "offline mode", "telemetry", "analytics", "tracking", "tracked",
+           "privacy and offline"),
           "R6 Match Stats only reads the replay files Siege has already saved. It never connects to the game, "
           "Ubisoft's servers or your account, never touches the game while it runs, and gives no advantage in a "
-          "match. The Windows app keeps everything on your PC and only asks GitHub whether there's a newer "
-          "version. It's an unofficial fan project, not made or endorsed by Ubisoft.",
-          None),
+          "match. The Windows app keeps your stats on your PC, for nobody else, the developers included: there's "
+          "no account, no server and no analytics. What it fetches is public, like a newer version or the team "
+          "rosters, and **offline mode** stops even that. **Privacy & offline** shows it all. It's an unofficial "
+          "fan project, not made or endorsed by Ubisoft.",
+          "privacy"),
     Topic("about", "About R6 Match Stats",
           ("who made this", "who made the app", "who makes this", "who built this", "who built the app",
            "who created this", "who created the app", "who wrote this", "who developed this", "who developed the app",

@@ -110,6 +110,10 @@ _COLORBLIND = re.compile(rf"^(?:(?P<off>{_OFF})|{_ON})? ?(?:the )?(?:colou?r ?bl
 _MOTION = re.compile(rf"^(?:(?P<off>{_OFF}|reduce|less|fewer)|{_ON}|more)? ?(?:the |all )?(?:animations?|motion|"
                      r"transitions?)(?: (?P<off2>off)| on)?$")
 
+# offline mode (connections.py): "go offline", "turn off offline mode", "go back online"
+_OFFLINE = re.compile(rf"^(?:(?P<off>{_OFF}|leave|exit|quit)|{_ON}|go|stay|work)? ?(?:the )?offline(?: mode)?"
+                      r"(?: (?P<off2>off)| on)?$|^(?P<online>go|go back|come back|get back|back) online$")
+
 
 def _display(text: str) -> tuple[str, dict[str, Any]] | None:
     """A change to how the app looks, asked for: what to say and the task, or None (for a word on its own too:
@@ -131,6 +135,16 @@ def _display(text: str) -> tuple[str, dict[str, Any]] | None:
             stop = bool(m.group("off") or m.group("off2"))
             return said[stop], {"do": "display", "changes": {setting: off if stop else on}, "label": "Display"}
     return None
+
+
+def _offline(text: str) -> tuple[str, dict[str, Any]] | None:
+    """Offline mode turned on or off, asked for: what to say and the task, or None ("offline" on its own asks
+    what it is)."""
+    if " " not in text or not (m := _OFFLINE.match(text)):
+        return None
+    on = not (m.group("off") or m.group("off2") or m.group("online"))
+    return ("Turning on offline mode: nothing goes online until you turn it off." if on else
+            "Turning off offline mode.", {"do": "offline", "on": on, "label": "Offline mode"})
 
 
 def _clean(question: str) -> str:
@@ -222,7 +236,7 @@ def read(question: str, db: StatsDB, vocab: Vocab | None, here: str | None = Non
         edge = m.group("edge")
         return (f"Docking the app to the {edge} of your screen." if edge else "Undocking the app.",
                 {"do": "dock" if edge else "undock", "edge": edge, "label": f"Dock {edge}" if edge else "Undock"})
-    if found := _display(text):
+    if found := _display(text) or _offline(text):
         return found
     if _UPDATES.search(text) and not re.search(r"\b(match|matches|stats|replays?)\b", text):
         return "Checking for a newer version…", {"do": "updates", "label": "Check for updates"}
@@ -369,6 +383,12 @@ def run(task: dict[str, Any], session) -> dict[str, Any]:
             now = display_settings.adjust(task["changes"])
             out.update(text=f"Done. Text size: **{now.text}**." if "text" in task["changes"] else "Done.",
                        rerun=True)
+        elif do == "offline":
+            from connections import set_offline
+
+            kept = "Kept on this computer." if set_offline(task["on"]) else "Kept for this visit."
+            out.update(text=("Done: offline mode is on, so nothing goes online. " if task["on"] else
+                             "Done: offline mode is off. ") + kept, rerun=True)
         elif do == "updates":
             out.update(_updates())
         else:
@@ -385,7 +405,11 @@ def _updates() -> dict[str, Any]:
         return {"kind": "success", "text": f"You're on version {APP_VERSION}. The website is always the newest; "
                                            "the Windows app tells you on the Dashboard when there's an update."}
     import updates
+    from connections import OFFLINE_NOTE, offline
 
+    if offline():
+        return {"kind": "warning", "go": "privacy",
+                "text": f"You're on version {APP_VERSION}. " + OFFLINE_NOTE.format("I can check for a newer one")}
     update, beta = updates.available()
     if update:
         kind = " (a beta)" if update.get("beta") else ""

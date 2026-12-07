@@ -31,6 +31,7 @@ from metrics_engine import (
 )
 from ask_engine import named_team
 from branding import current_theme
+from connections import remote
 from parser import (
     ReplayParseError, find_replay_folders, load_demo_match, r6_dissect_available, raw_shape_preview, save_uploads,
 )
@@ -674,7 +675,7 @@ def scorecard_html(match: dict, sides: dict, my_name: str, kind: list[str] | Non
     team_names, score = match["team_names"], match["final_score"]
 
     def side_html(side: int, align: str) -> str:
-        logo = sides["logos"].get(side)
+        logo = remote(sides["logos"].get(side) or "")
         img = f'<img class="sc-logo" src="{html.escape(logo, quote=True)}" alt="">' if logo else ""
         you = '<span class="sc-you">YOUR TEAM</span>' if sides["mine"] == side and my_name else ""
         inner = f'{img}<div><div class="team-name">{html.escape(team_names[side])}</div>{you}</div>'

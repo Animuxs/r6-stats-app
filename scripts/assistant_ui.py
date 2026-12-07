@@ -26,6 +26,7 @@ import sources
 from assistant import Conversation, Reply, starters
 from chart_engine import Chart, ChartSpec
 from chart_view import draw
+from connections import OFFLINE_NOTE, offline
 from desktop_settings import save_setting, setting
 from menu import MENU
 from question_reports import delete_report, issue_url, load_reports, new_report, save_report
@@ -112,8 +113,9 @@ def report_box(session: Session, key: str, *, question: str, answer: str = "", u
         st.success("Reported, thanks! It's saved on this computer. Send it to the developers so they can add it:",
                    icon=":material/flag:")
         st.link_button("Send on GitHub", issue_url(sent, GITHUB_REPO), icon=":material/open_in_new:",
-                       help="Opens GitHub's new-issue page with your report filled in. You can edit it before you "
-                            "send it, and it's public. Your stats aren't included.")
+                       disabled=offline(), help=OFFLINE_NOTE.format("It can be sent") if offline() else
+                       "Opens GitHub's new-issue page with your report filled in. You can edit it before you send "
+                       "it, and it's public. Your stats aren't included.")
         return
     if session.get(f"{key}_open") != question:
         st.button(label, key=f"{key}_button", icon=":material/flag:", on_click=session.set,

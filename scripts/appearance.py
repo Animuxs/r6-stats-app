@@ -4,6 +4,7 @@ import streamlit as st
 from app_info import desktop_data_dir, is_windows_app
 from desktop_settings import launch_chime_enabled, save_launch_chime
 import rosters
+from connections import remote
 from branding import DEFAULT_THEME, apply_theme, current_competition, current_theme, local_preferences, uploaded_logo
 from necc_data import bundled_school_catalog
 from team_ui import team_card, team_css
@@ -87,8 +88,8 @@ class ThemeTab(Tab):
                     st.error(f'Could not save theme: {error}')
         with right:
             st.subheader('Current identity')
-            if theme['logo']:
-                st.image(theme['logo'], width=120)
+            if logo := remote(theme['logo']):
+                st.image(logo, width=120)
             st.write(theme['name'])
             st.caption(theme['team'])
             st.caption('Your colors and logo style the banner, the sidebar, scoreboards, cards, charts, the docked panel '

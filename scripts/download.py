@@ -11,6 +11,7 @@ import streamlit as st
 
 import app_info
 import updates
+from connections import OFFLINE_NOTE, offline
 from app_info import (APP_NAME, APP_VERSION, HOW_IT_WORKS, NOTICE, RELEASES_URL, WINDOWS_INSTALLER, WINDOWS_ZIP,
                       is_beta, is_windows_app)
 from ui import md
@@ -46,6 +47,8 @@ class DownloadTab(Tab):
                        f"shortcuts. [What's new]({update['url']})")
         elif isinstance(release, dict):
             st.caption("This is the newest version.")
+        elif offline():
+            st.caption(md(OFFLINE_NOTE.format("The app can check for a newer version")))
         else:
             st.link_button("Check for a newer version", RELEASES_URL)
         with st.expander("Betas: try new features early", icon=":material/science:", expanded=bool(beta)):
@@ -64,7 +67,7 @@ class DownloadTab(Tab):
                           help="Shows a line on the Dashboard when there's a beta newer than this version.")
 
     def render(self) -> None:
-        release = latest_release()
+        release = "unknown" if offline() else latest_release()  # the fixed links, without asking GitHub
         installer_url = release["installer"] if isinstance(release, dict) else app_info.WINDOWS_DOWNLOAD_URL
         zip_url = (release.get("zip") or app_info.WINDOWS_ZIP_URL) if isinstance(release, dict) else app_info.WINDOWS_ZIP_URL
         notes_url = release["url"] if isinstance(release, dict) else RELEASES_URL

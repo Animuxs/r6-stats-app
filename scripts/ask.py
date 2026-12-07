@@ -13,6 +13,7 @@ from assistant import Reply, answer_anything
 from assistant_ui import as_message, forget_report, report_box, saved_reports, task_button
 from assistant_ui import show_reply as show_message
 from app_info import GITHUB_REPO
+from connections import OFFLINE_NOTE, offline
 from question_reports import issue_url
 from table_export import export_menu
 from stats_db import nice_day
@@ -145,7 +146,8 @@ class AskTab(Tab):
                 text.markdown(f"**{md(report['question'])}**<br><small>{md(report.get('time', ''))} · "
                               f"{md(report.get('where', ''))}</small>", unsafe_allow_html=True)
                 send.link_button("Send", issue_url(report, GITHUB_REPO), icon=":material/open_in_new:",
-                                 width="stretch")
+                                 width="stretch", disabled=offline(),
+                                 help=OFFLINE_NOTE.format("It can be sent") if offline() else None)
                 drop.button("", key=f"ask_forget_{report['id']}", icon=":material/delete:", help="Forget it",
                             on_click=forget_report, args=(self.session, report["id"]))
 

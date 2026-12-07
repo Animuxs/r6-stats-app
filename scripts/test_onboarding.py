@@ -370,6 +370,26 @@ class TestTasks(unittest.TestCase):
             with self.subTest(question):
                 self.assertIsNone(self.read(question))  # asking about it, not asking for it
 
+    def test_going_offline(self):
+        import connections
+
+        cases = {"go offline": True, "turn on offline mode": True, "offline mode on": True, "stay offline": True,
+                 "turn off offline mode": False, "offline mode off": False, "go back online": False}
+        for question, on in cases.items():
+            with self.subTest(question):
+                task = self.task(question)
+                self.assertEqual((task["do"], task["on"]), ("offline", on))
+        for question in ("offline", "what is offline mode", "is offline mode on?"):
+            with self.subTest(question):
+                self.assertIsNone(self.read(question))  # asking about it, not asking for it
+        for patch in (mock.patch.object(st, "session_state", {}),
+                      mock.patch.object(connections, "_saved_here", return_value=False)):
+            self.enterContext(patch)
+        out = assistant_tasks.run(self.task("go offline"), FakeSession(self.db))
+        self.assertEqual((out["kind"], out["rerun"]), ("success", True))
+        self.assertIn("Kept for this visit", out["text"])
+        self.assertTrue(connections.offline())
+
     def test_changing_how_it_looks(self):
         import display_settings
 

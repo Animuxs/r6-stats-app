@@ -21,7 +21,7 @@ APP_FILES = ["app.py", "report.py", "dock.py", "ask.py", "history.py", "operator
              "desktop_settings.py", "team_accounts.py", "team_runtime.py", "team_hub.py", "map_pool.py", "scoreboard_image.py",
              "assistant.py", "assistant_knowledge.py", "assistant_tasks.py", "assistant_ui.py", "question_reports.py",
              "charts.py", "chart_engine.py", "chart_view.py", "players.py", "player_profile.py", "recap.py", "scouting.py", "team_finder.py", "parse_cache.py",
-             "replay.py", "heatmaps.py", "replay_view.py", "replay_header.py", "spreadsheet.py", "table_export.py", "export.py", "season_export.py", "menu.py", "display.py",
+             "replay.py", "heatmaps.py", "replay_view.py", "replay_header.py", "spreadsheet.py", "table_export.py", "export.py", "season_export.py", "menu.py", "display.py", "privacy.py", "connections.py",
              "display_settings.py", "icon.png"]
 datas = [(str(ROOT / "scripts" / name), "scripts") for name in APP_FILES]
 # the replay viewer (the Replays pages): its script, and the maps' floor images and callouts

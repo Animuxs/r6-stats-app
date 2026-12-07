@@ -14,6 +14,7 @@ import streamlit as st
 
 import app_info
 from app_info import APP_VERSION, desktop_data_dir, is_beta, is_windows_app, newer
+from connections import offline
 from desktop_settings import save_setting, setting
 from session import Session
 
@@ -48,6 +49,8 @@ def available() -> tuple[dict | None, dict | None]:
     newer than this one, and the beta one newer than that (if betas are wanted). On a beta, the update is the
     newest of the two that's newer than this one (the release a beta was for counts as newer), with no beta to
     try besides."""
+    if offline():
+        return None, None  # not even asked
     found = releases()
     stable, beta = found.get("stable"), found.get("beta")
     newest = [r for r in (stable, beta) if r and newer(r["version"])]

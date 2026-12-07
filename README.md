@@ -250,19 +250,27 @@ anything is published.
 ## Privacy
 
 R6 Match Stats doesn't collect or send any personal data, usage statistics or telemetry, and it has
-no accounts or ads. Your replays and stats stay on your computer (see
-[Safety](scripts/README.md#safety)). The Windows app connects to other systems only for these:
+no accounts, server of its own or ads. Your replays and stats stay on your computer, where nobody else,
+the developers included, can see them (see [Safety](scripts/README.md#safety)). The app connects to
+other systems only for these, all listed in the app on **App > Privacy & offline**:
 
-- **Team rosters:** once a day when it starts, it downloads the published NECC roster list from
-  this repository on GitHub (`raw.githubusercontent.com`). Nothing about you is sent.
-- **Updates:** when you open the **Get the Windows app** page, it asks GitHub's API for the latest
-  release.
-- **Events:** when you click **Check Liquipedia for new events**, it reads the public event list
-  from [Liquipedia](https://liquipedia.net/rainbowsix).
+- **Updates:** when the Windows app opens (at most once an hour), and on the **Get the Windows app**
+  page, it asks GitHub's API for the latest release.
+- **Team rosters:** once a day when the Windows app starts, it downloads the published NECC roster
+  list from this repository on GitHub (`raw.githubusercontent.com`).
+- **Fonts and logos:** pages load their web fonts from Google Fonts, and a team logo saved as a web
+  address from that address, as any web page does.
+- **Events and the NECC feed:** only when you click **Check Liquipedia** or **Sync NECC feed** on
+  League & Team, it reads the public event list from [Liquipedia](https://liquipedia.net/rainbowsix)
+  or the configured school feed.
+- **Reports:** only when you click **Send** on a question you report, your browser opens GitHub's
+  new-issue page with it filled in, for you to read and change before you send it.
 
-Those sites see the request as any website would (your IP address and the app's name and
-version). The app's window talks to its own server on your computer (`127.0.0.1`), which isn't
-reachable from other machines, and Streamlit's usage statistics are turned off.
+Those sites see the request as any website would (your IP address, and the app's name and version).
+Nothing about you is sent. **Offline mode**, on the same page, stops every one of them, and the app
+works the same from your replays. The app's window talks to its own server on your computer
+(`127.0.0.1`), which isn't reachable from other machines, and Streamlit's usage statistics are
+turned off.
 
 #
 I would like to thank [stnokott](https://github.com/stnokott) for their work on r6-dissect, along with [draguve](https://github.com/draguve) & other contributors at [draguve/R6-Replays](https://github.com/draguve/R6-Replays) for their additional reverse engineering work.

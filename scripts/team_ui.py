@@ -7,6 +7,8 @@ import html
 
 import streamlit as st
 
+from connections import remote
+
 TEAM_CSS = """<style>
 .tm-card { display:flex; align-items:center; gap:16px; margin:8px 0 6px; padding:14px 18px; border-radius:4px;
            border:1px solid var(--border); border-left:5px solid var(--tm); position:relative; overflow:hidden;
@@ -44,8 +46,9 @@ def team_card(team: dict, mine: bool = False) -> str:
     """A NECC team as a card: logo, school, name, division, group, tag and record, in its colors."""
     color = team.get("color") or "var(--school)"
     alt = team.get("color_alt") or "var(--secondary)"
-    logo = (f'<img class="tm-logo" src="{html.escape(team["logo_url"], quote=True)}" alt="">'
-            if team.get("logo_url") else '<div class="tm-logo tm-blank"></div>')
+    logo = remote(team.get("logo_url") or "")
+    logo = (f'<img class="tm-logo" src="{html.escape(logo, quote=True)}" alt="">'
+            if logo else '<div class="tm-logo tm-blank"></div>')
     tags = [f"DIVISION {team['division']}" if team.get("division") else "", team.get("group", "").upper(),
             f"[{team['clan_tag']}]" if team.get("clan_tag") else "", "YOUR TEAM" if mine else ""]
     record = team.get("record") or {}

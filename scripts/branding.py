@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 from PIL import Image
 import streamlit as st
 from app_info import is_public_host, is_loopback
+from connections import remote
 from season_stats import DEFAULT_DB_PATH
 
 DEFAULT_THEME = dict(name='R6 Match Stats', team='', primary='#52d5f2', secondary='#f6be4f', logo='')
@@ -219,12 +220,13 @@ def render_identity(banner=True):
     .identity-badge {{margin-left:auto;border:1px solid var(--secondary);color:var(--secondary);border-left:3px solid var(--secondary);background:var(--panel);padding:8px 12px;font:700 .6875rem monospace;white-space:nowrap;}}
     @media(max-width:700px) {{.identity-banner {{padding:18px 14px;gap:12px;}}.identity-badge {{display:none;}}h1 {{font-size:2rem!important;}}}}
     </style>''', unsafe_allow_html=True)
-    if theme['logo']:
-        st.logo(theme['logo'], size='large')  # your team's logo atop the sidebar, on every page
+    logo = remote(theme['logo'])  # none in offline mode when it's a web address
+    if logo:
+        st.logo(logo, size='large')  # your team's logo atop the sidebar, on every page
     if not banner:
         return
     competition = current_competition()
-    logo = f'<img src="{html.escape(theme["logo"], quote=True)}" alt="Team logo">' if theme['logo'] else ''
+    logo = f'<img src="{html.escape(logo, quote=True)}" alt="Team logo">' if logo else ''
     kicker = f"RAINBOW SIX SIEGE / {competition['name'].upper()}" if competition['name'] else 'RAINBOW SIX SIEGE'
     sub = theme['team'] or competition['team'] or 'Match intelligence · Roster operations · Season performance'
     st.markdown(f'''<div class="identity-banner">{logo}<div><div class="identity-kicker">{html.escape(kicker)}</div>

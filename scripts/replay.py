@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+import connections
 import match_types
 import replay_view
 from tab import Tab
@@ -36,7 +37,7 @@ class ReplayTab(Tab):
             return
         data, warnings = found
         match = replay_view.viewer_match(name, data, rows.get(name), source.label(name, rows.get(name)))
-        replay_view.show(replay_view.page([match], "replay", replay_view.accent()))
+        replay_view.show(replay_view.page([match], "replay", replay_view.accent(), fonts=not connections.offline()))
         for note in (replay_view.map_note([match]), replay_view.warnings_note(warnings)):
             if note:
                 st.caption(md(note))

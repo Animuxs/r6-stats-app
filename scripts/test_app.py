@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import tempfile
 import unittest
 import zipfile
@@ -24,6 +25,8 @@ import app_info
 import necc_data
 import parser as replay_parser
 import season_stats
+from menu import MENU
+from tab import PAGES
 
 APP = str(Path(__file__).with_name("app.py"))
 # This module's throwaway folder, made by setUpModule and removed by tearDownModule. Never made on
@@ -535,6 +538,60 @@ class TestDisplayPage(unittest.TestCase):
         at.toggle(key="display_motion").set_value(False).run()
         self.assertIn("animation:none", self.css(at))
         self.assertFalse((self.db.parent / "display.json").exists())  # nothing written on the owner's PC
+
+
+class TestPrivacyPage(unittest.TestCase):
+    """Privacy & offline: where your stats are, what goes online, and offline mode, which stops all of it."""
+
+    def setUp(self):
+        self.db = Path(tempfile.mkdtemp(dir=_DB_FOLDER)) / "stats.db"
+        patch = mock.patch.object(season_stats, "DEFAULT_DB_PATH", self.db)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def open(self, local_visitor: bool = True) -> AppTest:
+        at = run_app(local_visitor=local_visitor)
+        at.switch_page("privacy.py").run()
+        self.assertFalse(at.exception)
+        return at
+
+    def test_offline_mode_stops_everything_that_goes_online(self):
+        at = self.open()
+        self.assertEqual(at.code[0].value, str(self.db.parent))  # where your stats are
+        self.assertIn("On", set(at.table[0].value["Now"]))
+        at.toggle(key="privacy_offline").set_value(True).run()
+        self.assertFalse(at.exception)
+        self.assertEqual(set(at.table[0].value["Now"]), {"Off"})
+        self.assertNotIn("fonts.googleapis", TestDisplayPage.css(at))
+        settings = json.loads((self.db.parent / "desktop-settings.json").read_text(encoding="utf-8"))
+        self.assertIs(settings["offline"], True)
+        # the next time the Windows app's opened: no page goes online
+        tried = []
+
+        def connect(_socket, address):
+            tried.append(address)
+            raise OSError("offline")
+
+        with mock.patch.dict(os.environ, {"R6_DESKTOP": "1"}), mock.patch.object(socket.socket, "connect", connect), \
+                mock.patch("rosters.update_on_launch") as rosters, \
+                mock.patch("app_info.latest_releases") as releases:
+            at = run_app()
+            for page in (PAGES[p.name] for pages in MENU.values() for p in pages):
+                with self.subTest(page):
+                    at.switch_page(page).run()
+                    self.assertFalse(at.exception)
+                    self.assertNotIn("fonts.googleapis", TestDisplayPage.css(at))
+        self.assertEqual(tried, [])
+        rosters.assert_not_called()
+        releases.assert_not_called()
+
+    def test_someone_on_another_computer_sees_nothing_of_this_one(self):
+        at = self.open(local_visitor=False)
+        self.assertFalse(at.code)  # not where this PC keeps its stats
+        at.toggle(key="privacy_offline").set_value(True).run()
+        self.assertTrue(any("Kept for this visit" in c.value for c in at.caption))
+        self.assertNotIn("fonts.googleapis", TestDisplayPage.css(at))
+        self.assertFalse((self.db.parent / "desktop-settings.json").exists())  # nothing written on the owner's PC
 
 
 class TestAnalyticsPages(unittest.TestCase):
@@ -1787,9 +1844,11 @@ class TestAppInfo(unittest.TestCase):
 
     def test_a_run_from_source_is_for_this_computer_only(self):
         self.assertEqual(app_info.local_server_options({}), [
-            "--server.address=127.0.0.1", "--server.enableCORS=true", "--server.enableXsrfProtection=true"])
+            "--server.address=127.0.0.1", "--browser.gatherUsageStats=false", "--server.enableCORS=true",
+            "--server.enableXsrfProtection=true"])
         # Codespaces' port forwarding needs the origin checks off (config.toml); it still only listens on localhost
-        self.assertEqual(app_info.local_server_options({"CODESPACES": "true"}), ["--server.address=127.0.0.1"])
+        self.assertEqual(app_info.local_server_options({"CODESPACES": "true"}),
+                         ["--server.address=127.0.0.1", "--browser.gatherUsageStats=false"])
 
     def test_repo_override(self):
         with mock.patch.dict(os.environ, {"R6_GITHUB_REPO": "someone/r6-stats"}):

@@ -55,7 +55,7 @@ On macOS/Linux, use `go build` (it produces `r6-dissect`), `source
 The top navigation has **Dashboard**, **Ask** and **Charts**, then four menus:
 **Stats** (Players, Match History, Team Analytics, Operator Analytics, Export & share), **Replays** (Round
 replay, Heat maps), **Team** (Team board, Match day, Team hub, League & Team, Team Theme) and **App**
-(Display & accessibility, Get the Windows app). The menu can sit in the sidebar instead, without the pages
+(Display & accessibility, Privacy & offline, Get the Windows app). The menu can sit in the sidebar instead, without the pages
 you don't use (see *Display & accessibility* below). Dashboard takes a **Replay source**:
 
 - **Folder or zip on this computer**: a path to one match folder, a `.zip`, or
@@ -468,6 +468,22 @@ look** puts everything back. On your PC they're saved in `display.json` next to
 your stats; someone using the app from another computer keeps theirs for the
 visit only. Your team's colors and logo are on **Team Theme**.
 
+### Privacy & offline
+
+**App > Privacy & offline** shows where your stats are kept (the folder on your
+PC, with what's in it, so you can back it up or delete it) and everything the
+app reaches on the internet: when, where, and what goes with it. Nothing about
+you, your replays or your stats is ever sent; what the app fetches is public (a
+newer version, the NECC rosters, events, web fonts and logos).
+
+**Offline mode** stops all of it. Every page works the same from your replays:
+pages use the fonts already on your computer, logos saved as a web address
+aren't shown, the update check, roster download and League & Team's
+Liquipedia and NECC feed lookups wait until it's off, and a report to the
+developers can't be sent. On your PC it's saved in `desktop-settings.json` next
+to your stats; someone using the app from another computer has it for the visit
+only. You can also ask the assistant: *go offline*, *go back online*.
+
 ### Leagues and tournaments
 
 **League & Team** is where you say where your team competes, from three places:
@@ -719,13 +735,15 @@ metrics_engine.compute_match_metrics  →  PlayerStats per player
    ▼                ▼
 app.py → report.py (Dashboard), ask.py, history.py, teams.py, operators.py,
   (Streamlit)  export.py, replay.py, heatmaps.py, league.py, display.py,     /  match_stats.py (CLI)
-               download.py
+               privacy.py, download.py
 ```
 
 `app.py` is the entry point: it sets up the page's styling, header and
 navigation. `menu.py` lists the pages in their menus and lays the menu out, and
 `display_settings.py` keeps each person's display settings and turns them into
-the CSS laid over the app's own (none for the usual look). `sources.py` is where every page gets its replays: the source
+the CSS laid over the app's own (none for the usual look). `connections.py`
+lists everything the app reaches on the internet and keeps offline mode, which
+every fetch, web font and web logo asks first. `sources.py` is where every page gets its replays: the source
 picked on the Dashboard (or, on your PC, the game's `MatchReplay` folder), each
 match parsed at most once per session. `stats_db.py` is the database, which
 only takes a match when it's confirmed on the Dashboard.

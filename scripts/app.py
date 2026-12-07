@@ -24,6 +24,7 @@ import streamlit as st
 import rosters
 from app_info import (APP_NAME, can_dock, is_windows_app, local_server_options, quiet_windows_connection_resets,
                       send_window_command)
+import connections
 import display_settings
 from branding import render_identity
 from menu import navigation
@@ -56,7 +57,7 @@ st.set_page_config(page_title=APP_NAME, page_icon=str(Path(__file__).with_name("
 # ---------------------------------------------------------------- styling --
 from presentation import render_styles
 
-render_styles(_display.css())
+render_styles(_display.css(), fonts=not connections.offline())
 
 from team_runtime import current_team, switch_account
 from team_accounts import AccountError
@@ -84,7 +85,7 @@ if can_dock():
             send_window_command("dock", edge="left")
         if right.button("Dock right ⇥", width="stretch", key="dock_right"):
             send_window_command("dock", edge="right")
-if is_windows_app():
+if is_windows_app() and not connections.offline():
     rosters.update_on_launch()  # newer team rosters, at most once a day, in the background
 # the demo season: a made-up season in a stats database of its own, from the sidebar or ?demo in the
 # address (a link to share), so every page has something to show and nobody's real stats are touched

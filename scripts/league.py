@@ -24,6 +24,7 @@ import events
 import rosters
 from team_ui import roster_html, team_card, team_css
 from app_info import is_public_host
+from connections import OFFLINE_NOTE, offline, remote
 from branding import DEFAULT_COMPETITION, DEFAULT_THEME, apply_competition, apply_theme
 from necc_data import MAX_CATALOG_BYTES, bundled_school_catalog, fetch_school_catalog, normalize_school_catalog
 from season_stats import StatsError
@@ -317,6 +318,9 @@ def refresh_liquipedia() -> None:
         st.caption("The public website uses the event list that shipped with this version. The Windows app can "
                    "check Liquipedia for newer events.")
         return
+    if offline():
+        st.caption(OFFLINE_NOTE.format("Liquipedia can be checked for newer events"))
+        return
     due = events.next_refresh(catalog)
     left, right = st.columns([1, 2])
     clicked = left.button("Check Liquipedia for new events", disabled=due is not None, key="league_refresh")
@@ -351,7 +355,8 @@ def necc_directory() -> None:
         feed_configured = bool(os.environ.get("NECC_R6_DATA_URL"))
         feed_column, upload_column = st.columns([1, 2])
         with feed_column:
-            if st.button("Sync NECC feed", disabled=not feed_configured, type="primary"):
+            if st.button("Sync NECC feed", disabled=not feed_configured or offline(), type="primary",
+                         help=OFFLINE_NOTE.format("The feed can be read") if offline() else None):
                 try:
                     session.set("necc_schools", fetch_school_catalog())
                     session.set("necc_catalog_source", "Configured NECC feed")
@@ -402,7 +407,7 @@ def necc_directory() -> None:
     logo_column, details_column = st.columns([1, 2])
     with logo_column:
         logo = team.get("logo_url") or school.get("logo_url")
-        if isinstance(logo, str) and logo.startswith(("https://", "http://")):
+        if isinstance(logo, str) and logo.startswith(("https://", "http://")) and remote(logo):
             st.image(logo, width=104)
         st.markdown(
             f'<div style="border-left:3px solid {color};padding:8px 14px;background:#1b2224">'
