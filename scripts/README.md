@@ -53,9 +53,10 @@ On macOS/Linux, use `go build` (it produces `r6-dissect`), `source
 ## Using the dashboard
 
 The top navigation has **Dashboard**, **Ask** and **Charts**, then four menus:
-**Stats** (Players, Match History, Team Analytics, Operator Analytics), **Replays** (Round
-replay, Heat maps), **Team** (Team board, Match day, Team hub, League & Team, Team Theme) and **App** (Get
-the Windows app). Dashboard takes a **Replay source**:
+**Stats** (Players, Match History, Team Analytics, Operator Analytics, Export & share), **Replays** (Round
+replay, Heat maps), **Team** (Team board, Match day, Team hub, League & Team, Team Theme) and **App**
+(Display & accessibility, Get the Windows app). The menu can sit in the sidebar instead, without the pages
+you don't use (see *Display & accessibility* below). Dashboard takes a **Replay source**:
 
 - **Folder or zip on this computer**: a path to one match folder, a `.zip`, or
   your whole `MatchReplay` folder. It's filled in automatically when Siege is
@@ -440,6 +441,33 @@ in every file and copy, so opening a teammate's export can't run anything.
 Everything is made by `spreadsheet.py` (standard library only, no Excel needed),
 `table_export.py` and, for Export & share, `season_export.py`.
 
+### Display & accessibility
+
+**App > Display & accessibility** changes how the app looks and where things
+are, for you. Each change shows straight away, on every page:
+
+- **Text size**: Smaller to Largest, for every page's text, tables and
+  scoreboards.
+- **Contrast**: *High* makes text, small print and borders brighter, underlines
+  links and gives the focused control a clear outline.
+- **Headings**: *Plain* swaps the condensed capitals for ordinary words.
+- **Line spacing**: *Roomy* adds space between lines, letters and words.
+- **A win and a loss**: green and red, or blue and orange, which stay apart for
+  red-green colour blindness. A result always has a word or a sign with it too.
+- **Animations**: off, and nothing slides, fades or spins.
+- **Menu**: along the top, or in the sidebar.
+- **Page width**: full width, or centered for shorter lines on a wide screen.
+- **Assistant button**: bottom right or bottom left.
+- **Open the app on**: any page, not only the Dashboard.
+- **Take out of the menu**: pages you don't use. They're still a link away on
+  other pages, and the assistant still opens them.
+
+You can also ask the assistant: *make the text bigger*, *turn on high
+contrast*, *use colorblind colours*, *turn off animations*. **Back to the usual
+look** puts everything back. On your PC they're saved in `display.json` next to
+your stats; someone using the app from another computer keeps theirs for the
+visit only. Your team's colors and logo are on **Team Theme**.
+
 ### Leagues and tournaments
 
 **League & Team** is where you say where your team competes, from three places:
@@ -690,11 +718,14 @@ metrics_engine.compute_match_metrics  →  PlayerStats per player
    │                │  ask_engine.ask  (plain English → SQL → answer)
    ▼                ▼
 app.py → report.py (Dashboard), ask.py, history.py, teams.py, operators.py,
-  (Streamlit)  export.py, replay.py, heatmaps.py, league.py, download.py      /  match_stats.py (CLI)
+  (Streamlit)  export.py, replay.py, heatmaps.py, league.py, display.py,     /  match_stats.py (CLI)
+               download.py
 ```
 
 `app.py` is the entry point: it sets up the page's styling, header and
-navigation. `sources.py` is where every page gets its replays: the source
+navigation. `menu.py` lists the pages in their menus and lays the menu out, and
+`display_settings.py` keeps each person's display settings and turns them into
+the CSS laid over the app's own (none for the usual look). `sources.py` is where every page gets its replays: the source
 picked on the Dashboard (or, on your PC, the game's `MatchReplay` folder), each
 match parsed at most once per session. `stats_db.py` is the database, which
 only takes a match when it's confirmed on the Dashboard.

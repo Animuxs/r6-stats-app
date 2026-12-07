@@ -161,6 +161,17 @@ GUIDE: list[Topic] = [
           "CSV files and JSON too. Every table in the app also has an **Export** menu with the same files and a copy "
           "to paste into Google Sheets, Excel or Discord.",
           "export"),
+    Topic("display", "Display & accessibility",
+          ("text size", "font size", "bigger text", "larger text", "smaller text", "too small", "hard to read",
+           "contrast", "high contrast", "colorblind", "color blind", "colourblind", "colour blind", "accessibility",
+           "animations", "reduce motion", "line spacing", "dyslexia", "move the menu", "hide a page", "hide pages",
+           "start page", "centered page", "page width"),
+          "**Display & accessibility** (in the App menu) changes how the app looks for you: text size, high "
+          "contrast, blue and orange for a win and a loss (for red-green colour blindness), plain headings, roomy "
+          "line spacing and animations off; and where things are: the menu along the top or in the sidebar, the "
+          "page width, the assistant's corner, the page the app opens on and the pages you'd rather not see in the "
+          "menu. Or ask me: “make the text bigger”, “turn on high contrast”, “use colorblind colors”.",
+          "display"),
     Topic("theme", "Team Theme",
           ("theme", "colors", "colours", "logo", "appearance", "school colors", "branding", "launch chime",
            "dark mode"),

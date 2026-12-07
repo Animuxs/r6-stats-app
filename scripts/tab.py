@@ -26,7 +26,7 @@ from team_accounts import AccountError
 PAGES = {"dashboard": "report.py", "ask": "ask.py", "charts": "charts.py", "players": "players.py", "history": "history.py", "teams": "teams.py",
          "operators": "operators.py", "matchday": "matchday.py", "board": "team_board.py", "team": "team_hub.py", "league": "league.py", "theme": "appearance.py", "download": "download.py",
          "dock": "dock.py", "replay": "replay.py", "heatmaps": "heatmaps.py",
-         "export": "export.py"}
+         "export": "export.py", "display": "display.py"}
 
 
 def switch_to(tab: str) -> None:

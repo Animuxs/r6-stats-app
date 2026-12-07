@@ -27,6 +27,7 @@ from assistant import Conversation, Reply, starters
 from chart_engine import Chart, ChartSpec
 from chart_view import draw
 from desktop_settings import save_setting, setting
+from menu import MENU
 from question_reports import delete_report, issue_url, load_reports, new_report, save_report
 from session import Session
 from tab import PAGES, switch_to
@@ -37,14 +38,9 @@ _ON, _OPEN, _CHAT, _MEMORY, _PENDING = "assistant_on", "assistant_open", "assist
 _SESSION_REPORTS = "question_reports"  # on the public website, where nothing is kept on disk
 _GO, _REFRESH = "assistant_go", "assistant_refresh"  # after a task: a page to show, or the whole app to draw again
 MAX_MESSAGES = 60  # the oldest go once a chat is longer
-# each page's title (app.py's st.navigation) -> its key in tab.PAGES
-PAGE_KEYS = {"Dashboard": "dashboard", "Ask": "ask", "Charts": "charts", "Match History": "history", "Team Analytics": "teams",
-             "Operator Analytics": "operators", "Match day": "matchday", "Team board": "board", "Team hub": "team",
-             "League & Team": "league", "Team Theme": "theme", "Get the Windows app": "download"}
-_ICONS = {"dashboard": ":material/dashboard:", "ask": ":material/chat:", "charts": ":material/insights:", "history": ":material/history:",
-          "teams": ":material/groups:", "operators": ":material/target:", "matchday": ":material/event:", "board": ":material/dashboard_customize:",
-          "team": ":material/badge:", "league": ":material/emoji_events:", "theme": ":material/palette:",
-          "download": ":material/download:"}
+# each page's title (in the menu) -> its key in tab.PAGES, and its icon
+PAGE_KEYS = {p.title: p.name for pages in MENU.values() for p in pages}
+_ICONS = {p.name: p.icon for pages in MENU.values() for p in pages}
 _FORMATS = {"ratio": "%.2f", "pct": "%.0f%%", "eps": "%d", "count": "%d", "signed": "%+d"}
 
 

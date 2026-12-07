@@ -6,7 +6,8 @@ Pages: report.py (Dashboard: one match's scoreboards), ask.py (plain-English que
 every match), charts.py (any chart of any stat), players.py (a player's profile, or two compared), history.py (every match), teams.py (build a team; season teams), operators.py,
 replay.py and heatmaps.py (the Replays section: rounds played back on the map, trails and heat maps),
 league.py (your league or tournament: Liquipedia events, NECC divisions, or your own; NECC's school
-directory), appearance.py (team colors and logo) and download.py (get the Windows app). The assistant
+directory), appearance.py (team colors and logo), display.py (text size, contrast, colors and where
+things are: display_settings.py) and download.py (get the Windows app). menu.py lays out the menu. The assistant
 (assistant_ui.py) floats in the corner of every page. The sidebar's
 demo season (or ?demo in the address) fills every page with made-up matches (demo_season.py).
 
@@ -23,7 +24,9 @@ import streamlit as st
 import rosters
 from app_info import (APP_NAME, can_dock, is_windows_app, local_server_options, quiet_windows_connection_resets,
                       send_window_command)
+import display_settings
 from branding import render_identity
+from menu import navigation
 from session import Session
 from sources import demo_active, start_demo, stop_demo
 
@@ -45,12 +48,15 @@ if __name__ == "__main__":
 # for `streamlit run app.py`, which starts the server before this script runs
 quiet_windows_connection_resets()
 
-st.set_page_config(page_title=APP_NAME, page_icon=str(Path(__file__).with_name("icon.png")), layout="wide", initial_sidebar_state="collapsed")
+# how this person likes the app to look, and where things are (Display & accessibility)
+_display = display_settings.current()
+st.set_page_config(page_title=APP_NAME, page_icon=str(Path(__file__).with_name("icon.png")), layout="wide",
+                   initial_sidebar_state="expanded" if _display.menu == "sidebar" else "collapsed")
 
 # ---------------------------------------------------------------- styling --
 from presentation import render_styles
 
-render_styles()
+render_styles(_display.css())
 
 from team_runtime import current_team, switch_account
 from team_accounts import AccountError
@@ -69,25 +75,7 @@ if st.query_params.get("view") == "dock":
     page.run()
     st.stop()
 
-# the everyday pages first; the rest in a few menus, so the bar stays short
-page = st.navigation({
-    "": [st.Page("report.py", title="Dashboard", icon=":material/dashboard:", default=True),
-         st.Page("ask.py", title="Ask", icon=":material/chat:"),
-         st.Page("charts.py", title="Charts", icon=":material/insights:")],
-    "Stats": [st.Page("players.py", title="Players", icon=":material/person:"),
-              st.Page("history.py", title="Match History", icon=":material/history:"),
-              st.Page("teams.py", title="Team Analytics", icon=":material/groups:"),
-              st.Page("operators.py", title="Operator Analytics", icon=":material/target:"),
-              st.Page("export.py", title="Export & share", icon=":material/ios_share:")],
-    "Replays": [st.Page("replay.py", title="Round replay", icon=":material/play_circle:"),
-                st.Page("heatmaps.py", title="Heat maps", icon=":material/blur_on:")],
-    "Team": [st.Page("team_board.py", title="Team board", icon=":material/dashboard_customize:"),
-             st.Page("matchday.py", title="Match day", icon=":material/event:"),
-             st.Page("team_hub.py", title="Team hub", icon=":material/badge:"),
-             st.Page("league.py", title="League & Team", icon=":material/emoji_events:"),
-             st.Page("appearance.py", title="Team Theme", icon=":material/palette:")],
-    "App": [st.Page("download.py", title="Get the Windows app", icon=":material/download:")],
-}, position="top")
+page = navigation(_display.start, _display.hidden, _display.menu)  # the menu (menu.py)
 if can_dock():
     with st.sidebar:
         st.caption("Dock the app to the edge of your screen, next to the game or your other apps:")

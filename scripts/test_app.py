@@ -480,6 +480,63 @@ class TestExportPage(unittest.TestCase):
         self.assertTrue(all(row[0] // 1 == (first - date(1899, 12, 30)).days for row in matches))  # Excel's days
 
 
+class TestDisplayPage(unittest.TestCase):
+    """Display & accessibility: each change shows at once, and is kept on this PC for next time."""
+
+    def setUp(self):
+        self.db = Path(tempfile.mkdtemp(dir=_DB_FOLDER)) / "stats.db"
+        patch = mock.patch.object(season_stats, "DEFAULT_DB_PATH", self.db)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @staticmethod
+    def css(at: AppTest) -> str:
+        return next(m.value for m in at.markdown if m.value.startswith("<style>"))
+
+    def saved(self) -> dict:
+        return json.loads((self.db.parent / "display.json").read_text(encoding="utf-8"))
+
+    def open(self, local_visitor: bool = True) -> AppTest:
+        at = run_app(local_visitor=local_visitor)
+        at.switch_page("display.py").run()
+        self.assertFalse(at.exception)
+        return at
+
+    def test_a_change_shows_at_once_and_is_kept(self):
+        at = self.open()
+        self.assertNotIn("font-size:22px", self.css(at))
+        self.assertTrue(at.button(key="display_reset").proto.disabled)  # nothing to put back
+        at.select_slider(key="display_text").set_value("Largest").run()
+        at.radio(key="display_contrast").set_value("High").run()
+        self.assertFalse(at.exception)
+        self.assertIn("html {font-size:22px;}", self.css(at))
+        self.assertIn("--dim:#e3ebf3", self.css(at))
+        self.assertEqual((self.saved()["text"], self.saved()["contrast"]), ("Largest", "High"))
+        self.assertIn("Saved on this computer", at.caption[0].value)
+        at.button(key="display_reset").click().run()
+        self.assertNotIn("font-size:22px", self.css(at))
+        self.assertEqual(self.saved()["text"], "Normal")
+        self.assertEqual(at.select_slider(key="display_text").value, "Normal")
+
+    def test_where_things_are_next_time(self):
+        at = self.open()
+        at.selectbox(key="display_start").set_value("history").run()
+        at.multiselect(key="display_hidden").set_value(["heatmaps"]).run()
+        self.assertEqual((self.saved()["start"], self.saved()["hidden"]), ("history", ["heatmaps"]))
+        at = run_app()  # the next time the app's opened
+        self.assertFalse(at.exception)
+        self.assertEqual(at.title[0].value, "Match History")
+        at.switch_page("heatmaps.py").run()  # out of the menu, still a link away
+        self.assertFalse(at.exception)
+
+    def test_someone_on_another_computer_keeps_them_for_the_visit(self):
+        at = self.open(local_visitor=False)
+        self.assertIn("Kept for this visit", at.caption[0].value)
+        at.toggle(key="display_motion").set_value(False).run()
+        self.assertIn("animation:none", self.css(at))
+        self.assertFalse((self.db.parent / "display.json").exists())  # nothing written on the owner's PC
+
+
 class TestAnalyticsPages(unittest.TestCase):
     """The pages that read the stats database, run as in the Windows app (on this PC)."""
 

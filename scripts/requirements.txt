@@ -1,2 +1,2 @@
-streamlit>=1.52  # a download made only when it's clicked (table_export.py)
+streamlit>=1.55  # a page left out of the menu, still a link away (menu.py)
 pillow>=10.1  # the scoreboard image's fonts (Streamlit installs it too)

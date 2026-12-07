@@ -11,6 +11,8 @@ Simple things the assistant does for you when asked, besides answering:
     goals              "set my K/D goal to 1.2", "set a goal of 60% KOST"
     the app            "show me the tour", "start the demo season", "leave the demo", "clear the chat",
                        "dock left", "undock", "check for updates"
+    how it looks       "make the text bigger", "smaller text", "turn on high contrast", "use colorblind colors",
+                       "turn off animations" (Display & accessibility: display_settings.py)
 
 read() turns a message into what to say and a task (a plain dict, so the chat can keep it), or None when the
 message isn't one of these. The chat panel (assistant_ui.py) carries a task out with run(): straight away when it
@@ -93,6 +95,42 @@ _UPDATES = re.compile(r"\b(check for (an )?updates?|is there an? (update|newer v
                       r"update the app|update (this|the) app|get the (latest|newest) version|(is|am i on) the latest "
                       r"version|newest version|latest version|(get|try|install|download) the beta|is there a beta|"
                       r"beta version)\b")
+
+# how the app looks (display_settings.py): a bigger or smaller text, contrast, colours for colour blindness, motion
+_TEXT = r"(?:text|font|fonts|writing|words|letters|everything)(?: size)?"
+_BIGGER = re.compile(rf"^(?:make |set |turn |change )?(?:the |my |all the )?{_TEXT} (?:a (?:bit|little|lot) |much )?"
+                     rf"(?P<a>bigger|larger|smaller)$|^(?P<b>bigger|larger|smaller) {_TEXT}$|"
+                     rf"^(?P<c>increase|decrease) (?:the )?{_TEXT}$|^zoom (?P<d>in|out)$")
+_OFF = r"(?:turn off|switch off|disable|stop|no more|get rid of|remove)"
+_ON = r"(?:turn on|switch on|enable|use|start|give me|i need|switch to|go to)"
+_CONTRAST = re.compile(rf"^(?:(?P<off>{_OFF}|normal|standard|less|lower)|{_ON})? ?(?:the )?(?:high |higher |more )?"
+                       r"contrast(?: mode)?(?: (?P<off2>off)| on)?$")
+_COLORBLIND = re.compile(rf"^(?:(?P<off>{_OFF})|{_ON})? ?(?:the )?(?:colou?r ?blind(?:ness)?|cvd)(?: friendly| safe|"
+                         r"-friendly|-safe)?(?: colou?rs| mode| palette)?(?: (?P<off2>off)| on)?$")
+_MOTION = re.compile(rf"^(?:(?P<off>{_OFF}|reduce|less|fewer)|{_ON}|more)? ?(?:the |all )?(?:animations?|motion|"
+                     r"transitions?)(?: (?P<off2>off)| on)?$")
+
+
+def _display(text: str) -> tuple[str, dict[str, Any]] | None:
+    """A change to how the app looks, asked for: what to say and the task, or None (for a word on its own too:
+    "contrast" asks what it is)."""
+    if " " not in text:
+        return None
+    if m := _BIGGER.match(text):
+        way = next(g for g in m.groups() if g)
+        bigger = way in ("bigger", "larger", "increase", "in")
+        return (f"Making the text {'bigger' if bigger else 'smaller'}.",
+                {"do": "display", "changes": {"text": 1 if bigger else -1}, "label": "Text size"})
+    for pattern, setting, on, off, said in (
+            (_CONTRAST, "contrast", "High", "Standard", ("Turning on high contrast.", "Back to standard contrast.")),
+            (_COLORBLIND, "results", "Blue and orange", "Green and red",
+             ("Showing a win and a loss in blue and orange, which stay apart for red-green colour blindness.",
+              "Back to green and red for a win and a loss.")),
+            (_MOTION, "motion", True, False, ("Turning animations on.", "Turning animations off."))):
+        if m := pattern.match(text):
+            stop = bool(m.group("off") or m.group("off2"))
+            return said[stop], {"do": "display", "changes": {setting: off if stop else on}, "label": "Display"}
+    return None
 
 
 def _clean(question: str) -> str:
@@ -184,6 +222,8 @@ def read(question: str, db: StatsDB, vocab: Vocab | None, here: str | None = Non
         edge = m.group("edge")
         return (f"Docking the app to the {edge} of your screen." if edge else "Undocking the app.",
                 {"do": "dock" if edge else "undock", "edge": edge, "label": f"Dock {edge}" if edge else "Undock"})
+    if found := _display(text):
+        return found
     if _UPDATES.search(text) and not re.search(r"\b(match|matches|stats|replays?)\b", text):
         return "Checking for a newer version…", {"do": "updates", "label": "Check for updates"}
     if (note := _NOTE.match(_POLITE.sub("", raw).strip())) and (which := _WHICH.fullmatch(fold(note["which"]).strip())):
@@ -323,6 +363,12 @@ def run(task: dict[str, Any], session) -> dict[str, Any]:
                                                 "screen, next to the game.")
             else:
                 send_window_command("dock", edge=task["edge"]) if do == "dock" else send_window_command("undock")
+        elif do == "display":
+            import display_settings
+
+            now = display_settings.adjust(task["changes"])
+            out.update(text=f"Done. Text size: **{now.text}**." if "text" in task["changes"] else "Done.",
+                       rerun=True)
         elif do == "updates":
             out.update(_updates())
         else:

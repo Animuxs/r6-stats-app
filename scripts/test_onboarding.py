@@ -352,6 +352,35 @@ class TestTasks(unittest.TestCase):
         self.assertEqual(assistant_tasks.run({"do": "go", "page": "teams"}, session)["go"], "teams")
         self.assertEqual(assistant_tasks.run({"do": "dock", "edge": "left"}, session)["kind"], "warning")  # not here
 
+    def test_how_the_app_looks(self):
+        cases = {"make the text bigger": {"text": 1}, "bigger text": {"text": 1}, "zoom in": {"text": 1},
+                 "make the font a bit smaller": {"text": -1}, "decrease text size": {"text": -1},
+                 "turn on high contrast": {"contrast": "High"}, "high contrast": {"contrast": "High"},
+                 "turn off high contrast": {"contrast": "Standard"}, "high contrast off": {"contrast": "Standard"},
+                 "use colorblind colours": {"results": "Blue and orange"},
+                 "colour blind mode off": {"results": "Green and red"},
+                 "turn off animations": {"motion": False}, "reduce motion": {"motion": False},
+                 "turn on animations": {"motion": True}}
+        for question, changes in cases.items():
+            with self.subTest(question):
+                task = self.task(question)
+                self.assertEqual((task["do"], task["changes"]), ("display", changes))
+                self.assertFalse(task.get("confirm"))  # done straight away, and undone as easily
+        for question in ("contrast", "what is high contrast", "is there a colorblind mode?", "text"):
+            with self.subTest(question):
+                self.assertIsNone(self.read(question))  # asking about it, not asking for it
+
+    def test_changing_how_it_looks(self):
+        import display_settings
+
+        for patch in (mock.patch.object(st, "session_state", {}),
+                      mock.patch.object(display_settings, "saved_here", return_value=False)):
+            self.enterContext(patch)
+        out = assistant_tasks.run(self.task("make the text bigger"), FakeSession(self.db))
+        self.assertEqual((out["kind"], out["text"], out["rerun"]), ("success", "Done. Text size: **Large**.", True))
+        assistant_tasks.run(self.task("turn off animations"), FakeSession(self.db))
+        self.assertEqual(display_settings.current().changed(), ["text", "motion"])
+
 
 class TestTaskPanel(AppCase):
     """The chat panel doing them, with the demo season."""
@@ -400,6 +429,16 @@ class TestTaskPanel(AppCase):
         at.button(key="welcome_skip").click().run()
         self.assertIsNone(self.ask(at, "clear the chat"))
         self.assertEqual(at.session_state["assistant_chat"], [])
+
+    def test_bigger_text_shows_at_once_and_is_kept(self):
+        at = self.start(windows=False, demo=True)
+        self.ask(at, "make the text a lot bigger")
+        self.ask(at, "use colorblind colours")
+        css = next(m.value for m in at.markdown if m.value.startswith("<style>"))
+        self.assertIn("html {font-size:18px;}", css)
+        self.assertIn("--pos:#6cb4ee", css)
+        saved = json.loads((season_stats.DEFAULT_DB_PATH.parent / "display.json").read_text(encoding="utf-8"))
+        self.assertEqual((saved["text"], saved["results"]), ("Large", "Blue and orange"))
 
     def test_ask_offers_the_tasks_button(self):
         at = self.start(windows=False, demo=True)

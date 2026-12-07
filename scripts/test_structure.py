@@ -18,6 +18,7 @@ import branding
 import season_stats
 import sources
 from session import Session
+from menu import MENU
 from tab import PAGES, Tab
 
 APP = str(Path(__file__).with_name("app.py"))
@@ -176,7 +177,7 @@ class TestTabsTogether(unittest.TestCase):
 
 
 SCRIPTS = Path(__file__).parent
-NAVIGATION = re.findall(r'st\.Page\("(\w+\.py)"', (SCRIPTS / "app.py").read_text(encoding="utf-8"))
+NAVIGATION = [PAGES[p.name] for pages in MENU.values() for p in pages]  # the menu's pages (menu.py)
 # the modules under the Session that keep their own values in st.session_state, and the Session itself
 STATE_OWNERS = {"session.py", "sources.py", "branding.py"}
 # scripts run by hand, not part of the app

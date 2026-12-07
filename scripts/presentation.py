@@ -33,16 +33,16 @@ button[kind="primaryFormSubmit"], button[kind="primaryFormSubmit"]:hover { backg
 .sc-side { display:flex; align-items:center; gap:12px; flex:1 1 0; min-width:0; }
 .sc-logo { width:46px; height:46px; object-fit:contain; flex:none; }
 .sc-you { display:inline-block; margin-top:3px; padding:1px 6px; border:1px solid var(--secondary, var(--accent));
-          color:var(--secondary, var(--accent)); font:700 9px var(--mono); letter-spacing:.1em; border-radius:2px; }
+          color:var(--secondary, var(--accent)); font:700 .5625rem var(--mono); letter-spacing:.1em; border-radius:2px; }
 .score-big { font:600 2.35rem var(--mono); color:var(--accent); }
 .map-pill { display:inline-block; background:#252d2e; color:var(--dim); border-radius:2px;
-            padding:4px 10px; font:10px var(--mono); text-transform:uppercase; border:1px solid var(--border); }
+            padding:4px 10px; font:.625rem var(--mono); text-transform:uppercase; border:1px solid var(--border); }
 .pl-wrap { overflow-x:auto; margin-bottom:22px; border:1px solid var(--border); border-radius:4px; }
 table.pl { width:100%; border-collapse:collapse; font-size:0.84rem; color:var(--text); font-variant-numeric:tabular-nums; }
 table.pl caption { caption-side:top; text-align:left; padding:10px 14px; font-weight:700;
                    font-size:1rem; background:var(--panel); color:var(--text); }
-table.pl .won { color:var(--accent); margin-left:8px; font:10px var(--mono); }
-table.pl th { background:#1b2224; color:var(--dim); font:500 10px var(--mono); text-align:center;
+table.pl .won { color:var(--accent); margin-left:8px; font:.625rem var(--mono); }
+table.pl th { background:#1b2224; color:var(--dim); font:500 .625rem var(--mono); text-align:center;
               padding:9px 8px; white-space:nowrap; border-top:1px solid var(--border); }
 table.pl td { padding:9px 8px; text-align:center; white-space:nowrap; border-top:1px solid #303839; }
 table.pl tr:nth-child(even) td { background:rgba(32,39,41,.72); }
@@ -51,13 +51,13 @@ table.pl td.eps { color:var(--accent); font-weight:800; }
 .pos { color:var(--pos); } .neg { color:var(--neg); }
 table.pl.rounds td.left { text-align:left; }
 .side { display:inline-flex; align-items:center; gap:6px; padding:2px 8px; border:1px solid; border-radius:2px;
-        font:600 10px var(--mono); text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
-.side .ico { font-size:17px; line-height:1; margin:-3px 0; }
+        font:600 .625rem var(--mono); text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
+.side .ico { font-size:1.0625rem; line-height:1; margin:-3px 0; }
 .side.attack { color:var(--atk); border-color:rgba(232,146,74,.45); background:rgba(232,146,74,.1); }
 .side.defense { color:var(--def); border-color:rgba(106,164,221,.45); background:rgba(106,164,221,.1); }
 .side.unknown { color:var(--dim); border-color:var(--border); }
 .win-tag { margin-left:8px; padding:1px 6px; border:1px solid var(--accent); border-radius:2px; color:var(--accent);
-           font:700 9px var(--mono); letter-spacing:.08em; vertical-align:1px; }
+           font:700 .5625rem var(--mono); letter-spacing:.08em; vertical-align:1px; }
 table.pl.rounds td.score { font:600 .9rem var(--mono); color:var(--text); }
 table.pl.rounds td.score span { color:var(--dim); margin:0 3px; }
 table.pl.rounds td.op { font-weight:600; }
@@ -66,14 +66,14 @@ table.pl.rounds td.duel b { font-weight:600; } table.pl.rounds td.duel .attack {
 table.pl.rounds td.duel .defense { color:var(--def); }
 table.pl.rounds tr.missed td { color:var(--dim); font-style:italic; }
 table.pl.matchups td:not(:first-child) { font:600 .9rem var(--mono); }
-table.pl caption .cap-sub { margin-left:10px; color:var(--dim); font:500 11px var(--mono); text-transform:uppercase; letter-spacing:.06em; }
+table.pl caption .cap-sub { margin-left:10px; color:var(--dim); font:500 .6875rem var(--mono); text-transform:uppercase; letter-spacing:.06em; }
 .dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:8px; vertical-align:1px; }
-.dot.alive { background:var(--pos); box-shadow:0 0 6px rgba(134,185,159,.55); }
+.dot.alive { background:var(--pos); box-shadow:0 0 6px color-mix(in srgb,var(--pos) 55%,transparent); }
 .dot.dead { background:var(--neg); }
 .chip { display:inline-block; margin:1px 6px 1px 0; padding:2px 8px; border-radius:10px; border:1px solid var(--border);
         font-size:.76rem; line-height:1.35; color:var(--text); background:rgba(168,184,202,.07); white-space:nowrap; }
-.chip.pos { border-color:rgba(134,185,159,.5); color:var(--pos); background:rgba(134,185,159,.1); }
-.chip.neg { border-color:rgba(225,126,105,.5); color:var(--neg); background:rgba(225,126,105,.1); }
+.chip.pos { border-color:color-mix(in srgb,var(--pos) 50%,transparent); color:var(--pos); background:color-mix(in srgb,var(--pos) 10%,transparent); }
+.chip.neg { border-color:color-mix(in srgb,var(--neg) 50%,transparent); color:var(--neg); background:color-mix(in srgb,var(--neg) 10%,transparent); }
 .none { color:var(--dim); }
 .side-split { display:flex; flex-wrap:wrap; gap:10px; margin:6px 0 14px; }
 .side-card { flex:1 1 260px; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:10px 14px;
@@ -130,6 +130,7 @@ ASSISTANT_CSS = """
 STREAMLIT_CSS = FONT_CSS + TOKENS_CSS + COMPONENT_CSS + STREAMLIT_OVERRIDES + MATCHDAY_CSS + ASSISTANT_CSS
 
 
-def render_styles():
+def render_styles(extra: str = ""):
+    """The app's styles, then `extra` (the display settings' CSS) over them."""
     import streamlit as st
-    st.markdown("<style>" + STREAMLIT_CSS + "</style>", unsafe_allow_html=True)
+    st.markdown("<style>" + STREAMLIT_CSS + extra + "</style>", unsafe_allow_html=True)
