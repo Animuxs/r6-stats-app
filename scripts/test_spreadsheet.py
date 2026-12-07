@@ -57,6 +57,15 @@ class TestWorkbook(unittest.TestCase):
         [_, row] = read(workbook({"S": [{"a": np.int64(7), "b": np.float64(0.25), "c": np.float32(math.inf)}]}))["S"]
         self.assertEqual(row, [7, 0.25])  # infinity, like NaN, is no number
 
+    def test_dates_are_dates(self):
+        from datetime import date, datetime
+
+        book = workbook({"S": [{"Played": datetime(2026, 10, 9, 20, 15), "Day": date(1900, 3, 1)}]})
+        with zipfile.ZipFile(io.BytesIO(book)) as z:
+            cells = ET.fromstring(z.read("xl/worksheets/sheet1.xml")).findall("m:sheetData/m:row/m:c", NS)[2:]
+        # days since 30 December 1899, with a date's number format (style 2: date and time, 3: date)
+        self.assertEqual([(c.get("s"), c.find("m:v", NS).text) for c in cells], [("2", "46304.84375"), ("3", "61")])
+
     def test_text_that_looks_like_a_formula_is_only_text(self):
         evil = ['=HYPERLINK("http://example.com","click")', "+cmd|' /C calc'!A0", "@SUM(A1)"]
         book = workbook({"S": [{"Player": name} for name in evil]})

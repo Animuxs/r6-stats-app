@@ -6,7 +6,7 @@ import unittest
 
 from streamlit.testing.v1 import AppTest
 
-from table_export import DISCORD_LIMIT, file_name, text_table, tsv
+from table_export import DISCORD_LIMIT, as_json, csv_files, file_name, text_table, tsv
 
 ROWS = [{"Player": "Ace", "K": 12, "K/D": 1.5, "Note": "first\tline\nsecond"},
         {"Player": "=EVIL()", "K": -3, "K/D": None, "Note": ""}]
@@ -35,6 +35,19 @@ class TestCopies(unittest.TestCase):
         self.assertEqual(text.count("\n"), shown + 3)  # the fences, the header and its rule
         self.assertEqual(text_table(rows[:shown], DISCORD_LIMIT)[1], shown)
         self.assertLess(text_table(rows, DISCORD_LIMIT - len(text.split("\n")[-2]) - 1)[1], shown)  # as many as fit
+
+    def test_every_table_as_csv_files_or_json(self):
+        import io
+        import json
+        import zipfile
+        from datetime import datetime
+
+        sheets = {"Player totals": ROWS, "Maps": [{"Map": "Bank", "When": datetime(2026, 10, 9, 20, 15)}]}
+        with zipfile.ZipFile(io.BytesIO(csv_files(sheets))) as z:
+            self.assertEqual(z.namelist(), ["Player_totals.csv", "Maps.csv"])
+            self.assertEqual(z.read("Maps.csv").decode().splitlines(), ["Map,When", "Bank,2026-10-09 20:15:00"])
+            self.assertIn("'=EVIL()", z.read("Player_totals.csv").decode())
+        self.assertEqual(json.loads(as_json(sheets))["Maps"], [{"Map": "Bank", "When": "2026-10-09 20:15:00"}])
 
     def test_file_names_any_computer_takes(self):
         self.assertEqual(file_name("Team: Alpha/Beta  map pool"), "Team_Alpha_Beta_map_pool")

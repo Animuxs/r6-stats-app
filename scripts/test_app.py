@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import zipfile
 from collections import Counter
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -434,6 +435,51 @@ def _matches_in(path: Path) -> int:
         return db.summary()["matches"]
 
 
+class TestExportPage(unittest.TestCase):
+    """Export & share, on the demo season."""
+
+    def setUp(self):
+        patch = mock.patch.object(season_stats, "DEFAULT_DB_PATH", Path(tempfile.mkdtemp(dir=_DB_FOLDER)) / "stats.db")
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.at = run_app()
+        self.at.query_params["demo"] = "1"
+        self.at.run()
+        self.at.switch_page("export.py").run()
+        self.assertFalse(self.at.exception)
+
+    def workbook(self) -> dict[str, list[list]]:
+        from test_spreadsheet import read
+
+        files = downloads(self.at)
+        self.assertFalse(self.at.exception)
+        return read(next(data for name, data in files.items() if name.endswith(".xlsx")))
+
+    def test_the_season_in_one_workbook(self):
+        from season_export import SHEETS
+
+        boxes = [c for c in self.at.checkbox if c.key.startswith("export_sheet_")]
+        self.assertEqual([c.value for c in boxes], [s.usual for s in SHEETS])
+        book = self.workbook()
+        self.assertEqual(list(book), [s.name for s in SHEETS if s.usual])
+        self.assertEqual(len(book["Matches"]), 1 + 12)  # the header, and the demo season's matches
+        self.assertTrue(self.at.dataframe)  # a look at the first table
+        for box in self.at.checkbox:
+            if box.key.startswith("export_sheet_"):
+                box.uncheck()
+        self.at.run()
+        self.assertTrue(all(b.proto.disabled for b in self.at.get("download_button")))
+        self.assertIn("Tick a table to export.", [c.value for c in self.at.caption])
+
+    def test_only_the_days_picked(self):
+        when = self.at.date_input[0]
+        first = when.value[0]
+        when.set_value((first, first)).run()
+        matches = self.workbook()["Matches"][1:]
+        self.assertTrue(0 < len(matches) < 12)
+        self.assertTrue(all(row[0] // 1 == (first - date(1899, 12, 30)).days for row in matches))  # Excel's days
+
+
 class TestAnalyticsPages(unittest.TestCase):
     """The pages that read the stats database, run as in the Windows app (on this PC)."""
 
@@ -444,7 +490,7 @@ class TestAnalyticsPages(unittest.TestCase):
 
     def test_pages_without_matches_say_where_to_start(self):
         at = run_app()
-        for page in ("ask.py", "history.py", "operators.py", "teams.py", "league.py", "appearance.py"):
+        for page in ("ask.py", "history.py", "operators.py", "teams.py", "export.py", "league.py", "appearance.py"):
             with self.subTest(page=page):
                 at.switch_page(page).run()
                 self.assertFalse(at.exception)

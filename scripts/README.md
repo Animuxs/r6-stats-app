@@ -234,6 +234,8 @@ Dashboard:
   tournament, stage and map buttons keep it to those matches), or picks and site win
   rates for every player in **This match** (the Dashboard's match, or your
   newest one).
+- **Export & share**: the season, or the matches you pick, as one Excel
+  workbook, CSV files or JSON (see *Sharing your stats* below).
 - **Replays > Round replay**: a match's rounds played back on the map, from
   Year 11 replays and newer. Every player is a dot with a number (1-5) and a
   dotted trail: your team in cool colours as circles, the other team in warm
@@ -392,6 +394,33 @@ On Ask, a task gets the same button.
 
 ### Sharing your stats: Excel, Google Sheets, Discord
 
+**Export & share** (under Stats) puts the season in one file for your team or
+your own spreadsheet. Pick the matches (match type, league or tournament,
+stage, map, and the days they were played), tick the tables, and download:
+
+- **Excel workbook**: a sheet for each table you ticked.
+  - *Matches*: date, map, match type, stage, league, the teams, the score and
+    your result.
+  - *Player totals*: every player's record, EPS, K/D, KOST, entries, clutches
+    and the rest over those matches.
+  - *Player lines*: every player's scoreboard line in every match.
+  - *Maps*: how often each was played, and your record and attack and defense
+    round win % on it.
+  - *Operators*: every player's rounds on each operator and side.
+  - *Round by round* (off unless you tick it, as it's the biggest): one row
+    per player per round, with side, operator, site and what they did.
+- **CSV files**: the same tables, a CSV file each, in one zip.
+- **JSON**: every table in one file, for your own scripts.
+
+The numbers are worked out the same way as Ask, Charts and the scoreboard, so
+the sheet and the app always agree. Dates are real dates in the workbook, so
+you can sort and filter by them. A table can be looked at before you export it,
+and copied on its own. To keep a sheet of your own up to date: in Google
+Sheets, *File > Import > Upload* the new workbook and choose *Replace
+spreadsheet* (or *Insert new sheet(s)*); in Excel, save each export over the
+last one and read it with *Data > Get Data > From File > From Excel Workbook*,
+so *Refresh All* picks up the newest numbers.
+
 Every table (Match History, Team Analytics, the map pool, Ask's answers, a
 chart's numbers) has an **Export** menu:
 
@@ -408,8 +437,8 @@ chart's numbers) has an **Export** menu:
 Nothing is uploaded anywhere: the files are made on your computer when you click.
 Text that starts like a formula (a gamertag such as `=HYPERLINK(...)`) stays text
 in every file and copy, so opening a teammate's export can't run anything.
-Everything is made by `spreadsheet.py` (standard library only, no Excel needed)
-and `table_export.py`.
+Everything is made by `spreadsheet.py` (standard library only, no Excel needed),
+`table_export.py` and, for Export & share, `season_export.py`.
 
 ### Leagues and tournaments
 
@@ -661,7 +690,7 @@ metrics_engine.compute_match_metrics  →  PlayerStats per player
    │                │  ask_engine.ask  (plain English → SQL → answer)
    ▼                ▼
 app.py → report.py (Dashboard), ask.py, history.py, teams.py, operators.py,
-  (Streamlit)  replay.py, heatmaps.py, league.py, download.py      /  match_stats.py (CLI)
+  (Streamlit)  export.py, replay.py, heatmaps.py, league.py, download.py      /  match_stats.py (CLI)
 ```
 
 `app.py` is the entry point: it sets up the page's styling, header and
@@ -693,7 +722,8 @@ The tabs are one program on one shared session:
 `ask_engine.py` reads a question into a query (whose stats, which ones, which
 filters, what kind of answer), runs it with every value passed as a query
 parameter, and writes the answer; it also works out Build a team and the
-all-matches operator table. `app_info.py` holds the app name, version and
+all-matches operator table; `season_export.py` uses its SQL for the tables
+Export & share puts in a workbook (`spreadsheet.py`). `app_info.py` holds the app name, version and
 download links, and tells whether it's running as the public website, the
 Windows app (`desktop/launcher.py`), or from a source checkout.
 

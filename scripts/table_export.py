@@ -10,8 +10,11 @@ only made when their button is clicked.
 
 from __future__ import annotations
 
+import json
 import math
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
+from io import BytesIO
 from typing import Any
 
 import streamlit as st
@@ -74,6 +77,20 @@ def file_name(name: str) -> str:
     """A name a file can have on any computer: letters, digits, spaces, dashes and underscores."""
     kept = "".join(c if c.isalnum() or c in " -_" else " " for c in name)
     return "_".join(kept.split()) or "r6_stats"
+
+
+def csv_files(sheets: Mapping[str, Rows]) -> bytes:
+    """Tables as CSV files in one zip, a file each, named after them."""
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, rows in sheets.items():
+            z.writestr(f"{file_name(name)}.csv", rows_csv(list(rows)))
+    return out.getvalue()
+
+
+def as_json(sheets: Mapping[str, Rows]) -> bytes:
+    """Tables as one JSON file, {name: rows}; a date as "YYYY-MM-DD HH:MM:SS", as the app keeps them."""
+    return json.dumps(dict(sheets), default=str, ensure_ascii=False, indent=1).encode("utf-8")
 
 
 def export_menu(rows: Rows | Callable[[], Rows], name: str, *, key: str, sheet: str | None = None,

@@ -71,7 +71,7 @@ GUIDE: list[Topic] = [
           "**Charts** draws any stat any way. Type what you want to see, like “my K/D over time vs Sacri”, "
           "“pie of the operators I play”, “heatmap of win rate by map and side” or “scatter K/D vs KOST for every "
           "player”, or pick the chart, stat, grouping, players and filters from the menus. Lines, areas, bars, "
-          "stacked bars, pies, scatters, heatmaps, histograms and box plots, with the numbers as a CSV. Turn on "
+          "stacked bars, pies, scatters, heatmaps, histograms and box plots, with the numbers to export. Turn on "
           "**Advanced** for every stat (post-plant, retakes, man down and more), per match or per round, a stat of "
           "your own (kills minus deaths), any round (the score, the opening duel, the plant, round numbers), "
           "periods side by side, and lines across, trend lines, values and colors. You can also just ask me for a "
@@ -152,6 +152,15 @@ GUIDE: list[Topic] = [
           "**League & Team** is where you say which league or tournament you play in and which team is yours. "
           "A NECC team comes with its roster, colors and logo, so the app sets itself up with nothing typed.",
           "league"),
+    Topic("export", "Export & share",
+          ("export", "excel", "google sheets", "google sheet", "spreadsheet", "spreadsheets", "sheets", "csv", "xlsx",
+           "share my stats", "share stats", "send my stats", "copy to discord", "paste into discord"),
+          "**Export & share** puts your season, or the matches you pick (type, league, stage, map, dates), in one "
+          "**Excel workbook** with a sheet for each table: matches, player totals, every player's line in each match, "
+          "maps, operators and, if you want it, every round. It opens in Excel and Google Sheets (*File > Import*). "
+          "CSV files and JSON too. Every table in the app also has an **Export** menu with the same files and a copy "
+          "to paste into Google Sheets, Excel or Discord.",
+          "export"),
     Topic("theme", "Team Theme",
           ("theme", "colors", "colours", "logo", "appearance", "school colors", "branding", "launch chime",
            "dark mode"),

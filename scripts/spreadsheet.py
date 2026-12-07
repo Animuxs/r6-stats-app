@@ -2,7 +2,7 @@
 spreadsheet.py
 ==============
 Tables as an Excel workbook (.xlsx) with nothing to install: one sheet per table, its header bold and frozen,
-filters on every column, columns sized to fit, numbers as numbers. Excel, Google Sheets (File > Import, or open it
+filters on every column, columns sized to fit, numbers as numbers and dates as dates. Excel, Google Sheets (File > Import, or open it
 from Drive), LibreOffice and Numbers all open it. Text is stored as text, never as a formula, so a gamertag like
 "=HYPERLINK(...)" can't run anything when a teammate opens the file.
 
@@ -19,6 +19,7 @@ import numbers
 import re
 import zipfile
 from collections.abc import Mapping, Sequence
+from datetime import date, datetime
 from typing import Any
 
 MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -29,6 +30,7 @@ _NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff￾￿]")
 _NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 _REL_NS = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 _HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+_EPOCH = datetime(1899, 12, 30)  # a spreadsheet's day 0: dates are days since then
 
 _STYLES = (f'{_HEAD}<styleSheet {_NS}>'
            '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'
@@ -37,8 +39,10 @@ _STYLES = (f'{_HEAD}<styleSheet {_NS}>'
            '<fill><patternFill patternType="gray125"/></fill></fills>'
            '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-           '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-           '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
+           '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+           '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+           '<xf numFmtId="22" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'  # date and time
+           '<xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'  # date
            '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
            '</styleSheet>')
 
@@ -82,6 +86,11 @@ def _cell(ref: str, value: Any, style: str = "") -> str:
         return ""
     if isinstance(value, bool):
         return f'<c r="{ref}"{style} t="b"><v>{int(value)}</v></c>'
+    if isinstance(value, datetime):  # local time, as played: a time zone would only move it
+        days = (value.replace(tzinfo=None) - _EPOCH).total_seconds() / 86400
+        return f'<c r="{ref}" s="2"><v>{days!r}</v></c>'
+    if isinstance(value, date):
+        return f'<c r="{ref}" s="3"><v>{(value - _EPOCH.date()).days}</v></c>'
     if isinstance(value, numbers.Integral):  # numpy's too
         return f'<c r="{ref}"{style}><v>{int(value)}</v></c>'
     if isinstance(value, numbers.Real):
@@ -91,7 +100,7 @@ def _cell(ref: str, value: Any, style: str = "") -> str:
 
 def _width(values: list[Any]) -> int:
     """A column wide enough for its longest value (within reason), in characters."""
-    longest = max((len(str(v)) for v in values if v is not None), default=0)
+    longest = max((16 if isinstance(v, datetime) else len(str(v)) for v in values if v is not None), default=0)
     return min(max(longest + 2, 8), 50)
 
 
