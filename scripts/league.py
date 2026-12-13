@@ -431,7 +431,7 @@ def necc_directory() -> None:
             st.caption("This snapshot has team registrations, not players: add your players' usernames under "
                        "**Track your players** above.")
         if team.get("division"):
-            st.caption(f"Placement group: {team['division']}")
+            st.caption(f"Placement group: {md(team['division'])}")
 
 
 class LeagueTab(Tab):
