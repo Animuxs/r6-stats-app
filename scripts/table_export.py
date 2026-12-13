@@ -82,7 +82,8 @@ def chat_message(words: str, tables: Mapping[str, Rows], limit: int = DISCORD_LI
         if not rows:
             continue
         heading, more = f"\n**{name}**\n", f"\n…and {len(rows):,} more rows"  # the most `more` can be
-        table, fits = text_table(rows, limit - len(text) - len(heading) - len(more))
+        room = limit - len(text) - len(heading) - len(more)
+        table, fits = text_table(rows, room) if room > 0 else ("", 0)
         if not fits:
             break
         text += heading + table + (f"\n…and {len(rows) - fits:,} more rows" if fits < len(rows) else "")

@@ -26,8 +26,7 @@ from matchday_data import head_to_head
 from metrics_engine import (
     PRO_LEAGUE_COLUMNS, SIDE_ICONS, SIDE_NAMES, compute_match_metrics, kills_between, match_sheets,
     pro_league_rows, opening_duel_label, opening_duels, round_player_rows, round_rows, rounds_text, rows_csv,
-    scoreboard_rows,
-    running_scores, scoreboard_text, side_split, team_side, win_condition_label,
+    running_scores, scoreboard_rows, scoreboard_text, side_split, team_side, win_condition_label,
 )
 from ask_engine import named_team
 from branding import current_theme

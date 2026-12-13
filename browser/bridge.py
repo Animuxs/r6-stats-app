@@ -107,7 +107,8 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                 from season_export import SHEETS, SeasonExport
                 from spreadsheet import workbook
 
-                names = args.get("sheets") or [s.name for s in SHEETS if s.usual]
+                asked = args.get("sheets")
+                names = asked if isinstance(asked, list) and asked else [s.name for s in SHEETS if s.usual]
                 sheets = SeasonExport(db, None, db.me()).sheets([str(n) for n in names][:len(SHEETS)])
                 result = {"xlsx": base64.b64encode(workbook(sheets)).decode("ascii")}
             elif action == "ask":

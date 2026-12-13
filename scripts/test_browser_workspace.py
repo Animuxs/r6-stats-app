@@ -105,6 +105,7 @@ class TestBrowserWorkspace(unittest.TestCase):
             self.assertIn(f'name="{name}"', season)
         self.assertNotIn("Round by round", season)  # the biggest sheet, only when asked for
         self.assertIn('name="Round by round"', sheets(self.run_engine("export", sheets=["Round by round"])["xlsx"]))
+        self.assertIn('name="Matches"', sheets(self.run_engine("export", sheets="Matches")["xlsx"]))  # not a list: the usual
         match = sheets(bridge.match_workbook(json.dumps(self.entry["data"])))
         for name in ("Scoreboard", "Rounds", "Round by round"):
             self.assertIn(f'name="{name}"', match)
