@@ -571,8 +571,11 @@ class TestPrivacyPage(unittest.TestCase):
         self.assertIs(settings["offline"], True)
         # the next time the Windows app's opened: no page goes online
         tried = []
+        real_connect = socket.socket.connect
 
-        def connect(_socket, address):
+        def connect(sock, address):
+            if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1", "localhost"):
+                return real_connect(sock, address)  # this PC itself: Windows' event loop starts this way
             tried.append(address)
             raise OSError("offline")
 
