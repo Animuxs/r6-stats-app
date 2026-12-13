@@ -50,8 +50,8 @@ class MatchdayWorkspace:
                 when = datetime.fromisoformat(fields["when"]).replace(tzinfo=None)  # the clock time: its label says where
             except ValueError as exc:
                 raise ValueError("A fixture has an invalid date or time.") from exc
-            if when.year not in YEARS:  # a calendar couldn't hold it, and no match is planned that far off
-                raise ValueError("A fixture has an invalid date or time.")
+            if when.year not in YEARS:  # no match is planned that far off, and a calendar couldn't hold it: left out,
+                continue                # so a backup or team schedule an older version saved still opens
             fields["when"] = when.isoformat(timespec="seconds")  # one form, so the fixtures sort by it
             seen.add(fields["id"])
             clean.append(fields)

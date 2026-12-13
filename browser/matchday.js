@@ -6,7 +6,7 @@
   let recent=[], revision=0;
   function plan(){return ctx.state().matchday ||= ctx.isDemo()?structuredClone(R6.matchdayDemo):{fixtures:[],availability:{},notes:""};}
   function roster(){return [...new Set(Object.values(ctx.state().teams||{}).flat())];}
-  // the years matchday_data.YEARS allows: the date picker offers no others, and a calendar can't hold year 9999
+  // the years matchday_data.YEARS keeps (it leaves out the others): a calendar can't hold year 9999
   function inYears(when){const year=/^(\d{4})-/.exec(when);return Boolean(year)&&Number(year[1])>=2000&&Number(year[1])<=2100;}
   function validate(value){
     if(!value || !Array.isArray(value.fixtures) || value.fixtures.length>200 || !value.availability || typeof value.availability!=="object" || typeof value.notes!=="string" || value.notes.length>10000)throw Error("Invalid match-day backup.");

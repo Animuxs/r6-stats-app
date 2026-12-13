@@ -25,9 +25,7 @@ class TestMatchday(unittest.TestCase):
 
     def test_bad_backups_are_rejected(self):
         for value in ({"fixtures": "oops"}, {"notes": 1}, {"availability": {"Player": "guessed"}},
-                      {"fixtures": [{"id": "x", "opponent": "Opponent", "when": "invalid"}]},
-                      {"fixtures": [{"id": "x", "opponent": "Opponent", "when": "9999-12-31T23:30:00"}]},  # no calendar
-                      {"fixtures": [{"id": "x", "opponent": "Opponent", "when": "0001-01-01T00:30:00"}]}):
+                      {"fixtures": [{"id": "x", "opponent": "Opponent", "when": "invalid"}]}):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 MatchdayWorkspace.from_dict(value)
         value = demo_workspace().to_dict()
@@ -44,6 +42,10 @@ class TestMatchday(unittest.TestCase):
         self.assertEqual([f["when"] for f in workspace.fixtures],  # the clock time, its label saying where
                          ["2026-12-20T19:00:00", "2026-12-18T19:00:00", "2026-12-16T00:00:00", "2026-12-17T19:00:00"])
         self.assertTrue(calendar_file(workspace.fixtures).startswith("BEGIN:VCALENDAR"))
+        far = MatchdayWorkspace.from_dict({"fixtures": [  # years a calendar can't hold: left out, the rest kept
+            {"id": "far", "opponent": "x", "when": "9999-12-31T23:30:00"}, {"id": "past", "opponent": "x", "when": "0001-01-01"},
+            {"id": "ok", "opponent": "x", "when": "2026-12-15T19:00:00"}]})
+        self.assertEqual([f["id"] for f in far.fixtures], ["ok"])
 
     def test_the_fixtures_as_a_calendar_file(self):
         fixtures = demo_workspace(date(2026, 12, 13)).upcoming(date(2026, 12, 13))
