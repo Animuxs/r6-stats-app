@@ -6,13 +6,17 @@ from uuid import uuid4
 import streamlit as st
 
 from ask_engine import opponent_names
+from branding import current_theme
 from matchday_data import (AVAILABILITY, KINDS, MatchdayWorkspace, calendar_file, fixture_when, fixture_zone,
                            team_post)
+from scoreboard_image import table_png
 from scouting import Scout, scout
 from spreadsheet import MIME, workbook
 from tab import Tab
 from table_export import DISCORD_LIMIT, chat_message, file_name
 from ui import md
+
+VETO_PERCENTS = ("Rounds won %", "Attack %", "Defense %")
 
 
 class MatchdayTab(Tab):
@@ -156,7 +160,7 @@ class MatchdayTab(Tab):
         if report.veto_advice:
             st.markdown(md(report.veto_advice))
         percent = {c: st.column_config.ProgressColumn(c, format="%d%%", min_value=0, max_value=100)
-                   for c in ("Rounds won %", "Attack %", "Defense %")}
+                   for c in VETO_PERCENTS}
         st.dataframe(report.veto, hide_index=True, column_config=percent)
         need = min(3, players)  # as scouting.scout counts a team's matches
         whose = (f"{md(team)}'s matches" + (f", with {need} or more of them on one side" if need > 1 else "")
@@ -166,13 +170,23 @@ class MatchdayTab(Tab):
 
     @staticmethod
     def share(report: Scout) -> None:
-        """The report out to the team: every table in one workbook, or the gist pasted into Discord."""
-        menu = st.popover("Share this report", icon=":material/ios_share:", help="Excel, Google Sheets or Discord")
+        """The report out to the team: every table in one workbook, the veto plan as a picture, or the gist pasted
+        into Discord."""
+        menu = st.popover("Share this report", icon=":material/ios_share:", help="Excel, Google Sheets, a picture or Discord")
         sheets = report.sheets()
         menu.download_button("Excel workbook (.xlsx)", lambda: workbook(sheets), mime=MIME,
                              file_name=f"{file_name(f'scouting {report.opponent}')}.xlsx", icon=":material/table_view:",
                              width="stretch", key="scout_xlsx", on_click="ignore",
                              help="A sheet for each table, for Excel, Google Sheets (File > Import), LibreOffice and Numbers")
+        if report.veto:
+            # drawn only when it's downloaded; the theme read now, as that runs outside this page's run
+            lines = [report.veto_advice, f"Vs them: your record against {report.opponent} on that map."]
+            accent = current_theme()["primary"]
+            menu.download_button("Map veto picture (.png)", lambda: table_png(f"Map veto vs {report.opponent}", lines,
+                                                                               report.veto, accent, VETO_PERCENTS),
+                                 mime="image/png", file_name=f"{file_name(f'map veto {report.opponent}')}.png",
+                                 icon=":material/image:", width="stretch", key="scout_veto_png", on_click="ignore",
+                                 help="The map veto plan as a picture, in your Team Theme's color, to post in a team chat")
         menu.caption("**Paste into Discord** or a team chat: copy this (the icon at its corner).")
         words = "\n".join(filter(None, [f"**Scouting {report.opponent}**", report.headline, report.veto_advice]))
         menu.code(chat_message(words, sheets), language=None, height=160)

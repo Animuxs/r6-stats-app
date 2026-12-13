@@ -139,7 +139,7 @@ GUIDE: list[Topic] = [
           "opponent** there shows every meeting with a team you've played, the maps, who on your "
           "side does best against them and their players your stats have, and a **Map veto**: the map to pick and "
           "the one to ban, from your team's map pool. **Share this report** sends it to the "
-          "team as a workbook or one Discord message. The panel on the right of every page shows what's next, "
+          "team as a workbook, a picture of the map veto or one Discord message. The panel on the right of every page shows what's next, "
           "with your record against each opponent.",
           "matchday"),
     Topic("board", "Team board",

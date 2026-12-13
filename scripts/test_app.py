@@ -426,8 +426,9 @@ class TestDemoSeason(unittest.TestCase):
         self.assertEqual(at.selectbox(key="scout_opponent").value, "Metro Tech")  # the demo schedule's next
         self.assertTrue(any(m.value.startswith("2 meetings with Metro Tech: ") for m in at.markdown))
         # ...to send to the team: a workbook, and the gist for Discord
-        self.assertIn("Excel workbook (.xlsx)", [b.proto.label for b in at.get("download_button")])
-        self.assertIn("Add to calendar (.ics)", [b.proto.label for b in at.get("download_button")])
+        downloads = [b.proto.label for b in at.get("download_button")]
+        for label in ("Excel workbook (.xlsx)", "Map veto picture (.png)", "Add to calendar (.ics)"):
+            self.assertIn(label, downloads)
         self.assertTrue(any(c.value.startswith("**Lakeside Varsity vs Metro Tech**: ") for c in at.code))  # the plan
         message = next(c.value for c in at.code if c.value.startswith("**Scouting Metro Tech**\n2 meetings"))
         self.assertIn("**Maps**\n```", message)
