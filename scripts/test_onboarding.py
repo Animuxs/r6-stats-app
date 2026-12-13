@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -251,6 +252,16 @@ class TestWelcome(AppCase):
         self.assertEqual(welcome.whats_new("1.10.0-beta.3"), welcome.whats_new("1.10.2"))
         self.assertIn("fixes a few things", welcome.whats_new_text("0.1.0"))
 
+    def test_the_news_and_tour_name_pages_that_are_there(self):
+        from menu import TITLES
+        told = " ".join(line for _, lines in welcome.WHATS_NEW.values() for line in lines)
+        told += " ".join(text for _, _, text in welcome.TOUR)
+        pages = {"Export & share", "Display & accessibility", "Sync & devices", "Privacy & offline", "Team Analytics"}
+        bold = set(re.findall(r"\*\*([^*]+)\*\*", told))
+        for page in pages:
+            self.assertIn(page, bold)  # told about
+            self.assertIn(page, TITLES.values())  # and in the menu by that name
+
 
 # ------------------------------------------------------------------ tasks --
 
@@ -285,6 +296,11 @@ class TestTasks(unittest.TestCase):
         self.assertIsNotNone(found, question)
         self.assertIsNotNone(found[1], f"{question}: {found[0]}")
         return found[1]
+
+    def test_what_the_news_says_the_assistant_does_it_does(self):
+        line = next(line for line in welcome.WHATS_NEW["1.11"][1] if line.startswith("**The assistant"))
+        for question in re.findall(r"“([^”]+)”", line):
+            self.task(question)
 
     def test_moving_around_is_done_straight_away(self):
         cases = {"open my last match": "open_match", "show me the tour": "tour", "Start the demo season": "demo",

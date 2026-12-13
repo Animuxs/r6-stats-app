@@ -26,6 +26,21 @@ _OPEN, _STEP, _SEEN = "welcome_open", "welcome_step", "welcome_version"
 # What's new in each version (its first two numbers), newest first: a title and a few lines. A version without an
 # entry (a fix) shows nothing.
 WHATS_NEW: dict[str, tuple[str, list[str]]] = {
+    "1.11": ("Your stats on every PC, out to any spreadsheet, and the app the way you read best", [
+        "**Sync & devices**: pick a folder in your own OneDrive, Google Drive, Dropbox or iCloud, and every PC you "
+        "use the app on keeps one collection of matches, notes, teams and goals. It's encrypted with a passphrase "
+        "you choose, so the cloud drive (and the developers) can't read it. No account with us.",
+        "**Export & share**: the season as one Excel workbook (a sheet each for matches, players, maps, operators "
+        "and rounds), CSV files or JSON. Every table has an **Export** button too: Excel, CSV, or copied to paste "
+        "into Google Sheets or lined up in Discord.",
+        "**Display & accessibility**: bigger text, high contrast, blue and orange for a win and a loss (for "
+        "red-green colour blindness), plain headings, roomier lines, no animations, a centered page, the menu in "
+        "the sidebar, the page the app opens on, and pages you don't use taken out of the menu.",
+        "**Privacy & offline**: what the app keeps and where, and an offline mode where nothing goes online at all.",
+        "**Any email for a team login**: school, personal or work, for any league or none.",
+        "**The assistant does more**: “make the text bigger”, “turn on high contrast”, “use colorblind colors”, "
+        "“turn off animations”, “go offline”.",
+    ]),
     "1.10": ("Opening duels, clutches and an assistant that does things for you", [
         "**The assistant does simple tasks**: “open my last match”, “mark my last match as a scrim”, “add a note "
         "to my last match: …”, “take me to Team Analytics”, “set my K/D goal to 1.2”. Ask it “what can you do?”",
@@ -66,10 +81,15 @@ TOUR: list[tuple[str, str, str]] = [
      "- **Ask**: questions in plain English, like “my K/D on Bank” or “who's our best entry?”\n"
      "- **Match History**: every match, with its type, stage and notes\n"
      "- **Players** and **Team Analytics**: form, maps, operators, opening duels and clutches\n"
-     "- **Charts** and the **Replays** pages: any stat over time, and rounds played back on the map"),
+     "- **Charts** and the **Replays** pages: any stat over time, and rounds played back on the map\n"
+     "- **Export & share**: the season as an Excel workbook for Google Sheets or Excel, or a table for Discord"),
     (":material/groups:", "Set up your team",
      "Save your team on **Team Analytics** to see its season, and pick your league on **League & Team** for its "
      "schedule and your team's colors. **Match day** keeps your next match in the corner."),
+    (":material/tune:", "Make it yours",
+     "**Display & accessibility** sets the text size, contrast, colors and where things are. **Sync & devices** "
+     "keeps one collection of matches on every PC you use, through your own cloud drive, encrypted with your "
+     "passphrase. **Privacy & offline** shows what's kept where, and turns everything online off."),
     (":material/forum:", "Ask the assistant",
      "The **Assistant** button in the corner answers questions about your matches, explains stats, and does "
      "simple tasks for you: “open my last match”, “mark my last match as a scrim”, “take me to Match History”.\n\n"
