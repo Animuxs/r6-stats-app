@@ -1116,6 +1116,9 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(shares["Ash"], round(100 * 2 / 3, 1))
         self.assertTrue(shares.isna()["Jäger"])  # never in one on Jäger: blank
         self.assertTrue(any("**Opening duel %**" in c.value for c in at.caption))
+        exported = next(c.value for c in at.code if c.value.startswith("Operator\tSide\t"))  # ready for a sheet
+        self.assertIn("\nAsh\t⚔\ufe0e Attack\t", exported)
+        self.assertIn("Excel workbook (.xlsx)", [b.proto.label for b in at.get("download_button")])
 
     def test_operators_over_the_matches_picked(self):
         from metrics_engine import compute_match_metrics
@@ -1156,6 +1159,7 @@ class TestAnalyticsPages(unittest.TestCase):
         picks = {r["Operator"]: r["Picks"] for r in at.dataframe[0].value.to_dict("records")}
         self.assertEqual(picks, Counter(op for rnd in SAMPLE_MATCH["rounds"] for op in rnd["operators"].values()))
         self.assertEqual(sum(picks.values()), len(SAMPLE_MATCH["rounds"]) * len(TEAM0 + TEAM1))
+        self.assertIn("Excel workbook (.xlsx)", [b.proto.label for b in at.get("download_button")])
         from sample_data import ATTACK_OPS, DEFENSE_OPS
 
         sides = {r["Operator"]: r["Side"] for r in at.dataframe[0].value.to_dict("records")}

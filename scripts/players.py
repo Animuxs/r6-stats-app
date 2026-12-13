@@ -8,12 +8,13 @@ from __future__ import annotations
 import streamlit as st
 
 import match_types
-from ask_engine import METRICS, fmt
+from ask_engine import METRICS, fmt, table_value
 from branding import current_theme
 from player_profile import GOAL_MATCHES, GOAL_STATS, HEADLINE, comparison, form_trend, goal_progress, profile, shared, verdict
 from scoreboard_image import player_card_png
 from session import Session
 from tab import Tab
+from table_export import export_menu
 from ui import md
 
 NOBODY = "\x00nobody"  # "Compare with": no one (a username can't be this)
@@ -96,8 +97,10 @@ class PlayersTab(Tab):
         card = player_card_png(p.name, f"{matches} · {rounds}{also}",
                                [(METRICS[k].label, p.show(k)) for k in HEADLINE],
                                [(b["label"], b["value"]) for b in p.bests], current_theme()["primary"])
-        st.download_button("⬇ Player card", card, file_name=f"{p.key}_player_card.png", mime="image/png",
-                           help="This profile as a picture, in your Team Theme's color, to post in a team chat.")
+        row = st.container(horizontal=True)  # side by side, wrapping on a phone
+        row.download_button("⬇ Player card", card, file_name=f"{p.key}_player_card.png", mime="image/png",
+                            help="This profile as a picture, in your Team Theme's color, to post in a team chat.")
+        self.export(p, row)
         # the rest in tabs, so the page stays short: form first, the deep dives a click away
         form, bests, play, rivals = st.tabs(["Form", "Bests & goals", "Maps & operators", "Opponents"])
         with form:
@@ -144,6 +147,16 @@ class PlayersTab(Tab):
             else:
                 st.caption("No teams with names of their own yet: custom and league matches name them.")
         st.page_link("charts.py", label="Chart any of these over time on Charts", icon=":material/insights:")
+
+    @staticmethod
+    def export(p, where) -> None:
+        """The profile as tables, to keep or send: its numbers, then form, maps, operators and opponents, a sheet
+        each in the workbook."""
+        numbers = [{"Stat": METRICS[k].label, "Value": table_value(p.stats.get(k), METRICS[k].kind)} for k in HEADLINE]
+        more = {"Recent form": [{k: v for k, v in r.items() if k != "match_id"} for r in p.form],
+                "Maps": p.maps, "Operators": p.operators, "Opponents": p.opponents}
+        export_menu(numbers, f"{p.name} profile", key="player_export", sheet="Profile", where=where,
+                    label="Export stats", extra={name: rows for name, rows in more.items() if rows})
 
     @staticmethod
     def bests(p) -> None:

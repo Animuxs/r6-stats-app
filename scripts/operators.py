@@ -11,6 +11,7 @@ from ask_engine import operator_table
 from metrics_engine import side_label
 from operator_stats import match_operator_rows
 from tab import Tab
+from table_export import export_menu
 from ui import md
 
 ALL, THIS = "All matches", "This match"
@@ -24,6 +25,8 @@ def this_match(match: dict) -> None:
         return
     st.caption(f"{match.get('map', 'Current match')} · {len(match.get('rounds', []))} rounds · every player")
     st.dataframe(rows, hide_index=True)
+    export_menu(rows, f"{match.get('map') or 'match'} operators", key="match_operators_export", sheet="Operators",
+                extra={"Sites": site_rows} if site_rows else None)
     st.subheader("Site performance")
     st.dataframe(site_rows, hide_index=True)
 
@@ -96,6 +99,7 @@ class OperatorsTab(Tab):
             "Round win %": pct, "Headshot %": pct, "Opening duel %": pct,
             "K/D": st.column_config.NumberColumn(format="%.2f"), "KPR": st.column_config.NumberColumn(format="%.2f"),
         })
+        export_menu(table, f"{players[player]} operators", key="operators_export", sheet="Operators")
 
 
 OperatorsTab().run()

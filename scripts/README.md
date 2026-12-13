@@ -95,7 +95,8 @@ round-by-round section:
   post in a team chat).
 
 Operator Analytics also shows which side each operator is played on, and how
-often the player wins the opening duel on each one.
+often the player wins the opening duel on each one. Its **Export** menu takes the
+table to Excel, a CSV, a sheet or Discord, like every table in the app.
 
 Opening a match adds nothing to your stats. Below the scoreboards, **Add to your
 stats** is the only way in: pick the players whose stats to keep from that
@@ -133,7 +134,9 @@ Dashboard:
   on a profile: pick a stat and a target ("K/D 1.20") and see how the last 10
   matches measure up; ask the assistant "my goals" too.
   **Player card** downloads a profile as a PNG in your Team Theme's color, to
-  post in a team chat.
+  post in a team chat; **Export stats** gives its numbers, form, maps, operators
+  and opponents as an Excel workbook (a sheet each), a CSV, or a copy for a sheet
+  or Discord.
 - **The assistant**: the **Assistant** button in the bottom-right corner of every
   page opens a chat (see below). Turn it off with the **Assistant** switch in the
   sidebar.

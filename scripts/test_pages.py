@@ -309,6 +309,9 @@ class TestPlayersTab(unittest.TestCase):
         at.switch_page("players.py").run()
         self.assertFalse(problems(at))
         self.assertEqual([m.label for m in at.metric][:2], ["EPS", "K/D"])
+        numbers = next(c.value for c in at.code if c.value.startswith("Stat\tValue\n")).split("\n")[1:]
+        self.assertEqual([n.split("\t")[0] for n in numbers][:2], ["EPS", "K/D"])  # the profile, to export
+        self.assertEqual(numbers[0].split("\t")[1], at.metric[0].value)
         at.selectbox(key="players_second").select_index(1).run()
         self.assertFalse(problems(at))
         table = at.dataframe[0].value
