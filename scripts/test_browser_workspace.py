@@ -110,6 +110,8 @@ class TestPlayers(unittest.TestCase):
         self.assertEqual(shown["sheets"], json.loads(json.dumps(profile_sheets(desktop))))
         self.assertEqual(shown["about"], f"{me} over 12 matches and {desktop.stats['rounds']} rounds")
         self.assertEqual(shown["file"], f"{me}_profile")
+        self.assertEqual(shown["card"], f"12 matches · {desktop.stats['rounds']} rounds")  # as the desktop's card says
+        self.assertEqual(shown["cardFile"], f"{me.casefold()}_player_card")
         self.assertTrue(shown["discord"].startswith(f"**{shown['about']}**\n**Profile**"))
         self.assertLessEqual(len(shown["discord"]), 2000)
         self.assertEqual(set(shown["sides"]), {"attack", "defense"})
@@ -157,6 +159,7 @@ class TestPlayers(unittest.TestCase):
         self.assertIn('HERE / "players.js"', (BROWSER / "build.py").read_text(encoding="utf-8"))
         self.assertIn('ctx.engine("player",picked)', script)
         self.assertIn("xlsx:true", script)
+        self.assertIn("window.R6Pictures.card(p.name,p.card,", script)  # the desktop's player_card_png, on a canvas
         self.assertNotIn("innerHTML=p.", script)  # every name goes through esc()
 
 
@@ -231,11 +234,16 @@ class TestScout(unittest.TestCase):
         import scoreboard_image as si
 
         script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
-        found = dict(re.findall(r'(\w+):("[^"]*"|\d+)', re.search(r"const PICTURE=\{(.*?)\};", script, re.S).group(1)))
+        pictures = (BROWSER / "pictures.js").read_text(encoding="utf-8")
+        found = dict(re.findall(r'(\w+):("[^"]*"|\d+)', re.search(r"const PICTURE=\{(.*?)\};", pictures, re.S).group(1)))
         self.assertEqual(found, {
             "background": f'"{si.BACKGROUND}"', "panel": f'"{si.PANEL}"', "stripe": f'"{si.STRIPE}"', "text": f'"{si.TEXT}"',
             "dim": f'"{si.DIM}"', "pad": str(si.PAD), "row": str(si.ROW), "cell": str(si.CELL_PAD), "name": str(si.MAX_NAME),
-            "min": str(si.TABLE_MIN_WIDTH), "most": str(si.TABLE_MAX_ROWS), "bar": str(si.BAR), "footer": f'"{si.FOOTER}"'})
+            "min": str(si.TABLE_MIN_WIDTH), "most": str(si.TABLE_MAX_ROWS), "bar": str(si.BAR), "footer": f'"{si.FOOTER}"',
+            "card": str(si.CARD_WIDTH), "tile": str(si.CARD_TILE)})
+        self.assertIn("window.R6Pictures.table(`Map veto vs", script)
+        build = (BROWSER / "build.py").read_text(encoding="utf-8")
+        self.assertLess(build.index('"pictures.js"'), build.index('"matchday.js"'))  # loaded before the pages use it
         desktop = re.search(r"VETO_PERCENTS = (\(.*?\))", (BROWSER.parent / "scripts" / "matchday.py").read_text()).group(1)
         self.assertIn(json.dumps(list(ast.literal_eval(desktop)), separators=(",", ":")), script)  # its percent columns
         self.assertEqual(self.scout()["vetoFile"], "map_veto_Metro_Tech")

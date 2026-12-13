@@ -19,7 +19,7 @@
   function one(p){
     const s=p.sheets;
     return `<p class="dim">${esc(p.about)}.</p><div class="metrics">${p.headline.map(h=>`<div class="metric"><span>${esc(h.label)}</span><b>${esc(h.value)}</b></div>`).join("")}</div>
-      <div class="exports"><button class="btn" id="pl-xlsx" title="Profile, recent form, maps, operators and opponents, a sheet each">Excel workbook (.xlsx)</button><button class="btn" id="pl-copy">Copy for Discord</button></div>
+      <div class="exports"><button class="btn" id="pl-xlsx" title="Profile, recent form, maps, operators and opponents, a sheet each">Excel workbook (.xlsx)</button><button class="btn" id="pl-card" title="This profile as a picture, in your Team Theme's color, to post in a team chat">Player card (.png)</button><button class="btn" id="pl-copy">Copy for Discord</button></div>
       <div id="pl-chat" hidden><label>The profile, ready to paste<textarea id="pl-chat-text" readonly rows="8"></textarea></label></div>
       <h3>Form</h3>${p.trend?`<p>${esc(p.trend)}</p>`:""}${table(s["Recent form"])}
       ${Object.keys(p.sides).length?`<p>${["attack","defense"].map(side=>`<b>${side==="attack"?"⚔ Attack":"♜ Defense"}</b>: ${esc(p.sides[side]||"No rounds on this side yet.")}`).join("<br>")}</p>`:""}
@@ -46,6 +46,10 @@
     $("pl-second").onchange=()=>{picked.vs=$("pl-second").value;safely(page);};
     if(p.vs)return;
     $("pl-xlsx").onclick=()=>safely(async()=>{const made=await ctx.engine("player",{player:p.player,xlsx:true});ctx.download(`${p.file}.xlsx`,Uint8Array.from(atob(made.xlsx),c=>c.charCodeAt(0)),XLSX);});
+    $("pl-card").onclick=()=>safely(async()=>{
+      const accent=getComputedStyle(document.documentElement).getPropertyValue("--school").trim()||"#52d5f2";
+      ctx.download(`${p.cardFile}.png`,await window.R6Pictures.card(p.name,p.card,p.headline.map(h=>[h.label,h.value]),p.bests.map(b=>[b.label,b.value]),accent),"image/png");
+    });
     $("pl-copy").onclick=()=>safely(async()=>{
       const area=$("pl-chat-text");area.value=p.discord;$("pl-chat").hidden=false;
       try{await navigator.clipboard.writeText(p.discord);ctx.notify("Profile copied: paste it into your team's chat.");}

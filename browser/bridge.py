@@ -152,9 +152,9 @@ def _player(db, args: dict) -> dict:
     first = first if first in keys else keys[0]
     p = profile(db, first)
     rounds = p.stats.get("rounds") or 0
+    matches, rounds = f"{p.matches} match{'es' if p.matches != 1 else ''}", f"{rounds} round{'s' if rounds != 1 else ''}"
     result = {"choices": [list(c) for c in choices], "player": first, "name": p.name, "matches": p.matches,
-              "about": f"{p.name} over {p.matches} match{'es' if p.matches != 1 else ''} and "
-                       f"{rounds} round{'s' if rounds != 1 else ''}"}
+              "about": f"{p.name} over {matches} and {rounds}"}
     if vs in keys and vs != first:
         b, both = profile(db, vs), shared(db, first, vs)
         rows = comparison(p, b)
@@ -175,7 +175,8 @@ def _player(db, args: dict) -> dict:
                   bests=[{"label": x["label"], "value": x["value"],
                           "where": " · ".join(w for w in (x["when"], x["map"]) if w)} for x in p.bests],
                   streak=streak_line(p.name, p.streak) if p.streak else "", sheets=sheets,
-                  file=file_name(f"{p.name} profile"),
+                  file=file_name(f"{p.name} profile"), card=f"{matches} · {rounds}",
+                  cardFile=file_name(f"{p.key}_player_card"),
                   discord=chat_message(f"**{result['about']}**",
                                        {"Profile": sheets["Profile"], "Maps": sheets.get("Maps", [])}))
     if args.get("xlsx"):

@@ -112,7 +112,7 @@ def page(share: bool, wasm: bytes, stdlib: bytes = b"", version: str = APP_VERSI
             .replace("/*@@WASM_EXEC@@*/", goroot_exec.replace("</", "<\\/"))
             .replace("/*@@THEME@@*/", TOKENS_CSS + MATCHDAY_CSS)
             .replace("/*@@WORKSPACE@@*/", "\n".join((HERE / name).read_text(encoding="utf-8") for name in ("team_profiles.js", "team_crypto.js", "workspace.js")).replace("</", "<\\/")))
-    for script in (HERE / "matchday.js", HERE / "players.js", VIEWER / "replay-viewer.js", HERE / "replays.js"):
+    for script in (HERE / "pictures.js", HERE / "matchday.js", HERE / "players.js", VIEWER / "replay-viewer.js", HERE / "replays.js"):
         html += "<script>" + script.read_text(encoding="utf-8").replace("</", "<\\/") + "</script>"
     if share:  # the host wraps the page in its own document
         return html
