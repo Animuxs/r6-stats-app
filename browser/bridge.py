@@ -5,10 +5,13 @@ numbers the Windows app shows. browser/build.py also runs it once to bake in the
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import shutil
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 import metrics_engine as me
 import parser as replay_parser
@@ -130,11 +133,45 @@ def normalized(match_json: str) -> str:
     return json.dumps(report(json.loads(match_json)), ensure_ascii=False)
 
 
+_BUILT: dict[str, Any] = {}  # the last stats database made: {"digest", "folder", "path"}
+
+
+def _database(payload: str, entries: list[dict], teams: dict[str, list[str]]) -> Path:
+    """The stats database of the page's confirmed matches and saved teams. It's made again only when the workspace
+    changed since the last call, so asking another question, picking another team or scouting another opponent
+    doesn't import every match again."""
+    from stats_db import StatsDB
+
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    if _BUILT.get("digest") == digest:
+        return _BUILT["path"]
+    if _BUILT:
+        _BUILT.pop("folder").cleanup()
+        _BUILT.clear()
+    folder = TemporaryDirectory(prefix="r6-browser-")
+    path = Path(folder.name) / "stats.db"
+    try:
+        with StatsDB(path) as db:
+            for entry in entries:
+                # An explicit empty selection never silently turns into "all players".
+                if entry.get("players"):
+                    db.import_match(entry["key"], entry["data"], players=entry["players"],
+                                    files=len(entry["data"].get("rounds", [])))
+            for name, players in teams.items():
+                db.save_roster(name, players)
+    except BaseException:
+        folder.cleanup()
+        raise
+    _BUILT.update(digest=digest, folder=folder, path=path)
+    return path
+
+
 def workspace(payload: str, action: str = "overview", argument: str = "{}") -> str:
     """Use the desktop's SQLite engines on confirmed browser matches, never browser SQL.
 
     The page persists its portable workspace in IndexedDB. Rebuilding this isolated database
     makes edits/removals and season inclusion idempotent, and keeps demo data out of real stats.
+    The rebuild happens only when the workspace changed (_database); a season is worked out on a copy.
     """
     from stats_db import StatsDB
     from season_stats import StatsManager
@@ -146,16 +183,13 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
     planned = MatchdayWorkspace.from_dict(state["matchday"]) if state.get("matchday") is not None else None  # checked
     entries = state.get("matches", [])
     teams = state.get("teams", {})
+    built = _database(payload, entries, teams)
     with TemporaryDirectory(prefix="r6-browser-") as folder:
-        path = Path(folder) / "stats.db"
+        path = built
+        if action == "season":  # it adds the season's teams and matches: to a copy, so the next call starts clean
+            path = Path(folder) / "stats.db"
+            shutil.copyfile(built, path)
         with StatsDB(path) as db:
-            for entry in entries:
-                # An explicit empty selection never silently turns into "all players".
-                if entry.get("players"):
-                    db.import_match(entry["key"], entry["data"], players=entry["players"],
-                                    files=len(entry["data"].get("rounds", [])))
-            for name, players in teams.items():
-                db.save_roster(name, players)
             if not state.get("demo") and isinstance(state.get("viewer"), str):
                 db.viewer = state["viewer"][:100]
             if action == "export":  # the season as an Excel workbook, the sheets asked for (all the usual ones)

@@ -288,6 +288,38 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertTrue(self.run_engine("season", season="Practice")["tables"]["Test team"])
         self.assertTrue(self.run_engine("team", team="Test team", minimum=1)["table"])
 
+    def test_the_database_is_made_once_per_workspace(self):
+        """Asking, scouting or opening a page again reuses the database; any change to the workspace makes it again,
+        and nothing an action does carries over to the next one."""
+        import hashlib
+
+        first = self.run_engine()
+        path = bridge._BUILT["path"]
+        made = hashlib.sha256(path.read_bytes()).hexdigest()
+        for action, args in (("operators", {"player": self.entry["players"][0]}), ("team", {"team": "Test team"}),
+                             ("ask", {"question": "who has the best kd"}), ("scout", {}), ("export", {}),
+                             ("season", {"season": "Fall"}), ("overview", {})):
+            self.run_engine(action, **args)
+            self.assertIs(bridge._BUILT["path"], path, action)
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), made, f"{action} changed the database")
+        self.state["removedSeasonTeams"] = {"Fall": ["Test team"]}  # a season's change stays in that call
+        self.assertEqual(self.run_engine("season", season="Fall")["tables"], {})
+        self.assertTrue(self.run_engine("season", season="Practice")["tables"]["Test team"])
+        self.assertEqual(self.run_engine(), first)
+        self.entry["players"] = self.entry["players"][:1]  # a change to the workspace: made again
+        self.assertEqual(self.run_engine()["players"], self.entry["players"])
+        self.assertIsNot(bridge._BUILT["path"], path)
+        self.assertFalse(path.exists())  # the old one is gone
+
+    def test_a_match_that_cant_be_read_leaves_nothing_behind(self):
+        self.run_engine()
+        self.state["matches"].append({"key": "bad", "data": {"rounds": "not rounds"}, "players": ["Ana"]})
+        with self.assertRaises(Exception):
+            self.run_engine()
+        self.assertEqual(bridge._BUILT, {})
+        self.state["matches"].pop()
+        self.assertEqual(self.run_engine()["summary"]["matches"], 1)
+
     def test_deleted_built_team_keeps_independent_season_roster(self):
         self.state["seasonTeams"] = copy.deepcopy(self.state["teams"])
         self.state["teams"].clear()
