@@ -27,6 +27,11 @@ class TestCopies(unittest.TestCase):
         self.assertEqual(text.split("\n"), ["```", "Player       K/D", "---------  -----",
                                             "Ace          1.5", "Bumblebee  10.25", "```"])
 
+    def test_a_name_cant_break_the_text_table(self):
+        text, shown = text_table([{"Player": "```@everyone\nhi", "K/D": 1.0}])
+        self.assertEqual(text.split("\n"), ["```", "Player           K/D", "---------------  ---",
+                                            "'''@everyone hi    1", "```"])
+
     def test_text_table_fits_one_message(self):
         rows = [{"Player": f"Player number {i}", "Kills": i} for i in range(500)]
         text, shown = text_table(rows)

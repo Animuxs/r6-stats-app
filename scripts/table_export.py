@@ -55,10 +55,15 @@ def tsv(rows: Rows) -> str:
 
 def text_table(rows: Rows, limit: int = DISCORD_LIMIT) -> tuple[str, int]:
     """The rows lined up in columns, in a code block, for Discord or a team chat: (text, rows it holds). As many
-    rows as fit in one message of `limit` characters; numbers line up on the right."""
-    fields = _fields(rows)
+    rows as fit in one message of `limit` characters; numbers line up on the right. A name can't break the table:
+    line breaks in it become spaces, and backticks (which would end the code block) become quotes."""
+    def shown(value: Any) -> str:
+        return " ".join(_shown(value).split()).replace("`", "'")
+
+    keys = _fields(rows)
+    fields = [shown(k) for k in keys]
     numeric = [all(v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)) for v in (r.get(f) for r in rows))
-               for f in fields]
+               for f in keys]
 
     def lines(cells: list[list[str]]) -> list[str]:
         widths = [max([len(f), *(len(c[i]) for c in cells)]) for i, f in enumerate(fields)]
@@ -66,7 +71,7 @@ def text_table(rows: Rows, limit: int = DISCORD_LIMIT) -> tuple[str, int]:
                                         for v, w, right in zip(values, widths, numeric)).rstrip()
         return [line(fields), "  ".join("-" * w for w in widths), *(line(c) for c in cells)]
 
-    cells = [[_shown(r.get(f)) for f in fields] for r in rows[:limit // 4]]  # more can't fit
+    cells = [[shown(r.get(k)) for k in keys] for r in rows[:max(0, limit) // 4]]  # more can't fit
     fits = len(cells)
     while fits and len("\n".join(lines(cells[:fits]))) + 8 > limit:  # 8: the ``` fences and their line breaks
         fits -= 1
