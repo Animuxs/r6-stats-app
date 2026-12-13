@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const ui = window.R6UI, R6 = window.R6, $ = id => document.getElementById(id), esc = ui.esc;
-  const profiles = window.R6Profiles;
+  const profiles = window.R6Profiles, vault = window.R6TeamCrypto;
   let online = null, personal = null, pendingShared = 0, activeTheme;
   let viewingAs = ""; // Viewing identity is private to this tab and never enters a backup.
   const selectedPlayer = () => sample ? undefined : real.directory?.find(p => p.id === viewingAs)?.player || undefined;
@@ -64,7 +64,8 @@
       if (online.blocked) throw Error("Shared save is blocked. Export your pending workspace, then refresh or sign in again.");
       pendingShared++;
       try {
-        const result = await teamRequest(online.server, "/workspace", "PUT", {revision:online.revision,workspace:portable()}, online.token);
+        const data = await vault.encrypt(online.account, online.key, {name:online.name, workspace:shared()});
+        const result = await teamRequest(online.server, "/vault", "PUT", {revision:online.revision,data}, online.token);
         online.revision=result.revision;
       } catch(error) {online.blocked=true;notify(error.message+" Export your pending workspace before refreshing.",true);throw error;}
       finally {pendingShared--;status();}
@@ -274,6 +275,11 @@
     $("theme-reset").onclick=()=>safely(async()=>{applyTheme(defaultTheme);await save();themePage();});
   }
   const portable = () => ({...real,theme:activeTheme||defaultTheme,league:ui.currentLeague()});
+  // What a shared save holds, encrypted in this browser first (team_crypto.js). Credentials and each
+  // person's viewing identity never enter it.
+  const SHARED = ["version","matches","teams","seasonTeams","removedSeasonTeams","seasonTeamMatches","matchday","directory","theme","league"];
+  const shared = () => { const value = portable(); return Object.fromEntries(SHARED.filter(k => value[k] !== undefined).map(k => [k, value[k]])); };
+  const HOURS12 = 43200000;
   async function teamRequest(server,path,method="GET",data=null,token=null) {
     const response=await fetch(server.replace(/\/$/,"")+path,{method,headers:{...(data?{"Content-Type":"application/json"}:{}),...(token?{Authorization:"Bearer "+token}:{})},...(data?{body:JSON.stringify(data)}:{})});
     const value=await response.json();if(!response.ok)throw Error(value.error||"Shared team request failed.");return value;
@@ -283,15 +289,31 @@
     ui.renderReport(R6.demo,{label:"Demo match — separate from saved stats",demo:true});
     for(const id of ["answer","operator-results","team-results","season-results","history-content"])if($(id))$(id).replaceChildren();
   }
-  async function connect(server,token,remember) {
+  /** Open the shared workspace for `session` ({token, account, key, until}): it arrives encrypted and is
+   * decrypted here with the team key, which never leaves this device. `until` is when the server's session ends. */
+  async function connect(server,session,remember) {
     if(pendingShared)throw Error("Wait for the shared save to finish.");
-    const result=await teamRequest(server,"/workspace","GET",null,token);
-    const incoming=result.workspace.version?validate(result.workspace):empty();
+    const {token,account,key}=session,until=Number(session.until)||Date.now()+HOURS12;
+    const result=await teamRequest(server,"/vault","GET",null,token);
+    const opened=await vault.decrypt(account,key,result.data),workspace=opened.workspace||{};
+    const incoming=workspace.version?validate(workspace):empty();
     if(!online){personal=portable();await write(personal);}
-    real=incoming;online={server,token,revision:result.revision,name:result.name};
-    ui.store.set("r6web.teamSession",remember?{server,token}:null);
+    real=incoming;online={server,token,account,key,until,revision:result.revision,name:String(opened.name||"Team workspace").slice(0,100)};
+    // Remembering keeps the team key in this browser until the session ends, so a reload can decrypt.
+    ui.store.set("r6web.teamSession",remember?{server,token,account,key,until}:null);
     ui.store.set("r6web.teamServer",server);
-    clearReport();applyTheme(result.workspace.theme||defaultTheme);ui.saveLeague(result.workspace.league||null);status();teamHubPage();
+    clearReport();applyTheme(workspace.theme||defaultTheme);ui.saveLeague(workspace.league||null);status();teamHubPage();
+  }
+  /** Sign in with the team email and PIN: only a hash of the email and a proof go to the server. */
+  async function signIn(server,email,pin,remember) {
+    const creds=await vault.credentials(email,pin);
+    const result=await teamRequest(server,"/vault/login","POST",{account:creds.account,proof:creds.proof});
+    const until=Number(result.expires)>0?Math.min(result.expires*1000,Date.now()+HOURS12):undefined;
+    await connect(server,{token:result.token,account:creds.account,key:await vault.open(creds,result.key_pin,"pin"),until},remember);
+  }
+  function signedOut() {
+    online=null;ui.store.set("r6web.teamSession",null);const previous=personal||empty();real={...validate(previous),theme:previous.theme,league:previous.league};personal=null;
+    clearReport();applyTheme(real.theme||defaultTheme);ui.saveLeague(real.league||null);status();teamHubPage();
   }
   function teamHubPage() {
     const box = $("team-hub-content");
@@ -299,12 +321,12 @@
     const people = real.directory || [];
     if (!people.some(p => p.id === viewingAs)) viewingAs = "";
     const downloadBase = R6.teamServerUrl?.startsWith("https://") ? profiles.serverUrl(R6.teamServerUrl).replace(/\/$/, "") : null;
-    box.innerHTML = `<p class="notice">${online?`School workspace: ${esc(online.name)}. Everyone with an email at this school and the team PIN sees the same saved data. Refresh to load teammates' changes.`:"Personal workspace on this device. Sign in below to open shared school data. Personal and demo data stay separate."}</p>
-      <p class="dim">School-PIN browser pilot: shared workspaces currently support up to 1.5 MB of data. Keep exported backups. Desktop password-login workspaces are separate.</p>
+    box.innerHTML = `<p class="notice">${online?`Team workspace: ${esc(online.name)}. Everyone signed in with its team email and PIN sees the same saved data. Refresh to load teammates' changes.`:"Personal workspace on this device. Sign in below to open your team's shared data. Personal and demo data stay separate."}</p>
+      <p class="dim">End-to-end encrypted: this browser encrypts the shared workspace with the team's key before anything is sent, and only the team email and PIN can open it. Your team's server, and whoever runs it, keeps a scrambled copy and a hash of the team email: never the address, team name, players, matches, PIN or recovery code. Lose both the PIN and the recovery code and nobody can open the shared copy, so keep exported backups. Shared workspaces hold up to 1.9 MB once compressed and encrypted. Desktop password-login workspaces are separate.</p>
       ${downloadBase?`<p><a href="${esc(downloadBase)}/R6MatchStats-School-PIN-Pilot.html">Download the portable browser pilot</a> · <a href="${esc(downloadBase)}/SHA256SUMS.txt" target="_blank" rel="noopener">SHA-256 checksum</a></p>`:""}
-      <p class="dim">Any address at the same school domain (for example @csp.edu) opens the same school workspace with its PIN. Email format is checked, not ownership or school affiliation. The captain creates the workspace and shares its PIN privately. Knowing an email address alone does not reveal the PIN.</p>
-      ${online?'<button class="btn" id="team-refresh">Refresh shared workspace</button><button class="btn" id="team-logout">Sign out and return to personal</button>':`<form id="team-server-form"><label>Free team server URL<input id="team-server-url" type="url" required value="${esc(ui.store.get("r6web.teamServer",R6.teamServerUrl||""))}" placeholder="https://your-team-worker.workers.dev"></label><label>Your school email<input id="team-email" type="email" required placeholder="team@csp.edu" maxlength="254"></label><label>Team PIN<input id="team-code" type="password" autocomplete="off" maxlength="256"></label><label><input id="team-remember" type="checkbox"> Remember this login on this device for up to 12 hours</label><button class="btn primary">Sign in to school workspace</button><label>Team name (for a new workspace)<input id="team-new-name" maxlength="100"></label><button class="btn" type="button" id="team-create">Create school workspace and PIN</button><label>Saved recovery code<input id="team-recovery" type="password" autocomplete="off" maxlength="256"></label><button class="btn" type="button" id="team-recover">Reset PIN with recovery code</button></form><div id="team-credentials"></div><p class="dim">Use the same server URL on every computer. This connects to the free team-code service, separate from the desktop's password login. No data uploads until you sign in and save or explicitly import a backup.</p>`}
-      <h3>${online?"Shared school profiles":"Profiles on this device"}</h3><p class="dim">Roles describe responsibilities and give everyone equal access. Choosing a profile changes Ask and all-match Operators, never the replay recorder or scoreboard. With no linked player, analytics use the replay recorder.</p>
+      <p class="dim">Any email address works: school, personal or work, for any league or none. The captain creates the workspace with the team email and shares the email and PIN privately; teammates sign in with both. Only the email's format is checked, nothing is sent to it, and the server only sees a hash of it.</p>
+      ${online?'<button class="btn" id="team-refresh">Refresh shared workspace</button><button class="btn" id="team-logout">Sign out and return to personal</button><button class="btn" id="team-delete">Delete the shared workspace from the server</button>':`<form id="team-server-form"><label>Your team's server URL<input id="team-server-url" type="url" required value="${esc(ui.store.get("r6web.teamServer",R6.teamServerUrl||""))}" placeholder="https://your-team-worker.workers.dev"></label><label>Team email<input id="team-email" type="email" required placeholder="captain@example.com" maxlength="254"></label><label>Team PIN<input id="team-code" type="password" autocomplete="off" maxlength="256"></label><label><input id="team-remember" type="checkbox"> Remember this login on this device for up to 12 hours (keeps the team key in this browser until then)</label><button class="btn primary">Sign in to team workspace</button><label>Team name (for a new workspace, encrypted with it)<input id="team-new-name" maxlength="100"></label><button class="btn" type="button" id="team-create">Create team workspace and PIN</button><label>Saved recovery code<input id="team-recovery" type="password" autocomplete="off" maxlength="256"></label><button class="btn" type="button" id="team-recover">Reset PIN with recovery code</button><button class="btn" type="button" id="team-move">Move a workspace made before encryption</button></form><div id="team-credentials"></div><p class="dim">The developers don't run a server: this connects to one your team deployed itself from the project's team-server folder. Use the same server URL on every computer. It's separate from the desktop's password login. No data uploads until you sign in and save or explicitly import a backup. A workspace made before encryption opens once with its old email and PIN under "Move a workspace made before encryption": it's encrypted here, the server's readable copy is deleted, and you get a new PIN and recovery code.</p>`}
+      <h3>${online?"Shared team profiles":"Profiles on this device"}</h3><p class="dim">Roles describe responsibilities and give everyone equal access. Choosing a profile changes Ask and all-match Operators, never the replay recorder or scoreboard. With no linked player, analytics use the replay recorder.</p>
       <label>Who are you viewing as?<select id="profile-view"><option value="">Team overview / replay recorder perspective</option>${people.map(p=>`<option value="${p.id}" ${p.id===viewingAs?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label>
       ${table(people.map(p=>({Name:p.name,Player:p.player||"—",Roles:p.roles.map(r=>r==="Other"?p.custom_role:r).join(", ")})))}
       <label>Member to edit<select id="profile-edit"><option value="">Add a member</option>${people.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></label><div id="profile-editor"></div>`;
@@ -312,33 +334,59 @@
       $("team-refresh").onclick=()=>safely(async()=>{
         if(pendingShared)throw Error("Wait for the shared save to finish.");
         if(!confirm("Load the server's latest workspace? Export a backup first if you have pending changes. Unsaved changes will be discarded."))return;
-        await connect(online.server,online.token,!!ui.store.get("r6web.teamSession",null));notify("Shared school workspace refreshed.");
+        await connect(online.server,online,!!ui.store.get("r6web.teamSession",null));notify("Shared team workspace refreshed.");
       });
       $("team-logout").onclick=()=>safely(async()=>{
         if(pendingShared)throw Error("Wait for the shared save to finish.");
         if(online.blocked&&!confirm("Pending changes have not reached the server. Export them first if needed. Return to personal workspace?"))return;
-        await teamRequest(online.server,"/logout","POST",{},online.token).catch(()=>{});
-        online=null;ui.store.set("r6web.teamSession",null);const previous=personal||empty();real={...validate(previous),theme:previous.theme,league:previous.league};personal=null;
-        clearReport();applyTheme(real.theme||defaultTheme);ui.saveLeague(real.league||null);status();teamHubPage();
+        await teamRequest(online.server,"/vault/logout","POST",{},online.token).catch(()=>{});
+        signedOut();
+      });
+      $("team-delete").onclick=()=>safely(async()=>{
+        if(pendingShared)throw Error("Wait for the shared save to finish.");
+        if(!confirm("Delete this team's shared workspace from the server for every teammate? This can't be undone. Export a backup first if you want to keep it."))return;
+        await teamRequest(online.server,"/vault/delete","POST",{},online.token);
+        signedOut();notify("The shared workspace is deleted from the server. Your personal workspace on this device is unchanged.");
       });
     }else{
       const input=()=>({server:profiles.serverUrl($("team-server-url").value.trim()),email:$("team-email").value.trim()});
       $("team-server-form").onsubmit=e=>{e.preventDefault();safely(async()=>{
         const {server,email}=input(),remember=$("team-remember").checked;
-        const result=await teamRequest(server,"/login","POST",{email,code:$("team-code").value.trim()});
-        await connect(server,result.token,remember);notify("Signed in to shared school workspace.");
+        try{await signIn(server,email,$("team-code").value,remember);}
+        catch(error){if(/Invalid team email/.test(error.message))error.message+=' If the workspace was made before encryption, use "Move a workspace made before encryption" once.';throw error;}
+        notify("Signed in to shared team workspace.");
       });};
       const credentials=result=>{
         const box=$("team-credentials");box.replaceChildren();
-        const text=`Team PIN: ${result.code}\nRecovery code: ${result.recovery}`;
+        const text=`Team PIN: ${result.pin}\nRecovery code: ${result.recovery}`;
         const guidance=document.createElement("p");guidance.textContent="Save the PIN privately for teammates. Keep the recovery code in a separate private backup: it can replace the PIN and sign out all devices. There is no email recovery.";
         const pre=document.createElement("pre");pre.textContent=text;
         const downloadButton=document.createElement("button");downloadButton.className="btn";downloadButton.textContent="Download private login backup";downloadButton.onclick=()=>download("R6-Team-Login-PRIVATE.txt",text,"text/plain");
         const dismiss=document.createElement("button");dismiss.className="btn";dismiss.textContent="I saved the codes";dismiss.onclick=()=>box.replaceChildren();
-        box.append(guidance,pre,downloadButton,dismiss);$("team-code").value=result.code;$("team-recovery").value="";
+        box.append(guidance,pre,downloadButton,dismiss);$("team-code").value=result.pin;$("team-recovery").value="";
       };
-      $("team-create").onclick=()=>safely(async()=>{const {server,email}=input();credentials(await teamRequest(server,"/create","POST",{email,name:$("team-new-name").value}));});
-      $("team-recover").onclick=()=>safely(async()=>{const {server,email}=input();credentials(await teamRequest(server,"/recover","POST",{email,recovery:$("team-recovery").value.trim()}));});
+      $("team-create").onclick=()=>safely(async()=>{
+        const {server,email}=input(),name=$("team-new-name").value.trim();
+        if(!name||name.length>100)throw Error("Enter a team name of 1–100 characters.");
+        const made=await vault.create(email,{name,workspace:{}});
+        await teamRequest(server,"/vault/create","POST",made.request);credentials(made);
+      });
+      $("team-recover").onclick=()=>safely(async()=>{
+        const {server,email}=input(),lost=await vault.credentials(email,$("team-recovery").value);
+        const opened=await teamRequest(server,"/vault/recover","POST",{account:lost.account,recovery_proof:lost.proof});
+        const next=await vault.rekey(lost.account,await vault.open(lost,opened.key_recovery,"recovery"));
+        await teamRequest(server,"/vault/rekey","POST",{account:lost.account,old_recovery_proof:lost.proof,...next.request});credentials(next);
+      });
+      $("team-move").onclick=()=>safely(async()=>{
+        // The old login was checked by the server, which already held this workspace readable; the move
+        // encrypts it here and the server deletes that copy in the same step.
+        const {server,email}=input(),old=await teamRequest(server,"/login","POST",{email,code:$("team-code").value.trim()});
+        const before=await teamRequest(server,"/workspace","GET",null,old.token);
+        const workspace=before.workspace?.version?validate(before.workspace):{};
+        const made=await vault.create(email,{name:before.name,workspace:workspace.version?{...workspace,theme:before.workspace.theme,league:before.workspace.league}:{}});
+        await teamRequest(server,"/vault/upgrade","POST",made.request,old.token);credentials(made);
+        notify("Moved to encrypted storage, and the server's readable copy is deleted. Share the new PIN with teammates.");
+      });
     }
     $("profile-view").onchange = () => {viewingAs=$("profile-view").value;revision++;status();notify("Viewing identity changed for this tab.");};
     const edit = () => {
@@ -347,7 +395,7 @@
       $("profile-form").onsubmit=e=>{e.preventDefault();safely(async()=>{
         const bytes=crypto.getRandomValues(new Uint8Array(16));
         const person={id:id||Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(""),name:$("profile-name").value,player:$("profile-player").value,custom_role:$("profile-custom").value,roles:[...box.querySelectorAll('[name="profile-role"]:checked')].map(n=>n.value)};
-        real.directory=profiles.directory([...people.filter(p=>p.id!==id),person]);await save();teamHubPage();notify(online?"Member profile saved to the school workspace.":"Member profile saved on this device.");
+        real.directory=profiles.directory([...people.filter(p=>p.id!==id),person]);await save();teamHubPage();notify(online?"Member profile saved to the team workspace.":"Member profile saved on this device.");
       });};
       if(id)$("profile-delete").onclick=()=>safely(async()=>{
         if(!confirm("Remove this profile? Match stats are kept."))return;
@@ -376,7 +424,7 @@
     const file=$("workspace-file").files[0];if(!file)return;if(file.size>150*1024*1024)throw Error("Choose a workspace backup under 150 MB.");
     const raw=JSON.parse(await file.text()),incoming=validate(raw);
     JSON.parse((await ui.bridge()).workspace(JSON.stringify(incoming)));
-    if((real.matches.length||online)&&!confirm(online?"Replace the shared school workspace with this backup? Every teammate will see the replacement. Export the current workspace first if needed.":"Replace this browser's saved workspace with the backup? Export the current workspace first if you need it."))return;
+    if((real.matches.length||online)&&!confirm(online?"Replace the shared team workspace with this backup? Every teammate will see the replacement. Export the current workspace first if needed.":"Replace this browser's saved workspace with the backup? Export the current workspace first if you need it."))return;
     real=incoming;viewingAs="";sample=null;if(raw.theme)applyTheme(raw.theme);if(raw.league)ui.saveLeague(raw.league);await save();notify("Workspace restored.");if(pages[activeTab])await pages[activeTab]();$("workspace-file").value="";
   });
   window.R6Workspace={state,isShared:()=>!!online,isDemo:()=>!!sample,save,engine,notify,download};
@@ -385,6 +433,8 @@
     ready=true;status();enhanceReport(currentReport,currentMeta);
     activeTab=ui.store.get("r6web.tab","report");if(pages[activeTab])safely(pages[activeTab]);
     const remembered=ui.store.get("r6web.teamSession",null);
-    if(remembered)safely(async()=>{try{await connect(profiles.serverUrl(remembered.server),remembered.token,true);ui.showTab("team-hub");}catch(error){ui.store.set("r6web.teamSession",null);throw error;}});
+    // A login remembered before encryption has no team key, and an old one has expired: both are forgotten.
+    if(remembered&&!(remembered.key&&remembered.until>Date.now()))ui.store.set("r6web.teamSession",null);
+    else if(remembered)safely(async()=>{try{await connect(profiles.serverUrl(remembered.server),remembered,true);ui.showTab("team-hub");}catch(error){ui.store.set("r6web.teamSession",null);throw error;}});
   });
 })();

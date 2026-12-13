@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 from PIL import Image
 import streamlit as st
 from app_info import is_public_host, is_loopback
+from connections import remote
 from season_stats import DEFAULT_DB_PATH
 
 DEFAULT_THEME = dict(name='R6 Match Stats', team='', primary='#52d5f2', secondary='#f6be4f', logo='')
@@ -203,7 +204,7 @@ def render_identity(banner=True):
     h1,h2,h3 {{text-transform:uppercase;letter-spacing:.035em!important;}}
     h1 {{font-size:2rem!important;}}
     [data-testid="stMetric"] {{background:linear-gradient(125deg,#17283b,#0c1624);border:1px solid #293b51;border-top:3px solid var(--school);border-radius:3px;}}
-    [data-testid="stMetricValue"] {{color:var(--accent);font-size:clamp(20px,2.4vw,32px);}}
+    [data-testid="stMetricValue"] {{color:var(--accent);font-size:clamp(1.25rem,2.4vw,2rem);}}
     [data-testid="stTabs"] button[aria-selected="true"] {{color:var(--accent);}}
     .stButtonGroup > div {{flex-wrap:wrap;}} /* every filter in sight on a phone, not some scrolled out of it */
     button[kind="primary"],button[kind="primary"]:hover {{background:var(--accent);border-color:var(--accent);color:#080e19;}}
@@ -213,18 +214,19 @@ def render_identity(banner=True):
     .identity-banner {{display:flex;align-items:center;gap:20px;border:0;border-bottom:1px solid var(--border);padding:18px 0;background:transparent;margin:0 0 18px;position:relative;overflow:hidden;}}
     .identity-banner:after {{content:none;position:absolute;right:30px;top:-30px;width:70px;height:230px;transform:rotate(25deg);background:var(--school);opacity:.15;}}
     .identity-banner img {{width:64px;height:64px;object-fit:contain;}}
-    .identity-kicker {{color:var(--accent);font:700 11px monospace;letter-spacing:.2em;}}
-    .identity-name {{font:600 clamp(22px,3vw,30px) 'Barlow Condensed','Arial Narrow',sans-serif;color:#f2f6fb;line-height:1.1;margin:7px 0;}}
-    .identity-sub {{color:#a8b8ca;font-size:13px;}}
-    .identity-badge {{margin-left:auto;border:1px solid var(--secondary);color:var(--secondary);border-left:3px solid var(--secondary);background:var(--panel);padding:8px 12px;font:700 11px monospace;white-space:nowrap;}}
+    .identity-kicker {{color:var(--accent);font:700 .6875rem monospace;letter-spacing:.2em;}}
+    .identity-name {{font:600 clamp(1.375rem,3vw,1.875rem) 'Barlow Condensed','Arial Narrow',sans-serif;color:var(--text);line-height:1.1;margin:7px 0;}}
+    .identity-sub {{color:var(--dim);font-size:.8125rem;}}
+    .identity-badge {{margin-left:auto;border:1px solid var(--secondary);color:var(--secondary);border-left:3px solid var(--secondary);background:var(--panel);padding:8px 12px;font:700 .6875rem monospace;white-space:nowrap;}}
     @media(max-width:700px) {{.identity-banner {{padding:18px 14px;gap:12px;}}.identity-badge {{display:none;}}h1 {{font-size:2rem!important;}}}}
     </style>''', unsafe_allow_html=True)
-    if theme['logo']:
-        st.logo(theme['logo'], size='large')  # your team's logo atop the sidebar, on every page
+    logo = remote(theme['logo'])  # none in offline mode when it's a web address
+    if logo:
+        st.logo(logo, size='large')  # your team's logo atop the sidebar, on every page
     if not banner:
         return
     competition = current_competition()
-    logo = f'<img src="{html.escape(theme["logo"], quote=True)}" alt="Team logo">' if theme['logo'] else ''
+    logo = f'<img src="{html.escape(logo, quote=True)}" alt="Team logo">' if logo else ''
     kicker = f"RAINBOW SIX SIEGE / {competition['name'].upper()}" if competition['name'] else 'RAINBOW SIX SIEGE'
     sub = theme['team'] or competition['team'] or 'Match intelligence · Roster operations · Season performance'
     st.markdown(f'''<div class="identity-banner">{logo}<div><div class="identity-kicker">{html.escape(kicker)}</div>

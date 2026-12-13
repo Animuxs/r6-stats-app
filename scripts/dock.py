@@ -33,33 +33,33 @@ STYLE = """<style>
 header[data-testid="stHeader"] { display:none; }
 [data-testid="stElementContainer"]:has(style) { display:none; }  /* the pages' <style> rows: no gaps for them */
 .stMainBlockContainer { padding:.7rem .9rem 1.2rem !important; }
-.dk-kicker { color:var(--dim); font:600 10px var(--mono); letter-spacing:.14em; text-transform:uppercase; margin:14px 0 6px; }
+.dk-kicker { color:var(--dim); font:600 .625rem var(--mono); letter-spacing:.14em; text-transform:uppercase; margin:14px 0 6px; }
 .dk-card { border:1px solid var(--border); border-left:3px solid var(--school, var(--accent)); border-radius:4px;
            background:linear-gradient(135deg, rgba(23,40,59,.9), rgba(12,22,36,.9)); padding:12px 14px; }
 .dk-result { display:flex; align-items:baseline; gap:12px; }
-.dk-wl { font:700 13px var(--mono); letter-spacing:.12em; padding:2px 8px; border-radius:2px; border:1px solid; }
+.dk-wl { font:700 .8125rem var(--mono); letter-spacing:.12em; padding:2px 8px; border-radius:2px; border:1px solid; }
 .dk-wl.win { color:var(--pos); border-color:var(--pos); } .dk-wl.loss { color:var(--neg); border-color:var(--neg); }
 .dk-wl.draw { color:var(--dim); border-color:var(--dim); }
-.dk-score { font:600 30px/1 var(--mono); color:var(--text); } .dk-score i { color:var(--dim); font-style:normal; margin:0 4px; }
+.dk-score { font:600 1.875rem/1 var(--mono); color:var(--text); } .dk-score i { color:var(--dim); font-style:normal; margin:0 4px; }
 .dk-meta { color:var(--dim); font-size:.8rem; margin-top:4px; }
 .dk-rounds { display:flex; flex-wrap:wrap; gap:4px; margin-top:10px; }
 .rt { width:32px; height:36px; border-radius:3px; display:flex; flex-direction:column; align-items:center;
-      justify-content:center; font:600 9px var(--mono); color:var(--dim); border:1px solid var(--border);
+      justify-content:center; font:600 .5625rem var(--mono); color:var(--dim); border:1px solid var(--border);
       background:rgba(168,184,202,.05); }
-.rt .ico { font-size:14px; line-height:1.1; }
+.rt .ico { font-size:.875rem; line-height:1.1; }
 .rt.attack .ico { color:var(--atk); } .rt.defense .ico { color:var(--def); }
-.rt.won { border-color:rgba(134,185,159,.65); background:rgba(134,185,159,.14); }
-.rt.lost { border-color:rgba(225,126,105,.55); background:rgba(225,126,105,.1); }
+.rt.won { border-color:color-mix(in srgb,var(--pos) 65%,transparent); background:color-mix(in srgb,var(--pos) 14%,transparent); }
+.rt.lost { border-color:color-mix(in srgb,var(--neg) 55%,transparent); background:color-mix(in srgb,var(--neg) 10%,transparent); }
 .dk-stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin-top:12px; }
 .dk-stat { border:1px solid var(--border); border-radius:3px; padding:6px 8px; background:rgba(8,14,25,.45); }
-.dk-stat b { display:block; font:600 17px var(--mono); color:var(--accent); }
+.dk-stat b { display:block; font:600 1.0625rem var(--mono); color:var(--accent); }
 .dk-stat span { color:var(--dim); font-size:.68rem; text-transform:uppercase; letter-spacing:.08em; }
 .dk-ops { margin-top:10px; color:var(--dim); font-size:.8rem; line-height:1.7; }
 .dk-ops .attack { color:var(--atk); } .dk-ops .defense { color:var(--def); } .dk-ops b { color:var(--text); font-weight:600; }
 .dk-form { display:flex; gap:5px; }
 .dk-form span { width:26px; height:26px; display:flex; align-items:center; justify-content:center; border-radius:3px;
-                font:700 11px var(--mono); border:1px solid var(--border); color:var(--dim); }
-.dk-form .w { color:var(--pos); border-color:rgba(134,185,159,.6); } .dk-form .l { color:var(--neg); border-color:rgba(225,126,105,.55); }
+                font:700 .6875rem var(--mono); border:1px solid var(--border); color:var(--dim); }
+.dk-form .w { color:var(--pos); border-color:color-mix(in srgb,var(--pos) 60%,transparent); } .dk-form .l { color:var(--neg); border-color:color-mix(in srgb,var(--neg) 55%,transparent); }
 .dk-line { color:var(--dim); font-size:.8rem; margin-top:6px; } .dk-line b { color:var(--text); }
 .dk-foot { color:#5d6f84; font-size:.7rem; margin-top:14px; }
 .dk-new { border:1px dashed var(--school, var(--accent)); border-radius:4px; padding:10px 12px; margin-top:4px;

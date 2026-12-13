@@ -9,7 +9,7 @@ League-style scoreboard**: one row per player, split by team, with the same
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Player1 | 116 | 8-2 (+6) | 4-0 (+4) | 100% | 1.14 | 62% | 71% | 0 | 1 | 0 | 1 | 0 |
 
-It comes three ways, all with CSV, JSON and TXT export:
+It comes three ways, all with Excel, CSV, JSON and TXT export:
 
 - **a website** (`app.py`, a Streamlit app you can host for free),
 - **a Windows app** (`R6MatchStats-Setup.exe`, built from `desktop/`) with its
@@ -53,9 +53,10 @@ On macOS/Linux, use `go build` (it produces `r6-dissect`), `source
 ## Using the dashboard
 
 The top navigation has **Dashboard**, **Ask** and **Charts**, then four menus:
-**Stats** (Players, Match History, Team Analytics, Operator Analytics), **Replays** (Round
-replay, Heat maps), **Team** (Team board, Match day, Team hub, League & Team, Team Theme) and **App** (Get
-the Windows app). Dashboard takes a **Replay source**:
+**Stats** (Players, Match History, Team Analytics, Operator Analytics, Export & share), **Replays** (Round
+replay, Heat maps), **Team** (Team board, Match day, Team hub, League & Team, Team Theme) and **App**
+(Display & accessibility, Privacy & offline, Get the Windows app). The menu can sit in the sidebar instead, without the pages
+you don't use (see *Display & accessibility* below). Dashboard takes a **Replay source**:
 
 - **Folder or zip on this computer**: a path to one match folder, a `.zip`, or
   your whole `MatchReplay` folder. It's filled in automatically when Siege is
@@ -85,9 +86,11 @@ round-by-round section:
   (2K to ACE), entry kills and deaths, trade kills, traded deaths, plants,
   disables and clutches. Rounds they weren't in say so. Above it, their attack
   and defense split: rounds, rounds won, K-D and the operators they played.
-- **Download**: a menu with CSV (the scoreboard's numbers), JSON (the scoreboard
-  plus every round), TXT (the scoreboard and the round list as plain text) and
-  Rounds CSV (one row per player per round, for spreadsheets). Beside it,
+- **Download**: a menu with an Excel workbook (the scoreboard, the rounds and
+  each player's rounds as three sheets), CSV (the scoreboard's numbers), JSON (the
+  scoreboard plus every round), TXT (the scoreboard and the round list as plain
+  text) and Rounds CSV (one row per player per round, for spreadsheets). Each
+  file is made when its button is clicked. Beside it,
   **Scoreboard image** (a PNG of the scoreboard in your Team Theme's color, to
   post in a team chat).
 
@@ -232,6 +235,8 @@ Dashboard:
   tournament, stage and map buttons keep it to those matches), or picks and site win
   rates for every player in **This match** (the Dashboard's match, or your
   newest one).
+- **Export & share**: the season, or the matches you pick, as one Excel
+  workbook, CSV files or JSON (see *Sharing your stats* below).
 - **Replays > Round replay**: a match's rounds played back on the map, from
   Year 11 replays and newer. Every player is a dot with a number (1-5) and a
   dotted trail: your team in cool colours as circles, the other team in warm
@@ -268,7 +273,7 @@ each one, keep only your own stats in all of them at once, or remove them.
 Matches you'd saved to a season stay, with the players saved from them.
 
 **Ask** turns a plain-English question into a database query and answers with
-a sentence, a table (downloadable as CSV) and, for trends and rankings, a chart.
+a sentence, a table (with **Export**: see below) and, for trends and rankings, a chart.
 It understands:
 
 - **stats**: K/D, kills, deaths, assists, EPS, KPR, headshot %, KOST, survival,
@@ -337,7 +342,7 @@ menus (a request fills them in, so it can be adjusted):
 Every stat Ask knows, for you, any players, saved teams, everyone, your teammates or
 your opponents (each player or team its own line or bar), filtered by map, side,
 operator, match type, stage, league or tournament, dates or your last N matches. **The numbers** shows the
-table (and a CSV); **Keep this chart** keeps it in a list for the session. Ask and
+table (and **Export**); **Keep this chart** keeps it in a list for the session. Ask and
 the assistant draw charts too ("chart my K/D over time"), with a button to change
 it on Charts. The numbers come from the same queries as Ask (`chart_engine.py`),
 drawn with Altair (`chart_view.py`).
@@ -387,6 +392,145 @@ tour", "start the demo season", "dock left", "check for updates". Moving around
 happens straight away; a task that changes your stats (a match type, a note, a
 goal) waits for its button, with **Cancel**, so a misread message changes nothing.
 On Ask, a task gets the same button.
+
+### Sharing your stats: Excel, Google Sheets, Discord
+
+**Export & share** (under Stats) puts the season in one file for your team or
+your own spreadsheet. Pick the matches (match type, league or tournament,
+stage, map, and the days they were played), tick the tables, and download:
+
+- **Excel workbook**: a sheet for each table you ticked.
+  - *Matches*: date, map, match type, stage, league, the teams, the score and
+    your result.
+  - *Player totals*: every player's record, EPS, K/D, KOST, entries, clutches
+    and the rest over those matches.
+  - *Player lines*: every player's scoreboard line in every match.
+  - *Maps*: how often each was played, and your record and attack and defense
+    round win % on it.
+  - *Operators*: every player's rounds on each operator and side.
+  - *Round by round* (off unless you tick it, as it's the biggest): one row
+    per player per round, with side, operator, site and what they did.
+- **CSV files**: the same tables, a CSV file each, in one zip.
+- **JSON**: every table in one file, for your own scripts.
+
+The numbers are worked out the same way as Ask, Charts and the scoreboard, so
+the sheet and the app always agree. Dates are real dates in the workbook, so
+you can sort and filter by them. A table can be looked at before you export it,
+and copied on its own. To keep a sheet of your own up to date: in Google
+Sheets, *File > Import > Upload* the new workbook and choose *Replace
+spreadsheet* (or *Insert new sheet(s)*); in Excel, save each export over the
+last one and read it with *Data > Get Data > From File > From Excel Workbook*,
+so *Refresh All* picks up the newest numbers.
+
+Every table (Match History, Team Analytics, the map pool, Ask's answers, a
+chart's numbers) has an **Export** menu:
+
+- **Excel workbook (.xlsx)**: the header bold and frozen, a filter on every
+  column, numbers as numbers. Opens in Excel, LibreOffice, Numbers and Google
+  Sheets (*File > Import > Upload*, or drop it in Google Drive and open it with
+  Google Sheets).
+- **CSV**: plain values for any spreadsheet or program.
+- **Paste into Google Sheets or Excel**: copy the box (the icon at its corner),
+  click a cell in your sheet and paste. Each value lands in its own cell.
+- **Paste into Discord** or a team chat: the table lined up in a code block,
+  as many rows as fit in one message.
+
+Nothing is uploaded anywhere: the files are made on your computer when you click.
+Text that starts like a formula (a gamertag such as `=HYPERLINK(...)`) stays text
+in every file and copy, so opening a teammate's export can't run anything.
+Everything is made by `spreadsheet.py` (standard library only, no Excel needed),
+`table_export.py` and, for Export & share, `season_export.py`.
+
+### Display & accessibility
+
+**App > Display & accessibility** changes how the app looks and where things
+are, for you. Each change shows straight away, on every page:
+
+- **Text size**: Smaller to Largest, for every page's text, tables and
+  scoreboards.
+- **Contrast**: *High* makes text, small print and borders brighter, underlines
+  links and gives the focused control a clear outline.
+- **Headings**: *Plain* swaps the condensed capitals for ordinary words.
+- **Line spacing**: *Roomy* adds space between lines, letters and words.
+- **A win and a loss**: green and red, or blue and orange, which stay apart for
+  red-green colour blindness. A result always has a word or a sign with it too.
+- **Animations**: off, and nothing slides, fades or spins.
+- **Menu**: along the top, or in the sidebar.
+- **Page width**: full width, or centered for shorter lines on a wide screen.
+- **Assistant button**: bottom right or bottom left.
+- **Open the app on**: any page, not only the Dashboard.
+- **Take out of the menu**: pages you don't use. They're still a link away on
+  other pages, and the assistant still opens them.
+
+You can also ask the assistant: *make the text bigger*, *turn on high
+contrast*, *use colorblind colours*, *turn off animations*. **Back to the usual
+look** puts everything back. On your PC they're saved in `display.json` next to
+your stats; someone using the app from another computer keeps theirs for the
+visit only. Your team's colors and logo are on **Team Theme**.
+
+### Privacy & offline
+
+**App > Privacy & offline** shows where your stats are kept (the folder on your
+PC, with what's in it, so you can back it up or delete it) and everything the
+app reaches on the internet: when, where, and what goes with it. Nothing about
+you, your replays or your stats is ever sent; what the app fetches is public (a
+newer version, the NECC rosters, events, web fonts and logos).
+
+**Offline mode** stops all of it. Every page works the same from your replays:
+pages use the fonts already on your computer, logos saved as a web address
+aren't shown, the update check, roster download and League & Team's
+Liquipedia and NECC feed lookups wait until it's off, and a report to the
+developers can't be sent. On your PC it's saved in `desktop-settings.json` next
+to your stats; someone using the app from another computer has it for the visit
+only. You can also ask the assistant: *go offline*, *go back online*.
+
+### Sync & devices: one library on every PC
+
+**App > Sync & devices** keeps one collection of matches on every PC you use
+the app on: a desktop, a laptop, the team's PC. Nothing starts from scratch,
+and there's no account to make: pick a folder every PC can reach and pick the
+same one on each.
+
+- **A sync folder**: one in OneDrive, Google Drive, Dropbox or iCloud (with
+  whatever email or account you already have there: school, personal or work),
+  a network folder or a USB stick. The app makes a folder called
+  `R6 Match Stats library` in it, and each PC writes its library there as a file
+  of its own (`<PC name>-<id>.r6library`) and merges everyone else's: when the
+  app opens, and when you click **Sync now**. Share the folder with teammates to
+  pool everyone's matches.
+- **By hand**: **Save my library file** and merge it on the other PC with
+  **Merge a library file** (email it to yourself, a USB stick, a chat).
+
+**Everything that leaves the PC is encrypted.** Setting up a sync folder asks
+for a *sync passphrase* (at least 12 characters, typed twice). The app makes a
+random key for the folder, locks it with the passphrase (scrypt) in
+`library.key`, and encrypts every library file with it (AES-256-GCM, which
+also turns down a file that was changed). Each other PC asks for the passphrase
+once when it joins; **Change the sync passphrase** locks the same key again, so
+the other PCs keep syncing. A library file saved by hand is locked with a
+passphrase of its own, asked for when it's merged. Without the passphrase
+nobody can open the files: not the cloud drive, not someone who gets into the
+folder, not the developers, and not the app either, so a forgotten passphrase
+can't be recovered (set the folder up again from a PC that still syncs).
+
+A library holds the matches you confirmed (with the players you picked), notes
+and video links, match types, stages and leagues, the teams you built and
+everyone's goals: not your replays, settings or team logins. Merging keeps the
+newest of everything: of two copies of a match the one with more rounds wins (a
+match being played gains rounds), then the one changed last; a removed match,
+note or team stays removed unless it's added again after; merging the same file
+twice changes nothing, and every PC ends up with the same library whatever
+order they sync in. A file that's damaged or made up is turned down whole, never
+half merged, and only this version's own columns ever reach the database.
+
+The app only reads and writes the folder: your cloud drive's own app carries it
+between PCs, under your account. Nothing goes to the developers, who can't see
+it. Share the passphrase only with the teammates you share the folder with. The
+stats on each PC stay readable there (that's where you look at them), so turn on
+the PC's own disk encryption (BitLocker) to cover a lost or stolen PC.
+`library_crypto.py` encrypts and opens the files, `library_sync.py` reads and
+writes them and the folder, and `stats_db.py` stamps every change and does the
+merging.
 
 ### Leagues and tournaments
 
@@ -581,6 +725,15 @@ To build it on your own PC instead, run
   everything the app has saved. On the public website each visitor gets their
   own stats database, deleted with their uploads after an hour unused, and
   season tracking is turned off so visitors' stats are never mixed.
+- **Only your computer can open your stats.** The Windows app and
+  `python scripts/app.py` only answer this computer, not others on the same
+  Wi-Fi or school network, and other websites can't talk to them. If someone
+  still reaches an app you run another way (say, `streamlit run` on a shared
+  server), they get a stats database of their own, as on the public website,
+  and never see yours, your replay folder, your saved boards or your reports.
+- **Exports open safely in spreadsheets.** A name that starts like a formula
+  (`=HYPERLINK(...)`, `@SUM(...)`) is kept as text in every CSV, so a gamertag
+  can't run anything when a teammate opens the file in Excel or Google Sheets.
 
 ## Ubisoft's terms
 
@@ -629,14 +782,20 @@ metrics_engine.compute_match_metrics  →  PlayerStats per player
    │                │  ask_engine.ask  (plain English → SQL → answer)
    ▼                ▼
 app.py → report.py (Dashboard), ask.py, history.py, teams.py, operators.py,
-  (Streamlit)  replay.py, heatmaps.py, league.py, download.py      /  match_stats.py (CLI)
+  (Streamlit)  export.py, replay.py, heatmaps.py, league.py, display.py,     /  match_stats.py (CLI)
+               privacy.py, devices.py, download.py
 ```
 
 `app.py` is the entry point: it sets up the page's styling, header and
-navigation. `sources.py` is where every page gets its replays: the source
+navigation. `menu.py` lists the pages in their menus and lays the menu out, and
+`display_settings.py` keeps each person's display settings and turns them into
+the CSS laid over the app's own (none for the usual look). `connections.py`
+lists everything the app reaches on the internet and keeps offline mode, which
+every fetch, web font and web logo asks first. `sources.py` is where every page gets its replays: the source
 picked on the Dashboard (or, on your PC, the game's `MatchReplay` folder), each
 match parsed at most once per session. `stats_db.py` is the database, which
-only takes a match when it's confirmed on the Dashboard.
+only takes a match when it's confirmed on the Dashboard; `library_sync.py`
+merges it with your other PCs' through a sync folder (Sync & devices).
 
 The tabs are one program on one shared session:
 
@@ -661,7 +820,8 @@ The tabs are one program on one shared session:
 `ask_engine.py` reads a question into a query (whose stats, which ones, which
 filters, what kind of answer), runs it with every value passed as a query
 parameter, and writes the answer; it also works out Build a team and the
-all-matches operator table. `app_info.py` holds the app name, version and
+all-matches operator table; `season_export.py` uses its SQL for the tables
+Export & share puts in a workbook (`spreadsheet.py`). `app_info.py` holds the app name, version and
 download links, and tells whether it's running as the public website, the
 Windows app (`desktop/launcher.py`), or from a source checkout.
 

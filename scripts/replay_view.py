@@ -123,15 +123,17 @@ def viewer_match(name: str, data: dict, row: dict | None = None, label: str = ""
     return {"id": name, "label": label or match_label(name, row), "data": {"rounds": data.get("rounds", [])}, "ours": ours}
 
 
-def page(matches: list[dict], view: str = "replay", accent: str | None = None, empty: str = EMPTY) -> str:
-    """The viewer as a page of its own: `matches` are viewer_match()es, `view` the one it opens on."""
+def page(matches: list[dict], view: str = "replay", accent: str | None = None, empty: str = EMPTY,
+         fonts: bool = True) -> str:
+    """The viewer as a page of its own: `matches` are viewer_match()es, `view` the one it opens on. fonts: the web
+    fonts (left out in offline mode)."""
     catalog = maps()
     options = {"maps": catalog, "images": images_for(matches, catalog), "matches": matches,
                "view": view if view in VIEWS else "replay", "stageHeight": STAGE_HEIGHT, "emptyMessage": empty}
     theme = f":root{{--accent:{accent};}}" if accent and re.fullmatch(r"#[0-9a-fA-F]{6}", accent) else ""
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>"
-            + FONT_CSS + TOKENS_CSS + theme
+            + (FONT_CSS if fonts else "") + TOKENS_CSS + theme
             + "html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);}"
             + "</style></head><body><div id=\"replay-viewer\"></div><script>" + viewer_js().replace("</", "<\\/")
             + "</script><script>R6Replay.mount(document.getElementById(\"replay-viewer\"), "

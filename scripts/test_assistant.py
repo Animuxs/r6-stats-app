@@ -550,6 +550,7 @@ class TestPanel(unittest.TestCase):
                       mock.patch.object(replay_parser, "find_replay_folders", return_value=[]),
                       mock.patch("rosters.update_on_launch"),
                       mock.patch("app_info.latest_releases", return_value={"stable": None, "beta": None}),
+                      mock.patch("app_info.is_loopback", return_value=True),  # on this PC: reports are saved
                       mock.patch.dict(os.environ, {"LOCALAPPDATA": folder})):
             patch.start()
             self.addCleanup(patch.stop)

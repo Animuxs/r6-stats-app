@@ -8,19 +8,29 @@ import io
 import json
 import os
 import shutil
+import socket
 import tempfile
 import unittest
+import zipfile
 from collections import Counter
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
 import streamlit as st
+from streamlit.runtime.media_file_manager import MediaFileManager
 from streamlit.testing.v1 import AppTest
 
 import app_info
 import necc_data
 import parser as replay_parser
 import season_stats
+import library_crypto
+from library_sync import FOLDER_NAME, LibrarySync, read
+from menu import MENU
+from sample_data import SAMPLE_MATCH
+from stats_db import StatsDB
+from tab import PAGES
 
 APP = str(Path(__file__).with_name("app.py"))
 # This module's throwaway folder, made by setUpModule and removed by tearDownModule. Never made on
@@ -70,6 +80,20 @@ def run_app(local_visitor: bool = True, **env: str) -> AppTest:
     return at
 
 
+def downloads(at: AppTest) -> dict[str, bytes | str]:
+    """Run the app and click every download made only when it's clicked: {file name: what the file holds}."""
+    made = {}
+    keep = MediaFileManager.add_deferred
+
+    def record(manager, data, mimetype, coordinates, file_name=None, **options):
+        made[file_name] = data
+        return keep(manager, data, mimetype, coordinates, file_name=file_name, **options)
+
+    with mock.patch.object(MediaFileManager, "add_deferred", record):
+        at.run()
+    return {name: make() for name, make in made.items()}
+
+
 def tick(at: AppTest, key: str, rows: list, *which: int) -> AppTest:
     """Tick rows of a table of matches: `rows` is each row's match id (or ids)."""
     from match_types import rows_key
@@ -100,6 +124,20 @@ class TestReportPage(unittest.TestCase):
         self.assertEqual(len(at.radio), 0)
         self.assertEqual(len(at.text_input), 0)
 
+    def test_remote_visitor_never_sees_the_owners_stats(self):
+        """Someone on the same network reaching an app run on another PC gets a database of their own, as on the
+        public website, and no season tracking: the owner's stay on the owner's PC."""
+        import sources
+
+        with mock.patch.object(app_info, "is_loopback", return_value=False):
+            at = run_app(local_visitor=False)
+            self.assertIn("stats_db_folder", at.session_state)
+            own = Path(at.session_state["stats_db_folder"])
+            self.assertNotEqual(own, Path(_DB_FOLDER))
+            self.assertIn("another computer", sources.tracker_off())
+        self.assertEqual(sources.tracker_off(), "")  # on this PC
+        shutil.rmtree(own, ignore_errors=True)
+
     def test_with_nothing_loaded_it_says_how_to_start_and_offers_the_demo(self):
         at = run_app(R6_HOSTED="1")
         self.assertFalse(at.exception)
@@ -113,13 +151,20 @@ class TestReportPage(unittest.TestCase):
         at = run_app(R6_DESKTOP="1")
         self.assertEqual(at.radio[0].options, ["Folder or zip on this computer", "Upload"])
 
-    def test_demo_match_can_be_downloaded_as_csv_json_txt_and_a_picture(self):
+    def test_demo_match_can_be_downloaded_as_excel_csv_json_txt_and_a_picture(self):
         at = run_app(R6_HOSTED="1")
-        demo_toggle(at).set_value(True).run()
+        demo_toggle(at).set_value(True)
+        files = downloads(at)
         buttons = at.get("download_button")
         self.assertEqual([b.proto.label for b in buttons],
-                         ["⬇ CSV", "⬇ JSON", "⬇ TXT", "⬇ Rounds CSV", "⬇ Scoreboard image"])
-        self.assertEqual([Path(b.proto.url).suffix for b in buttons], [".csv", ".json", ".txt", ".csv", ".png"])
+                         ["⬇ Excel workbook", "⬇ CSV", "⬇ JSON", "⬇ TXT", "⬇ Rounds CSV", "⬇ Scoreboard image"])
+        self.assertEqual(sorted(Path(name).suffix for name in files), [".csv", ".csv", ".json", ".txt", ".xlsx"])
+        book = next(data for name, data in files.items() if name.endswith(".xlsx"))
+        with zipfile.ZipFile(io.BytesIO(book)) as z:
+            self.assertEqual(z.read("xl/workbook.xml").decode().count("<sheet "), 3)
+        match = json.loads(next(data for name, data in files.items() if name.endswith(".json")))
+        self.assertEqual(len(match["players"]), 10)
+        self.assertEqual(Path(buttons[-1].proto.url).suffix, ".png")  # the picture is made with the page
         at = at.run()  # drawn once per scoreboard and color, then kept
         self.assertFalse(at.exception)
         self.assertEqual(at.get("download_button")[-1].proto.url, buttons[-1].proto.url)
@@ -397,6 +442,258 @@ def _matches_in(path: Path) -> int:
         return db.summary()["matches"]
 
 
+class TestExportPage(unittest.TestCase):
+    """Export & share, on the demo season."""
+
+    def setUp(self):
+        patch = mock.patch.object(season_stats, "DEFAULT_DB_PATH", Path(tempfile.mkdtemp(dir=_DB_FOLDER)) / "stats.db")
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.at = run_app()
+        self.at.query_params["demo"] = "1"
+        self.at.run()
+        self.at.switch_page("export.py").run()
+        self.assertFalse(self.at.exception)
+
+    def workbook(self) -> dict[str, list[list]]:
+        from test_spreadsheet import read
+
+        files = downloads(self.at)
+        self.assertFalse(self.at.exception)
+        return read(next(data for name, data in files.items() if name.endswith(".xlsx")))
+
+    def test_the_season_in_one_workbook(self):
+        from season_export import SHEETS
+
+        boxes = [c for c in self.at.checkbox if c.key.startswith("export_sheet_")]
+        self.assertEqual([c.value for c in boxes], [s.usual for s in SHEETS])
+        book = self.workbook()
+        self.assertEqual(list(book), [s.name for s in SHEETS if s.usual])
+        self.assertEqual(len(book["Matches"]), 1 + 12)  # the header, and the demo season's matches
+        self.assertTrue(self.at.dataframe)  # a look at the first table
+        for box in self.at.checkbox:
+            if box.key.startswith("export_sheet_"):
+                box.uncheck()
+        self.at.run()
+        self.assertTrue(all(b.proto.disabled for b in self.at.get("download_button")))
+        self.assertIn("Tick a table to export.", [c.value for c in self.at.caption])
+
+    def test_only_the_days_picked(self):
+        when = self.at.date_input[0]
+        first = when.value[0]
+        when.set_value((first, first)).run()
+        matches = self.workbook()["Matches"][1:]
+        self.assertTrue(0 < len(matches) < 12)
+        self.assertTrue(all(row[0] // 1 == (first - date(1899, 12, 30)).days for row in matches))  # Excel's days
+
+
+class TestDisplayPage(unittest.TestCase):
+    """Display & accessibility: each change shows at once, and is kept on this PC for next time."""
+
+    def setUp(self):
+        self.db = Path(tempfile.mkdtemp(dir=_DB_FOLDER)) / "stats.db"
+        patch = mock.patch.object(season_stats, "DEFAULT_DB_PATH", self.db)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @staticmethod
+    def css(at: AppTest) -> str:
+        return next(m.value for m in at.markdown if m.value.startswith("<style>"))
+
+    def saved(self) -> dict:
+        return json.loads((self.db.parent / "display.json").read_text(encoding="utf-8"))
+
+    def open(self, local_visitor: bool = True) -> AppTest:
+        at = run_app(local_visitor=local_visitor)
+        at.switch_page("display.py").run()
+        self.assertFalse(at.exception)
+        return at
+
+    def test_a_change_shows_at_once_and_is_kept(self):
+        at = self.open()
+        self.assertNotIn("font-size:22px", self.css(at))
+        self.assertTrue(at.button(key="display_reset").proto.disabled)  # nothing to put back
+        at.select_slider(key="display_text").set_value("Largest").run()
+        at.radio(key="display_contrast").set_value("High").run()
+        self.assertFalse(at.exception)
+        self.assertIn("html {font-size:22px;}", self.css(at))
+        self.assertIn("--dim:#e3ebf3", self.css(at))
+        self.assertEqual((self.saved()["text"], self.saved()["contrast"]), ("Largest", "High"))
+        self.assertIn("Saved on this computer", at.caption[0].value)
+        at.button(key="display_reset").click().run()
+        self.assertNotIn("font-size:22px", self.css(at))
+        self.assertEqual(self.saved()["text"], "Normal")
+        self.assertEqual(at.select_slider(key="display_text").value, "Normal")
+
+    def test_where_things_are_next_time(self):
+        at = self.open()
+        at.selectbox(key="display_start").set_value("history").run()
+        at.multiselect(key="display_hidden").set_value(["heatmaps"]).run()
+        self.assertEqual((self.saved()["start"], self.saved()["hidden"]), ("history", ["heatmaps"]))
+        at = run_app()  # the next time the app's opened
+        self.assertFalse(at.exception)
+        self.assertEqual(at.title[0].value, "Match History")
+        at.switch_page("heatmaps.py").run()  # out of the menu, still a link away
+        self.assertFalse(at.exception)
+
+    def test_someone_on_another_computer_keeps_them_for_the_visit(self):
+        at = self.open(local_visitor=False)
+        self.assertIn("Kept for this visit", at.caption[0].value)
+        at.toggle(key="display_motion").set_value(False).run()
+        self.assertIn("animation:none", self.css(at))
+        self.assertFalse((self.db.parent / "display.json").exists())  # nothing written on the owner's PC
+
+
+class TestPrivacyPage(unittest.TestCase):
+    """Privacy & offline: where your stats are, what goes online, and offline mode, which stops all of it."""
+
+    def setUp(self):
+        self.db = Path(tempfile.mkdtemp(dir=_DB_FOLDER)) / "stats.db"
+        patch = mock.patch.object(season_stats, "DEFAULT_DB_PATH", self.db)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def open(self, local_visitor: bool = True) -> AppTest:
+        at = run_app(local_visitor=local_visitor)
+        at.switch_page("privacy.py").run()
+        self.assertFalse(at.exception)
+        return at
+
+    def test_offline_mode_stops_everything_that_goes_online(self):
+        at = self.open()
+        self.assertEqual(at.code[0].value, str(self.db.parent))  # where your stats are
+        self.assertIn("On", set(at.table[0].value["Now"]))
+        at.toggle(key="privacy_offline").set_value(True).run()
+        self.assertFalse(at.exception)
+        self.assertEqual(set(at.table[0].value["Now"]), {"Off"})
+        self.assertNotIn("fonts.googleapis", TestDisplayPage.css(at))
+        settings = json.loads((self.db.parent / "desktop-settings.json").read_text(encoding="utf-8"))
+        self.assertIs(settings["offline"], True)
+        # the next time the Windows app's opened: no page goes online
+        tried = []
+        real_connect = socket.socket.connect
+
+        def connect(sock, address):
+            if isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1", "localhost"):
+                return real_connect(sock, address)  # this PC itself: Windows' event loop starts this way
+            tried.append(address)
+            raise OSError("offline")
+
+        with mock.patch.dict(os.environ, {"R6_DESKTOP": "1"}), mock.patch.object(socket.socket, "connect", connect), \
+                mock.patch("rosters.update_on_launch") as rosters, \
+                mock.patch("app_info.latest_releases") as releases:
+            at = run_app()
+            for page in (PAGES[p.name] for pages in MENU.values() for p in pages):
+                with self.subTest(page):
+                    at.switch_page(page).run()
+                    self.assertFalse(at.exception)
+                    self.assertNotIn("fonts.googleapis", TestDisplayPage.css(at))
+        self.assertEqual(tried, [])
+        rosters.assert_not_called()
+        releases.assert_not_called()
+
+    def test_someone_on_another_computer_sees_nothing_of_this_one(self):
+        at = self.open(local_visitor=False)
+        self.assertFalse(at.code)  # not where this PC keeps its stats
+        at.toggle(key="privacy_offline").set_value(True).run()
+        self.assertTrue(any("Kept for this visit" in c.value for c in at.caption))
+        self.assertNotIn("fonts.googleapis", TestDisplayPage.css(at))
+        self.assertFalse((self.db.parent / "desktop-settings.json").exists())  # nothing written on the owner's PC
+
+
+class TestSyncPage(unittest.TestCase):
+    """Sync & devices: another PC's matches come in through a folder both can reach, and this PC's go out."""
+
+    def setUp(self):
+        self.db = Path(tempfile.mkdtemp(dir=_DB_FOLDER)) / "stats.db"
+        patch = mock.patch.object(season_stats, "DEFAULT_DB_PATH", self.db)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.cloud = Path(tempfile.mkdtemp(dir=_DB_FOLDER))
+        fast = mock.patch.object(library_crypto, "_SCRYPT", (14, 8, 1))  # scrypt's lightest allowed, for speed
+        fast.start()
+        self.addCleanup(fast.stop)
+        # the laptop: a match of its own, already synced to the folder it set up with a sync passphrase
+        laptop_sync = LibrarySync(self.cloud.parent / f"{self.cloud.name}-laptop.json")
+        laptop_sync.use(self.cloud, "purple ladder rains tuesday")
+        with StatsDB(":memory:") as laptop:
+            laptop.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH, players=["Kanto"])
+            laptop_sync.sync(laptop)
+        found = mock.patch("library_sync.suggested_folders", return_value=[])  # whatever drives this PC has
+        found.start()
+        self.addCleanup(found.stop)
+
+    def test_picking_the_folder_brings_in_the_other_pcs_matches(self):
+        at = run_app()
+        at.switch_page("devices.py").run()
+        self.assertFalse(at.exception)
+        at.text_input(key="devices_typed").set_value(str(self.cloud)).run()
+        self.assertTrue(at.button(key="devices_use").disabled)  # the folder's passphrase first
+        at.text_input(key="devices_pass").set_value("not the right passphrase").run()
+        at.button(key="devices_use").click().run()
+        self.assertTrue(any("doesn't open this sync folder" in e.value for e in at.error))
+        at.text_input(key="devices_pass").set_value("purple ladder rains tuesday").run()
+        at.button(key="devices_use").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("Synced. 1 match added or updated" in s.value for s in at.success))
+        with StatsDB(self.db) as db:
+            self.assertEqual(db.players_by_match(), {"demo-match-0001": ["Kanto"]})
+        files = sorted(p.name for p in (self.cloud / FOLDER_NAME).iterdir() if p.suffix == ".r6library")
+        self.assertEqual(len(files), 2)  # the laptop's, and now this PC's
+        self.assertIn("(this one)", " ".join(table_index(at)))
+        self.assertTrue(at.get("download_button")[0].proto.disabled)  # a file by hand needs its own passphrase
+        at.text_input(key="devices_file_pass").set_value("for the laptop only").run()
+        made = downloads(at)["R6 match library.r6library"]
+        self.assertNotIn(b"demo-match-0001", made)
+        self.assertIn("demo-match-0001", json.dumps(read(made, passphrase="for the laptop only")["match"]))
+        # the next time the app opens, it syncs on its own: nothing new, nothing written again
+        at = run_app()
+        at.switch_page("devices.py").run()
+        self.assertTrue(any("Already up to date" in c.value for c in at.caption))
+        at.button(key="devices_stop").click().run()
+        self.assertFalse(at.exception)
+        self.assertIsNotNone(at.text_input(key="devices_typed"))
+
+    def test_a_new_folder_takes_a_passphrase_typed_twice(self):
+        other = Path(tempfile.mkdtemp(dir=_DB_FOLDER))
+        at = run_app()
+        at.switch_page("devices.py").run()
+        at.text_input(key="devices_typed").set_value(str(other)).run()
+        at.text_input(key="devices_pass").set_value("a new sync passphrase").run()
+        at.text_input(key="devices_pass_again").set_value("a new sync passphrase?").run()
+        self.assertTrue(any("don't match" in c.value for c in at.caption))
+        self.assertTrue(at.button(key="devices_use").disabled)
+        at.text_input(key="devices_pass_again").set_value("a new sync passphrase").run()
+        at.button(key="devices_use").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue((other / FOLDER_NAME / library_crypto.KEY_NAME).is_file())
+        self.assertTrue(any("encrypted with its sync passphrase" in s.value for s in at.success))
+
+    def test_not_on_the_website_or_in_the_demo(self):
+        at = run_app(local_visitor=False)
+        at.switch_page("devices.py").run()
+        self.assertTrue(any("Windows app" in i.value for i in at.info))
+        at = run_app()
+        next(b for b in at.button if b.label == "Try the demo season").click().run()
+        at.switch_page("devices.py").run()
+        self.assertTrue(any("Leave the demo season" in w.value for w in at.warning))
+
+    def test_a_folder_that_cant_be_written_says_so(self):
+        at = run_app()
+        at.switch_page("devices.py").run()
+        at.text_input(key="devices_typed").set_value(str(self.cloud)).run()
+        at.text_input(key="devices_pass").set_value("purple ladder rains tuesday").run()
+        with mock.patch("library_sync.LibrarySync.use", side_effect=PermissionError(13, "Permission denied")):
+            at.button(key="devices_use").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("couldn't write to that folder: Permission denied" in e.value for e in at.error))
+
+
+def table_index(at: AppTest) -> list[str]:
+    """The first plain table's row names."""
+    return [str(name) for name in at.table[0].value.index]
+
+
 class TestAnalyticsPages(unittest.TestCase):
     """The pages that read the stats database, run as in the Windows app (on this PC)."""
 
@@ -407,7 +704,7 @@ class TestAnalyticsPages(unittest.TestCase):
 
     def test_pages_without_matches_say_where_to_start(self):
         at = run_app()
-        for page in ("ask.py", "history.py", "operators.py", "teams.py", "league.py", "appearance.py"):
+        for page in ("ask.py", "history.py", "operators.py", "teams.py", "export.py", "league.py", "appearance.py"):
             with self.subTest(page=page):
                 at.switch_page(page).run()
                 self.assertFalse(at.exception)
@@ -1644,6 +1941,14 @@ class TestAppInfo(unittest.TestCase):
             self.assertTrue(app_info.is_loopback(ip), ip)
         for ip in ("10.0.0.5", "::ffff:34.12.1.9", "2001:db8::1", "not an ip"):
             self.assertFalse(app_info.is_loopback(ip), ip)
+
+    def test_a_run_from_source_is_for_this_computer_only(self):
+        self.assertEqual(app_info.local_server_options({}), [
+            "--server.address=127.0.0.1", "--browser.gatherUsageStats=false", "--server.enableCORS=true",
+            "--server.enableXsrfProtection=true"])
+        # Codespaces' port forwarding needs the origin checks off (config.toml); it still only listens on localhost
+        self.assertEqual(app_info.local_server_options({"CODESPACES": "true"}),
+                         ["--server.address=127.0.0.1", "--browser.gatherUsageStats=false"])
 
     def test_repo_override(self):
         with mock.patch.dict(os.environ, {"R6_GITHUB_REPO": "someone/r6-stats"}):

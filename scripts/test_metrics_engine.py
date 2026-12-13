@@ -20,7 +20,7 @@ import parser as replay_parser
 from metrics_engine import (
     ATTACK, DEFENSE, PRO_LEAGUE_COLUMNS, RoundBreakdown, compute_match_metrics, kills_between, leaderboard_rows,
     opening_duel_label, opening_duels, pro_league_rows, eps_from_rating, round_eps, round_player_rows, round_rows,
-    rounds_text, rows_csv, running_scores, side_label, side_split, win_condition_label,
+    rounds_text, rows_csv, running_scores, sheet_safe, side_label, side_split, win_condition_label,
 )
 from parser import (
     ReplayParseError, _stage_match_folder, collect_rec_files, group_by_match, normalize_from_r6_dissect, save_uploads,
@@ -165,6 +165,16 @@ class TestRoundStats(unittest.TestCase):
         self.assertEqual(list(parsed[0]), list(rows[0]))  # same columns, same order
         self.assertEqual(parsed, [{k: str(v) for k, v in r.items()} for r in rows])
         self.assertEqual(rows_csv([]), "\r\n")
+
+    def test_csv_names_never_run_as_formulas(self):
+        """A gamertag or note starting with = + - @ would run as a formula when a teammate opens the CSV in Excel or
+        Google Sheets: it's kept as text. Numbers, and text that's only a number, stay as they are."""
+        for name in ("=HYPERLINK(\"http://x\",\"hi\")", "+cmd|' /C calc'!A0", "-Ace-", "@SUM(A1)", "\tTab"):
+            self.assertEqual(sheet_safe(name), "'" + name)
+        for value in ("Ace", "-3", "+6", "-0.5", "+/-", "12%", "8-2 (+6)", -3, 1.5, None, ""):
+            self.assertEqual(sheet_safe(value), value)
+        parsed = list(csv.DictReader(io.StringIO(rows_csv([{"Player": "=EVIL()", "K/D": -0.5, "Note": None}]))))
+        self.assertEqual(parsed, [{"Player": "'=EVIL()", "K/D": "-0.5", "Note": ""}])
 
 
 class TestSidesAndOperators(unittest.TestCase):

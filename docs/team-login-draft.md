@@ -5,8 +5,10 @@ No Supabase, external identity provider, email codes or email sender.
 
 ## User decisions
 
-- One shared team login using an address ending in .edu. This is a format check,
-  NOT ownership verification or proof of school affiliation.
+- One shared team login using any email address. It was first limited to .edu
+  addresses; that limit is gone, so teams in any scene (collegiate, amateur, pro,
+  high school or none) can sign up with a personal or work address. Format check
+  only, NOT ownership verification or proof of any affiliation.
 - Each person selects a profile. Multiple descriptive roles: Player, Captain,
   Coach, Analyst, Staff, Other/custom. Everyone sharing the login has equal access.
 - Preserve desktop, hosted and standalone features; keep team/personal/demo data apart.
@@ -134,6 +136,9 @@ Constant-time credential digest comparisons and sampled logs/traces are configur
 
 ### Finalized browser pilot — October 16
 
+No longer current: the developers don't host a team server. A team deploys its own (see
+`team-server/README.md`).
+
 The free school-PIN browser service is now deployed and checked at:
 https://r6-team-workspace.team-server.workers.dev/#team-hub
 The successful deployment supersedes the earlier Cloudflare verification blocker.
@@ -148,3 +153,9 @@ contains draft factual fields only; no terms accepted, application submitted or 
 issued. Ordinary app/desktop tests passed (303 / 29), and browser-profile/service tests and
 Cloudflare packaging checks passed. Remaining pilot limits and desktop integration gaps
 above still apply; this is not full cross-edition parity.
+
+Later: shared workspaces became end-to-end encrypted in the browser (browser/team_crypto.js,
+migration 0002). The server keeps a hash of the team email, proofs it can't reverse and
+AES-256-GCM ciphertext (up to 1.9 MB compressed); PINs and recovery codes are made in the
+browser. Older readable workspaces can only be read and moved, which deletes them. Request
+logs and traces are off. See team-server/README.md.

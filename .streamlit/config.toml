@@ -7,6 +7,8 @@ headless = true
 # GitHub Codespaces' port-forwarding proxy rewrites the page origin, which trips
 # these checks (blank page / failed uploads). Streamlit's own Codespaces template
 # disables both; the forwarded port stays private to your GitHub account.
+# `python scripts/app.py` turns them back on everywhere else, and only lets this
+# computer reach the app (app_info.local_server_options).
 enableCORS = false
 enableXsrfProtection = false
 

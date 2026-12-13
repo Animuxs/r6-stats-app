@@ -1458,7 +1458,7 @@ def fmt(value: Any, kind: str) -> str:
     return f"{round_eps(value)}"
 
 
-def _value(value: Any, kind: str) -> Any:
+def table_value(value: Any, kind: str) -> Any:
     """A number for a table: rounded the way fmt shows it, still sortable."""
     if value is None:
         return None
@@ -1594,7 +1594,7 @@ def _table(rows: list[dict[str, Any]], group: str | None, metrics: list[str], le
     for r in rows:
         row: dict[str, Any] = {head[0]: r["name"]} if head else {}
         for k in metrics + list(extra):
-            row[_label(k, level)] = _value(r.get(k), METRICS[k].kind)
+            row[_label(k, level)] = table_value(r.get(k), METRICS[k].kind)
         table.append(row)
     return columns, table, formats
 
@@ -1697,7 +1697,7 @@ def _answer_value(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     sample = f"over {_plural(row['matches'], 'match')}" if level == "match" else \
         f"over {_plural(row['rounds'], 'round')}"
     first = q.metrics[0]
-    value = fmt(_value(row.get(first), METRICS[first].kind), METRICS[first].kind)
+    value = fmt(table_value(row.get(first), METRICS[first].kind), METRICS[first].kind)
     if q.metrics[:3] == RECORD:
         verb = "are" if who == "you" or q.who in ("teammates", "opponents") else "is"
         headline = f"{_cap(who)} {verb} {row['wins']}–{row['losses']} " \
@@ -1776,7 +1776,7 @@ def _answer_team_summary(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
            "Plant stopped %": rate(s["defense_rounds"] - s["enemy_plants"], s["defense_rounds"]),
            "Post-plant win %": rate(s["post_plant_won"], s["post_plant"]),
            "Retake win %": rate(s["retakes_won"], s["retakes"])}
-    row = {k: _value(v, "pct") if k.endswith("%") else v for k, v in row.items()}
+    row = {k: table_value(v, "pct") if k.endswith("%") else v for k, v in row.items()}
     headline = (f"{q.team}{_filters_text(q)}: {_plural(s['maps'], 'map')}, {s['maps_won']}–{s['maps_lost']}; "
                 f"rounds {s['rounds_won']}–{s['rounds_lost']} ({fmt(row['Round win %'], 'pct')} won); of the "
                 f"{_plural(s['man_down'], 'round')} it went down 2+ players, it got back to even in "
@@ -2019,12 +2019,12 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         columns, table, formats = _table(shown, q.group, q.metrics, level, ())
         return Answer(True, understood, f"{_cap(nobody)} has any {_phrase(first, level)} yet{among}{_filters_text(q)}.",
                       columns, table, None, notes, formats)
-    value = fmt(_value(top.get(first), kind), kind)
+    value = fmt(table_value(top.get(first), kind), kind)
     sample = _plural(top["matches"], "match") if level == "match" else _plural(top["rounds"], "round")
     if first in _CLUTCH_RATES and (won := _won_of(top, first)):  # "23% (3 of 13 won)"
         sample = f"{won} won"
     # level with the leader as shown ("1" and "1", "61%" and "61%"): a tie, you first if you're in it
-    tied = [r for r in rows if fmt(_value(r.get(first), kind), kind) == value]
+    tied = [r for r in rows if fmt(table_value(r.get(first), kind), kind) == value]
     tied.sort(key=lambda r: r.get("key") != vocab.me)
     if q.group in ("match", "player_match"):  # "Your most kills in a match: 11 (Sep 23, 9:30 PM · Villa)."
         where = top["name"]
@@ -2055,10 +2055,10 @@ def _answer_rank(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
                 f"{names[0]} {verb} {what}: {value} ({sample})."
             if ours and not any(r["key"] in mine for r in tied):
                 who_ours = "you" if ours["key"] == vocab.me else ours["name"]
-                headline += f" On your side: {who_ours} ({fmt(_value(ours.get(first), kind), kind)})."
+                headline += f" On your side: {who_ours} ({fmt(table_value(ours.get(first), kind), kind)})."
         if q.highlight_me and vocab.me:
             # your place as shown: level with the one above you is the same place
-            shown_as = {r["key"]: fmt(_value(r.get(first), kind), kind) for r in rows}
+            shown_as = {r["key"]: fmt(table_value(r.get(first), kind), kind) for r in rows}
             place = next((i for i, r in enumerate(rows, 1) if vocab.me in shown_as
                           and shown_as[r["key"]] == shown_as[vocab.me]), None)
             if place is None and (why := _not_ranked(db, q, vocab, ids)):
@@ -2115,7 +2115,7 @@ def _answer_trend(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     overall = _aggregate(db, q, vocab, [first], None, ids=ids, level=level)[0].get(first)
     if len(rows) < 4:
         headline = f"Only {_plural(len(rows), unit)} so far, too few for a trend: {whose} " \
-                   f"{_phrase(first, level)} is {fmt(_value(overall, kind), kind)}."
+                   f"{_phrase(first, level)} is {fmt(table_value(overall, kind), kind)}."
         return Answer(True, understood, headline, columns, table, chart, [], formats)
     # the earlier half against the later half, each from its own totals (not an average of averages)
     half = len(rows) // 2
@@ -2126,10 +2126,10 @@ def _answer_trend(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         late_ids = _period_ids(db, q, vocab, level, ids, rows[-half:])
     early = _aggregate(db, q, vocab, [first], None, ids=early_ids, level=level)[0].get(first)
     late = _aggregate(db, q, vocab, [first], None, ids=late_ids, level=level)[0].get(first)
-    headline = f"{_cap(whose)} {_phrase(first, level)} went from {fmt(_value(early, kind), kind)} to " \
-               f"{fmt(_value(late, kind), kind)}: {_direction(early, late, METRICS[first])}."
+    headline = f"{_cap(whose)} {_phrase(first, level)} went from {fmt(table_value(early, kind), kind)} to " \
+               f"{fmt(table_value(late, kind), kind)}: {_direction(early, late, METRICS[first])}."
     notes = [f"That's the first {_plural(half, unit)} against the last {half}. Overall: "
-             f"{fmt(_value(overall, kind), kind)}."]
+             f"{fmt(table_value(overall, kind), kind)}."]
     return Answer(True, understood, headline, columns, table, chart, notes, formats)
 
 
@@ -2183,7 +2183,7 @@ def _answer_compare(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
     ranked = sorted(rows, key=lambda r: (r.get(first) is None,
                                          -(r.get(first) or 0) if metric.higher_is_better else (r.get(first) or 0)))
     lead, other = ranked[0], ranked[1]
-    a, b = (fmt(_value(r.get(first), metric.kind), metric.kind) for r in (lead, other))
+    a, b = (fmt(table_value(r.get(first), metric.kind), metric.kind) for r in (lead, other))
     if a == b and len(rows) == 2:  # the same as shown: nobody's ahead
         names = [("you" if r.get("key") == vocab.me else r["name"]) for r in (lead, other)]
         headline = f"{_cap(names[0])} and {names[1]} are level on {_phrase(first, level)}: {a} each."
@@ -2218,7 +2218,7 @@ def _answer_periods(q: Query, vocab: Vocab, rows: list[dict[str, Any]], level: s
         return Answer(False, understood, f"No matches found for {who} in {' or '.join(r['name'] for r in rows)}.")
     first = q.metrics[0]
     kind = METRICS[first].kind
-    parts = [f"{fmt(_value(r.get(first), kind), kind) if r.get('matches') else 'no matches'} {r['name']}" for r in rows]
+    parts = [f"{fmt(table_value(r.get(first), kind), kind) if r.get('matches') else 'no matches'} {r['name']}" for r in rows]
     headline = f"{_cap(whose)} {_phrase(first, level)}: {' vs '.join(parts)}."
     if len(played) == len(rows) == 2 and all(r.get(first) is not None for r in rows):
         starts = {label: since for label, since, _ in q.periods}
@@ -2258,8 +2258,8 @@ def _answer_matches(db: StatsDB, q: Query, vocab: Vocab) -> Answer:
         table.append({"When": nice_time(r["played_at"]), "Map": r["map"], "Type": r["match_type"],
                       **({"Opponent": r["opponent"] if named_team(r["opponent"]) else ""} if named else {}),
                       "Result": {1: "Win", 0: "Loss"}.get(r["won"], "Draw"), "Score": f"{own}–{other}",
-                      "Kills": r["kills"], "Deaths": r["deaths"], "K/D": _value(r["kd"], "ratio"),
-                      "EPS": _value(r["eps"], "eps")})
+                      "Kills": r["kills"], "Deaths": r["deaths"], "K/D": table_value(r["kd"], "ratio"),
+                      "EPS": table_value(r["eps"], "eps")})
     wins = sum(t["Result"] == "Win" for t in table)
     losses = sum(t["Result"] == "Loss" for t in table)
     if edge and len(table) == 1:
@@ -2369,7 +2369,7 @@ def situation_table(s: dict[str, int]) -> list[dict[str, Any]]:
     """A team's situations from its team_summary, as Team Analytics and Ask list them (Situation, %, Rounds): each
     kind's first row counts all its rounds, the rows after it only the rounds that row counts or (lost) the rest of
     them; the momentum rows count the rounds right after a won and a lost one, and the first round's, the maps."""
-    return [{"Situation": name, "%": _value(rate(part, whole), "pct"), "Rounds": f"{part} of {whole}"}
+    return [{"Situation": name, "%": table_value(rate(part, whole), "pct"), "Rounds": f"{part} of {whole}"}
             for name, part, whole in (
                 ("Opening duel: won it", s["first_blood"], s["first_blood"] + s["first_death"]),
                 ("Opening duel won: won the round", s["first_blood_won"], s["first_blood"]),
@@ -2399,7 +2399,7 @@ def eps_by_player(db: StatsDB, players: list[str], match_ids: list[str] | None =
     rows = db.query(f"SELECT player_key, {METRICS['eps'].match_sql} AS eps FROM match_players t "
                     f"WHERE player_key IN ({', '.join('?' * len(keys))}){only} GROUP BY player_key",
                     keys + list(match_ids or []))
-    found = {r["player_key"]: _value(r["eps"], "eps") for r in rows}
+    found = {r["player_key"]: table_value(r["eps"], "eps") for r in rows}
     return {k: found.get(k) for k in keys}
 
 
@@ -2447,9 +2447,9 @@ def operator_table(db: StatsDB, player: str, match_ids: list[str] | None = None)
     q = Query(kind="rank", group="operator", who="players", players=[player.casefold()], most_played=True)
     rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs", "entry_rate"], "operator",
                       ids=match_ids, level="round")
-    return [{"Operator": r["key"], "Rounds": r["rounds"], "Round win %": _value(r["win_rate"], "pct"),
-             "K/D": _value(r["kd"], "ratio"), "KPR": _value(r["kpr"], "ratio"), "Headshot %": _value(r["hs"], "pct"),
-             "Opening duel %": _value(r["entry_rate"], "pct")}
+    return [{"Operator": r["key"], "Rounds": r["rounds"], "Round win %": table_value(r["win_rate"], "pct"),
+             "K/D": table_value(r["kd"], "ratio"), "KPR": table_value(r["kpr"], "ratio"), "Headshot %": table_value(r["hs"], "pct"),
+             "Opening duel %": table_value(r["entry_rate"], "pct")}
             for r in rows]
 
 

@@ -31,6 +31,14 @@ See [scripts/README.md](scripts/README.md) for details, including how to
 publish the website (Streamlit Community Cloud) and the Windows app (GitHub
 Releases).
 
+Use it on more than one PC? **Sync & devices** keeps one library of matches on
+all of them through a folder in your own OneDrive, Google Drive, Dropbox or
+iCloud (any email or account works), a network folder or a USB stick: no
+account with us, and nothing sent to us. Every library file is encrypted
+(AES-256-GCM) with a sync passphrase only you know, so your cloud drive holds
+nothing it can read
+([how it works](scripts/README.md#sync--devices-one-library-on-every-pc)).
+
 The matches you confirm go into a local stats database, with only the
 players you pick in each one (a stranger on your team in Ranked never counts as
 your teammate), so the app adds match history, operator and team analytics
@@ -250,33 +258,58 @@ anything is published.
 ## Privacy
 
 R6 Match Stats doesn't collect or send any personal data, usage statistics or telemetry, and it has
-no accounts or ads. Your replays and stats stay on your computer (see
-[Safety](scripts/README.md#safety)). The Windows app connects to other systems only for these:
+no accounts, server of its own or ads. Your replays and stats stay on your computer, where nobody else,
+the developers included, can see them (see [Safety](scripts/README.md#safety)). The app connects to
+other systems only for these, all listed in the app on **App > Privacy & offline**:
 
-- **Team rosters:** once a day when it starts, it downloads the published NECC roster list from
-  this repository on GitHub (`raw.githubusercontent.com`). Nothing about you is sent.
-- **Updates:** when you open the **Get the Windows app** page, it asks GitHub's API for the latest
-  release.
-- **Events:** when you click **Check Liquipedia for new events**, it reads the public event list
-  from [Liquipedia](https://liquipedia.net/rainbowsix).
+- **Updates:** when the Windows app opens (at most once an hour), and on the **Get the Windows app**
+  page, it asks GitHub's API for the latest release.
+- **Team rosters:** once a day when the Windows app starts, it downloads the published NECC roster
+  list from this repository on GitHub (`raw.githubusercontent.com`).
+- **Fonts and logos:** pages load their web fonts from Google Fonts, and a team logo saved as a web
+  address from that address, as any web page does.
+- **Events and the NECC feed:** only when you click **Check Liquipedia** or **Sync NECC feed** on
+  League & Team, it reads the public event list from [Liquipedia](https://liquipedia.net/rainbowsix)
+  or the configured school feed.
+- **Reports:** only when you click **Send** on a question you report, your browser opens GitHub's
+  new-issue page with it filled in, for you to read and change before you send it.
 
-Those sites see the request as any website would (your IP address and the app's name and
-version). The app's window talks to its own server on your computer (`127.0.0.1`), which isn't
-reachable from other machines, and Streamlit's usage statistics are turned off.
+Those sites see the request as any website would (your IP address, and the app's name and version).
+Nothing about you is sent. **Offline mode**, on the same page, stops every one of them, and the app
+works the same from your replays. The app's window talks to its own server on your computer
+(`127.0.0.1`), which isn't reachable from other machines, and Streamlit's usage statistics are
+turned off. **Sync & devices** only reads and writes a folder you pick on your own PC; if that folder
+is in a cloud drive, the drive's own app carries it to your other PCs, under your account.
+Everything it writes there is encrypted with a passphrase only you know, so the cloud
+provider, anyone who gets into the folder and the developers see only ciphertext.
+
+The developers don't run any server, and nothing in the app needs one. The browser edition's
+shared team workspace works only with a server a team deploys for itself, and even then it's
+end-to-end encrypted: the browser encrypts the team's data with a key from its PIN before
+sending it, so the server and whoever runs it can't read a team's email, name, players or
+matches (see [Shared team workspace](#shared-team-workspace-do-it-yourself)). It keeps no
+request logs.
 
 #
 I would like to thank [stnokott](https://github.com/stnokott) for their work on r6-dissect, along with [draguve](https://github.com/draguve) & other contributors at [draguve/R6-Replays](https://github.com/draguve/R6-Replays) for their additional reverse engineering work.
 
 
-## Shared school workspace — browser pilot
+## Shared team workspace (do it yourself)
 
-[Open the school-PIN browser pilot](https://r6-team-workspace.team-server.workers.dev/#team-hub)
-or [download its portable HTML](https://r6-team-workspace.team-server.workers.dev/R6MatchStats-School-PIN-Pilot.html)
-([SHA-256 checksum](https://r6-team-workspace.team-server.workers.dev/SHA256SUMS.txt)).
+The developers don't host a team server. To share a workspace online in the browser edition, a
+team deploys its own copy of `team-server/` on its own free Cloudflare account
+([how](team-server/README.md#deployment)) and everyone types that server's address in Team
+hub. To share with no server at all, use the Windows app's **Sync & devices** with a folder the
+team shares in a cloud drive: it's encrypted with the team's sync passphrase.
 
-A captain creates a school workspace and shares its PIN privately. People using the same
-exact .edu domain plus that PIN see the same school data. Email ownership is not verified.
-The free pilot uses persistent Cloudflare D1 storage and currently limits a shared workspace
-to 1.5 MB. Export backups and refresh to load teammates' changes. Desktop password-login
-workspaces remain separate. This pilot does not change the stable Windows release or claim
-trusted Windows code signing. See [deployment and limits](team-server/README.md).
+A captain creates a team workspace with any email address (school, personal or work: no
+school or league tie is needed) and shares that team email and its PIN privately. Everyone
+signed in with both sees the same team data. Only the email's format is checked, and nothing
+is sent to it. The workspace is **end-to-end encrypted** in the browser before it is saved:
+the server, whoever runs it and the developers hold only a scrambled copy and a hash of the
+team email, never the address, team name, players, matches, PIN or recovery code, and a team
+can delete its copy from the server at any time. A workspace made before encryption moves
+over once with its old email and PIN, and the server's readable copy is deleted. The server
+uses persistent Cloudflare D1 storage and limits a shared workspace to 1.9 MB once compressed
+and encrypted. Export backups and refresh to load teammates' changes. Desktop password-login
+workspaces remain separate. See [deployment and limits](team-server/README.md).

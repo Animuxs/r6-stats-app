@@ -1,4 +1,5 @@
-"""App-owned team accounts. School addresses are format checked, never ownership verified.
+"""App-owned team accounts. Any email address works (school, personal or work); it is format checked, never
+ownership verified, and nothing is sent to it.
 
 All members using one account have identical access. Profile roles are descriptive.
 Passwords, recovery codes and session tokens are stored only as salted hashes/digests.
@@ -22,10 +23,17 @@ class AccountError(ValueError):
     pass
 
 
-def school_email(value):
+# local part @ domain labels . top-level domain: any one (.com, .gg, .edu, .co.uk, punycode), not only schools
+_EMAIL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+                    r"(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})")
+
+
+def account_email(value):
+    """An account's email address, lowercased. Any address works; only its format is checked."""
     value = str(value).strip().lower()
-    if len(value) > 254 or not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+edu", value):
-        raise AccountError("Enter a school email address ending in .edu. This checks the format, not ownership.")
+    if len(value) > 254 or not _EMAIL.fullmatch(value):
+        raise AccountError("Enter an email address, like captain@example.com. Any address works; only its format "
+                           "is checked.")
     return value
 
 
@@ -94,7 +102,7 @@ class TeamStore:
             db.close()
 
     def create(self, email, password, name, client='local'):
-        email, password, name = school_email(email), _password(password), str(name).strip()
+        email, password, name = account_email(email), _password(password), str(name).strip()
         if not name or len(name) > 100:
             raise AccountError("Enter a team name of 1–100 characters.")
         now = time.time()
@@ -114,11 +122,11 @@ class TeamStore:
                 db.execute("INSERT INTO accounts(id,email,name,salt,password,recovery) VALUES(?,?,?,?,?,?)",
                            (ident, email, name, salt, encoded, recovered))
         except sqlite3.IntegrityError:
-            raise AccountError("This school address already has a team account. Sign in or use its recovery code.") from None
+            raise AccountError("This email address already has a team account. Sign in or use its recovery code.") from None
         return recovery
 
     def _authenticate(self, email, secret, recovery=False, client="local"):
-        email = school_email(email)
+        email = account_email(email)
         if not isinstance(secret, str) or len(secret) > 256:
             raise AccountError("Invalid email or credentials.")
         now = time.time()

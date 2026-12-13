@@ -43,7 +43,7 @@ class TeamHubTests(unittest.TestCase):
 
     def test_sign_in_and_sign_out_clear_the_old_identity(self):
         app = self.app().switch_page('team_hub.py').run()
-        next(i for i in app.text_input if i.label == 'School email').set_value('coach@school.edu')
+        next(i for i in app.text_input if i.label == 'Team email' and i.key == 'team_login_email').set_value('coach@school.edu')
         next(i for i in app.text_input if i.label == 'Team password').set_value('shared long password')
         next(b for b in app.button if b.label == 'Sign in to team').click().run()
         self.assertFalse(app.exception)
@@ -55,6 +55,15 @@ class TeamHubTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertNotIn('team_token', app.session_state)
         self.assertNotIn('team_person', app.session_state)
+
+    def test_your_own_sync_folder_never_syncs_a_team(self):
+        # on this PC, where your own sync folder could be read
+        with mock.patch('library_sync.sync_on_open') as on_open, mock.patch('app_info.is_loopback', return_value=True):
+            app = self.app(self.token)
+            on_open.assert_not_called()  # the team's stats never go to your own sync folder, nor yours to the team's
+            app.switch_page('devices.py').run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any('Sign out of the team account' in w.value for w in app.warning))
 
     def test_shared_stats_and_player_identity_do_not_change_match_recorder(self):
         people = [{'id': 'a'*32, 'name': 'Selected Player', 'player': 'Kanto', 'roles': ['Player', 'Captain']}]
@@ -121,7 +130,7 @@ class TeamHubTests(unittest.TestCase):
 
     def test_account_creation_and_recovery_code_dismissal(self):
         app = self.app().switch_page('team_hub.py').run()
-        values = {'Team name': 'New School Team', 'School email ending in .edu': 'new@school.edu',
+        values = {'Team name': 'New School Team', 'Team email (any address)': 'captain@gmail.com',
                   'Choose a shared password': 'new shared password', 'Repeat shared password': 'new shared password'}
         for item in app.text_input:
             if item.label in values:
@@ -134,13 +143,13 @@ class TeamHubTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertNotIn('team_new_recovery', app.session_state)
         self.assertEqual(next(i for i in app.text_input if i.label == 'Choose a shared password').value, '')
-        self.assertTrue(self.store.login('new@school.edu', 'new shared password'))
+        self.assertTrue(self.store.login('captain@gmail.com', 'new shared password'))
 
     def test_password_recovery_form_rotates_code_and_revokes_previous_login(self):
         original = self.store.create('recover@school.edu', 'old shared password', 'Recover Team')
         token = self.store.login('recover@school.edu', 'old shared password')
         app = self.app().switch_page('team_hub.py').run()
-        values = {'Account school email': 'recover@school.edu', 'Saved recovery code': original,
+        values = {'Team email': 'recover@school.edu', 'Saved recovery code': original,
                   'New shared password': 'new shared password', 'Repeat new password': 'new shared password'}
         for item in app.text_input:
             if item.label in values:

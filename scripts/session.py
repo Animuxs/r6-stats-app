@@ -56,7 +56,7 @@ class Session:
     def tracker(self, season: str | None = None) -> StatsManager:
         """The season tracker, for `season` or the session's."""
         from team_runtime import current_team
-        if current_team() or self.demo:
+        if current_team() or self.demo or not sources.can_read_local_files():  # never the owner's, but on this PC
             return StatsManager(db_path=sources.stats_db_path(), season=season or self.season)
         return StatsManager(season=season or self.season)
 

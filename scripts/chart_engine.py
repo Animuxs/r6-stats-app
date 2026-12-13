@@ -34,8 +34,8 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ask_engine import (_KEY_OF, _NUM, _TAG_WORDS, METRICS, ROUND_DIMS, Metric, Query, Vocab,
-                        _aggregate, _clean, _find_metrics, _match_ids, _name_rows, _number, _read_conditions, _value,
-                        fold, interpret)
+                        _aggregate, _clean, _find_metrics, _match_ids, _name_rows, _number, _read_conditions, fold,
+                        interpret, table_value)
 from stats_db import EVENT, StatsDB, nice_day
 
 # what can be drawn, with a name for the menus
@@ -876,7 +876,7 @@ def build(spec: ChartSpec, db: StatsDB, vocab: Vocab | None = None, now: datetim
         minimum = spec.min_sample or (2 if spec.x == "player" else 5)
         unit = "matches" if level == "match" else "rounds"
         rows = _rows(db, vocab, q, [stat, second], spec.x, level, limit=60, minimum=minimum)
-        chart.rows = [{"x": _value(r[stat.key], kind), "y": _value(r[second.key], second.metric.kind),
+        chart.rows = [{"x": table_value(r[stat.key], kind), "y": table_value(r[second.key], second.metric.kind),
                        "series": r["name"], "size": r.get(unit)} for r in rows
                       if r[stat.key] is not None and r[second.key] is not None]
         chart.y_format = _FORMATS.get(second.metric.kind, "")
@@ -897,7 +897,7 @@ def build(spec: ChartSpec, db: StatsDB, vocab: Vocab | None = None, now: datetim
                            minimum=spec.min_sample):
                 if r[stat.key] is not None:
                     chart.rows.append({"x": r["name"], "x2": _label_value(dim2, value, vocab),
-                                       "y": _value(r[stat.key], kind)})
+                                       "y": table_value(r[stat.key], kind)})
         return _finish(chart, spec, db, vocab, [], stat, level)
 
     if spec.kind in ("histogram", "box"):
@@ -912,7 +912,7 @@ def build(spec: ChartSpec, db: StatsDB, vocab: Vocab | None = None, now: datetim
             for label, sub in splits:
                 for r in _rows(db, vocab, sub, [stat], "player_match", level):
                     if r[stat.key] is not None:
-                        chart.rows.append({"x": label or name, "y": _value(r[stat.key], kind), "series": name})
+                        chart.rows.append({"x": label or name, "y": table_value(r[stat.key], kind), "series": name})
         chart.x_label = stat.metric.label if spec.kind == "histogram" else (
             AXES.get(spec.split, "Who").split(" (")[0] if box_split else "Who")
         chart.series_label = "Who" if len(subjects) > 1 else ""
@@ -955,7 +955,7 @@ def build(spec: ChartSpec, db: StatsDB, vocab: Vocab | None = None, now: datetim
                 x = r["name"]
                 if spec.x == "match":
                     x = r.get("played_at") or r["name"]
-                chart.rows.append({"x": x, "y": _value(v, kind), "series": series, "label": r["name"], "order": i,
+                chart.rows.append({"x": x, "y": table_value(v, kind), "series": series, "label": r["name"], "order": i,
                                    "n": r.get("rounds" if level == "round" else "matches") or 0})
     chart.series_label = "Series" if (multi or split) else ""
     if spec.rolling > 1:
@@ -1007,7 +1007,7 @@ def _finish(chart: Chart, spec: ChartSpec | None = None, db: StatsDB | None = No
         for name, q in series[:12]:
             value = _overall(db, vocab, q, stat, level)
             if value is not None:
-                chart.references.append({"y": _value(value, stat.metric.kind), "series": name if len(series) > 1 else "",
+                chart.references.append({"y": table_value(value, stat.metric.kind), "series": name if len(series) > 1 else "",
                                          "label": f"Average{f' ({name})' if len(series) > 1 else ''}"})
     elif spec.reference == "goal" and stat and db is not None and vocab is not None and vocab.me:
         goal = db.goals(vocab.me).get(stat.key)

@@ -61,16 +61,26 @@ plans, and other maps on a 5 m grid (see [viewer/README.md](../viewer/README.md)
 
 The full-width layout includes a responsive companion rail and a **Match day** page. Fixtures and their time-zone labels, availability and prep notes are entered manually; the demo season displays labeled examples. Turn off the companion panels for a statistics-only view. Planning data is saved on this device in the same IndexedDB workspace, included in workspace backups, and can also be exported/restored as match-day JSON compatible with the desktop app.
 
-## Shared school PIN pilot
+## Shared team workspace (your team's own server)
 
-Team hub now supports portable member profiles and the optional free Cloudflare team-code
-service in `team-server/`. Any email at the same exact school domain plus that school's PIN
-opens the same shared browser workspace. The school address is a format check only. The
-captain creates the PIN and distributes it privately; email alone never reveals it.
+Team hub supports portable member profiles and an optional team server that a team deploys
+itself from `team-server/`, on its own free Cloudflare account. The developers don't run one. A captain creates a workspace with any email address (school,
+personal or work) and privately shares that team email and the PIN; both open the same
+shared browser workspace. The email is a format check only, and email alone never reveals
+the PIN.
+
+Shared workspaces are **end-to-end encrypted** (`team_crypto.js`): this page encrypts the
+team name, matches, players, rosters and plans before saving, and the server, whoever runs it
+and the developers can't read any of it. It keeps a scrambled copy and a hash of the team
+email, never the address, PIN or recovery code. A team can delete its shared copy from the
+server in Team hub. A workspace made before encryption opens once under **Move a workspace
+made before encryption**, which encrypts it, deletes the server's readable copy and gives
+the team a new PIN and recovery code.
 
 Personal, shared and demo workspaces are separate. Shared saves use optimistic revisions;
-refresh explicitly to see teammates' changes. A remembered login stores a revocable 12-hour
-session on this device, not the PIN. Workspace exports exclude credentials and include
-profiles, confirmed-player choices, seasons and planning. The initial service has a 1.5 MB
-workspace limit and is not a replacement for desktop/Streamlit login yet. See the service
-README for deployment, testing and remaining integration work.
+refresh explicitly to see teammates' changes. A remembered login keeps a revocable 12-hour
+session and the team key on this device until then, never the PIN. Workspace exports exclude
+credentials and include profiles, confirmed-player choices, seasons and planning. A shared
+workspace holds up to 1.9 MB once compressed and encrypted, and is not a replacement for
+desktop/Streamlit login yet. See the service README for the full design, deployment, testing
+and remaining integration work.

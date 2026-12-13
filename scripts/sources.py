@@ -70,11 +70,22 @@ def start_workdir_sweeper() -> None:
     threading.Thread(target=sweep_forever, name="workdir-sweeper", daemon=True).start()
 
 
+_ON_THIS_PC = "visitor_on_this_pc"
+
+
 def can_read_local_files() -> bool:
-    """Reading folders on disk only makes sense, and is only safe, when the visitor is on
-    the machine running the app -- never on the public website."""
+    """Reading folders on disk, and the owner's stats, only makes sense, and is only safe, when the visitor is on
+    the machine running the app -- never on the public website. Where the visitor is, is asked once a visit (their
+    address doesn't change)."""
     # looked up on their modules each time, so tests (and nothing else) can stand in for them
-    return not app_info.is_public_host() and app_info.is_loopback(st.context.ip_address)
+    if app_info.is_public_host():
+        return False
+    from streamlit.runtime.scriptrunner_utils.script_run_context import get_script_run_ctx
+    if get_script_run_ctx() is None:  # not on a page (a test calling in): asked each time
+        return app_info.is_loopback(st.context.ip_address)
+    if _ON_THIS_PC not in st.session_state:
+        st.session_state[_ON_THIS_PC] = app_info.is_loopback(st.context.ip_address)
+    return st.session_state[_ON_THIS_PC]
 
 
 def _touch(path: str | Path) -> None:
@@ -269,8 +280,9 @@ def match_label(name: str, row: dict[str, Any] | None = None) -> str:
 
 
 def stats_db_path() -> Path:
-    """The stats database: the demo season's while it's on; else the user's own on this PC, and
-    on the public website one per visitor that's deleted with their uploads once unused for an hour."""
+    """The stats database: the demo season's while it's on, a signed-in team's, the user's own on this PC; else
+    one of this visitor's own that's deleted with their uploads once unused for an hour: on the public website, and
+    for someone on another computer reaching an app run on this one, who never sees its owner's stats."""
     if demo_active():
         folder = Path(st.session_state[DEMO_KEY])
         if not (folder / "stats.db").is_file():  # swept after an hour unused: made again
@@ -278,14 +290,11 @@ def stats_db_path() -> Path:
             folder = Path(st.session_state[DEMO_KEY])
         _touch(folder)
         return folder / "stats.db"
-    if not app_info.is_public_host():
-        from team_runtime import team_folder
-        if folder := team_folder():
-            return folder / 'stats.db'
-        return default_path()
     from team_runtime import team_folder
     if folder := team_folder():
         return folder / 'stats.db'
+    if can_read_local_files():
+        return default_path()
     folder = st.session_state.get("stats_db_folder")
     if not folder or not Path(folder).is_dir():
         folder = st.session_state["stats_db_folder"] = tempfile.mkdtemp(prefix=WORKDIR_PREFIX)
@@ -350,10 +359,13 @@ def tracker_off() -> str:
         return ("Season tracking is off in the demo season: its matches are made up, so nothing goes into a "
                 "real season. Leave the demo from the sidebar to track your own.")
     from team_runtime import current_team
-    if app_info.is_public_host() and not current_team():
+    if current_team() or can_read_local_files():
+        return ""
+    if app_info.is_public_host():
         return ("Season tracking is off on the public website, to keep visitors' stats apart. Use the Windows "
                 "app or run the app on your own computer.")
-    return ""
+    return ("Season tracking is off when the app is reached from another computer: it's kept on the computer "
+            "running the app, for its owner only.")
 
 
 def no_matches_yet(db: StatsDB) -> None:

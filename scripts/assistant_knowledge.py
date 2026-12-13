@@ -71,7 +71,7 @@ GUIDE: list[Topic] = [
           "**Charts** draws any stat any way. Type what you want to see, like “my K/D over time vs Sacri”, "
           "“pie of the operators I play”, “heatmap of win rate by map and side” or “scatter K/D vs KOST for every "
           "player”, or pick the chart, stat, grouping, players and filters from the menus. Lines, areas, bars, "
-          "stacked bars, pies, scatters, heatmaps, histograms and box plots, with the numbers as a CSV. Turn on "
+          "stacked bars, pies, scatters, heatmaps, histograms and box plots, with the numbers to export. Turn on "
           "**Advanced** for every stat (post-plant, retakes, man down and more), per match or per round, a stat of "
           "your own (kills minus deaths), any round (the score, the opening duel, the plant, round numbers), "
           "periods side by side, and lines across, trend lines, values and colors. You can also just ask me for a "
@@ -152,6 +152,26 @@ GUIDE: list[Topic] = [
           "**League & Team** is where you say which league or tournament you play in and which team is yours. "
           "A NECC team comes with its roster, colors and logo, so the app sets itself up with nothing typed.",
           "league"),
+    Topic("export", "Export & share",
+          ("export", "excel", "google sheets", "google sheet", "spreadsheet", "spreadsheets", "sheets", "csv", "xlsx",
+           "share my stats", "share stats", "send my stats", "copy to discord", "paste into discord"),
+          "**Export & share** puts your season, or the matches you pick (type, league, stage, map, dates), in one "
+          "**Excel workbook** with a sheet for each table: matches, player totals, every player's line in each match, "
+          "maps, operators and, if you want it, every round. It opens in Excel and Google Sheets (*File > Import*). "
+          "CSV files and JSON too. Every table in the app also has an **Export** menu with the same files and a copy "
+          "to paste into Google Sheets, Excel or Discord.",
+          "export"),
+    Topic("display", "Display & accessibility",
+          ("text size", "font size", "bigger text", "larger text", "smaller text", "too small", "hard to read",
+           "contrast", "high contrast", "colorblind", "color blind", "colourblind", "colour blind", "accessibility",
+           "animations", "reduce motion", "line spacing", "dyslexia", "move the menu", "hide a page", "hide pages",
+           "start page", "centered page", "page width"),
+          "**Display & accessibility** (in the App menu) changes how the app looks for you: text size, high "
+          "contrast, blue and orange for a win and a loss (for red-green colour blindness), plain headings, roomy "
+          "line spacing and animations off; and where things are: the menu along the top or in the sidebar, the "
+          "page width, the assistant's corner, the page the app opens on and the pages you'd rather not see in the "
+          "menu. Or ask me: “make the text bigger”, “turn on high contrast”, “use colorblind colors”.",
+          "display"),
     Topic("theme", "Team Theme",
           ("theme", "colors", "colours", "logo", "appearance", "school colors", "branding", "launch chime",
            "dark mode"),
@@ -204,12 +224,28 @@ GUIDE: list[Topic] = [
     Topic("privacy", "Your data",
           ("privacy", "my data", "data", "online", "offline", "internet", "ubisoft account", "ban", "banned",
            "cheat", "cheating", "anti cheat", "battleye", "safe to use", "uploaded", "upload my data", "stored",
-           "who can see", "private", "shared"),
+           "who can see", "private", "shared", "offline mode", "telemetry", "analytics", "tracking", "tracked",
+           "privacy and offline"),
           "R6 Match Stats only reads the replay files Siege has already saved. It never connects to the game, "
           "Ubisoft's servers or your account, never touches the game while it runs, and gives no advantage in a "
-          "match. The Windows app keeps everything on your PC and only asks GitHub whether there's a newer "
-          "version. It's an unofficial fan project, not made or endorsed by Ubisoft.",
-          None),
+          "match. The Windows app keeps your stats on your PC, for nobody else, the developers included: there's "
+          "no account, no server and no analytics. What it fetches is public, like a newer version or the team "
+          "rosters, and **offline mode** stops even that. **Privacy & offline** shows it all. It's an unofficial "
+          "fan project, not made or endorsed by Ubisoft.",
+          "privacy"),
+    Topic("sync", "Your stats on more than one PC",
+          ("sync", "synced", "syncing", "another pc", "another computer", "other pc", "other computer", "second pc",
+           "new pc", "new computer", "laptop", "more than one pc", "more than one computer", "multiple pcs",
+           "multiple computers", "multiple devices", "devices", "move my stats", "transfer my stats",
+           "library file", "onedrive", "google drive", "dropbox", "icloud", "sync and devices"),
+          "**Sync & devices** keeps one collection of matches on every PC you use the app on. Pick a folder they "
+          "can all reach (in OneDrive, Google Drive, Dropbox or iCloud, with any email or account you have, a "
+          "network folder or a USB stick) and each PC merges the others' matches, notes, match types, teams and "
+          "goals into its own: nothing is counted twice, and nothing you removed comes back. Every file it writes is encrypted with "
+          "a sync passphrase only you know, so your cloud drive can't read it, and neither can we. There's no "
+          "account to make with us, and nothing goes to us. No folder? Save your library as a file, locked with a "
+          "passphrase, and merge it on the other PC.",
+          "devices", ("Is my data private?",)),
     Topic("about", "About R6 Match Stats",
           ("who made this", "who made the app", "who makes this", "who built this", "who built the app",
            "who created this", "who created the app", "who wrote this", "who developed this", "who developed the app",

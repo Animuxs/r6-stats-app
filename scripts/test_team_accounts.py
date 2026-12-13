@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from team_accounts import AccountError, TeamStore, directory, school_email
+from team_accounts import AccountError, TeamStore, account_email, directory
 from desktop_settings import launch_chime_enabled, save_launch_chime
 
 
@@ -21,12 +21,22 @@ class TeamAccountsTests(unittest.TestCase):
         token = self.store.login(email, 'correct horse battery staple')
         return token, recovery
 
-    def test_school_format_is_not_a_substring_check_or_ownership_claim(self):
-        self.assertEqual(school_email(' Coach@School.EDU '), 'coach@school.edu')
-        for value in ('coach@school.edu.evil.com', 'coach@school.education', 'coach@.edu',
-                      'coach@school.edu/path', 'coach school.edu', 'a@-school.edu', 'a\n@school.edu'):
+    def test_any_email_address_works_and_only_its_format_is_checked(self):
+        # no school, league or education tie: personal, work and country addresses all make an account
+        for value in (' Coach@School.EDU ', 'captain@gmail.com', 'analyst@outlook.co.uk', 'igl@team.gg',
+                      'coach@school.education', 'player+r6@proton.me', 'a@xn--bcher-kva.example'):
+            with self.subTest(value=value):
+                self.assertEqual(account_email(value), value.strip().lower())
+        for value in ('coach@.edu', 'coach@school.edu/path', 'coach school.edu', 'a@-school.edu', 'a\n@school.edu',
+                      'no-at-sign.com', 'a@localhost', 'a@b.c', 'a@@b.com', 'x' * 65 + '@b.com', ''):
             with self.subTest(value=value), self.assertRaises(AccountError):
-                school_email(value)
+                account_email(value)
+
+    def test_a_personal_address_makes_a_full_team_account(self):
+        token, _ = self.create('captain@gmail.com')
+        self.assertEqual(self.store.account(token)['email'], 'captain@gmail.com')
+        with self.assertRaisesRegex(AccountError, 'already has a team account'):
+            self.store.create('Captain@Gmail.com', 'another long password', 'Duplicate')
 
     def test_credentials_are_hashed_and_sessions_can_be_revoked(self):
         token, recovery = self.create()

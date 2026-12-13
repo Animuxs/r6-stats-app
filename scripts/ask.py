@@ -13,8 +13,9 @@ from assistant import Reply, answer_anything
 from assistant_ui import as_message, forget_report, report_box, saved_reports, task_button
 from assistant_ui import show_reply as show_message
 from app_info import GITHUB_REPO
+from connections import OFFLINE_NOTE, offline
 from question_reports import issue_url
-from metrics_engine import rows_csv
+from table_export import export_menu
 from stats_db import nice_day
 from boards import panel, pin_button
 from branding import current_theme, readable_accent
@@ -145,7 +146,8 @@ class AskTab(Tab):
                 text.markdown(f"**{md(report['question'])}**<br><small>{md(report.get('time', ''))} · "
                               f"{md(report.get('where', ''))}</small>", unsafe_allow_html=True)
                 send.link_button("Send", issue_url(report, GITHUB_REPO), icon=":material/open_in_new:",
-                                 width="stretch")
+                                 width="stretch", disabled=offline(),
+                                 help=OFFLINE_NOTE.format("It can be sent") if offline() else None)
                 drop.button("", key=f"ask_forget_{report['id']}", icon=":material/delete:", help="Forget it",
                             on_click=forget_report, args=(self.session, report["id"]))
 
@@ -164,8 +166,7 @@ class AskTab(Tab):
         if answer.ok and answer.rows:
             config = {c: st.column_config.NumberColumn(format=_FORMATS[k]) for c, k in answer.formats.items()}
             st.dataframe(answer.rows, column_order=answer.columns, column_config=config, hide_index=True)
-            st.download_button("⬇ CSV", rows_csv(answer.rows).encode("utf-8"), file_name="r6_answer.csv",
-                               mime="text/csv")
+            export_menu(answer.rows, "r6_answer", key="ask_export", sheet="Answer")
 
 
 AskTab().run()
