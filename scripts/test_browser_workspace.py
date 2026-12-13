@@ -1,6 +1,7 @@
 """The portable browser workspace must use the desktop's confirmed-player semantics."""
 import copy
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -8,6 +9,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "browser"))
 import bridge
 import demo_season
+
+BROWSER = Path(__file__).resolve().parents[1] / "browser"
+
+
+class TestMatchday(unittest.TestCase):
+    def test_the_same_match_types_and_years_as_the_desktop(self):
+        """A fixture saved in the browser is one the desktop (and the bridge, which checks it) takes."""
+        from matchday_data import KINDS, YEARS
+
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        select = re.search(r'<select id="md-kind">(.*?)</select>', script).group(1)
+        self.assertEqual(tuple(re.findall(r"<option>(.*?)</option>", select)), KINDS)
+        self.assertIn(f'min="{YEARS[0]}-01-01" max="{YEARS[-1]}-12-31"', script)
+        self.assertIn(f">={YEARS[0]}&&Number(year[1])<={YEARS[-1]}", script)
 
 
 class TestReport(unittest.TestCase):

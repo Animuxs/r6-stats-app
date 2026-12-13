@@ -25,13 +25,25 @@ class TestMatchday(unittest.TestCase):
 
     def test_bad_backups_are_rejected(self):
         for value in ({"fixtures": "oops"}, {"notes": 1}, {"availability": {"Player": "guessed"}},
-                      {"fixtures": [{"id": "x", "opponent": "Opponent", "when": "invalid"}]}):
+                      {"fixtures": [{"id": "x", "opponent": "Opponent", "when": "invalid"}]},
+                      {"fixtures": [{"id": "x", "opponent": "Opponent", "when": "9999-12-31T23:30:00"}]},  # no calendar
+                      {"fixtures": [{"id": "x", "opponent": "Opponent", "when": "0001-01-01T00:30:00"}]}):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 MatchdayWorkspace.from_dict(value)
         value = demo_workspace().to_dict()
         value["fixtures"].append(value["fixtures"][0])
         with self.assertRaises(ValueError):
             MatchdayWorkspace.from_dict(value)
+
+    def test_any_spelling_of_a_time_sorts_the_same(self):
+        written = {"basic": "20261220T190000", "offset": "2026-12-18T19:00:00+05:00", "day": "2026-12-16",
+                   "app": "2026-12-17T19:00:00"}
+        workspace = MatchdayWorkspace.from_dict({"fixtures": [{"id": key, "opponent": key, "when": when}
+                                                              for key, when in written.items()]})
+        self.assertEqual([f["id"] for f in workspace.upcoming(date(2026, 12, 13))], ["day", "app", "offset", "basic"])
+        self.assertEqual([f["when"] for f in workspace.fixtures],  # the clock time, its label saying where
+                         ["2026-12-20T19:00:00", "2026-12-18T19:00:00", "2026-12-16T00:00:00", "2026-12-17T19:00:00"])
+        self.assertTrue(calendar_file(workspace.fixtures).startswith("BEGIN:VCALENDAR"))
 
     def test_the_fixtures_as_a_calendar_file(self):
         fixtures = demo_workspace(date(2026, 12, 13)).upcoming(date(2026, 12, 13))

@@ -12,6 +12,7 @@ from scouting import scout
 AVAILABILITY = ("Unconfirmed", "Confirmed", "Unavailable")
 KINDS = ("League · BO3", "League · BO5", "League · BO1", "Practice · BO3", "Tournament", "Other")
 MATCH_HOURS = 2  # a fixture's length in a calendar, without a better guess: about a BO3
+YEARS = range(2000, 2101)  # a fixture's year: the date picker offers ten years either side of today
 # the time zone labels people type, as the zones they mean (any IANA name, like "Europe/Berlin", works too)
 ZONES = {**dict.fromkeys(("eastern", "eastern time", "et", "est", "edt", "us eastern"), "America/New_York"),
          **dict.fromkeys(("central", "central time", "ct", "cst", "cdt", "us central"), "America/Chicago"),
@@ -46,9 +47,12 @@ class MatchdayWorkspace:
             if not fields["id"] or fields["id"] in seen or not fields["opponent"].strip():
                 raise ValueError("Every fixture needs a unique ID and an opponent.")
             try:
-                datetime.fromisoformat(fields["when"])
+                when = datetime.fromisoformat(fields["when"]).replace(tzinfo=None)  # the clock time: its label says where
             except ValueError as exc:
                 raise ValueError("A fixture has an invalid date or time.") from exc
+            if when.year not in YEARS:  # a calendar couldn't hold it, and no match is planned that far off
+                raise ValueError("A fixture has an invalid date or time.")
+            fields["when"] = when.isoformat(timespec="seconds")  # one form, so the fixtures sort by it
             seen.add(fields["id"])
             clean.append(fields)
         if len(availability) > 200 or any(not isinstance(n, str) or len(n) > 180 or s not in AVAILABILITY
