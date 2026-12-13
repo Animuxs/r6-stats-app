@@ -5,11 +5,18 @@ from uuid import uuid4
 
 import streamlit as st
 
-from ask_engine import opponent_names
-from matchday_data import AVAILABILITY, MatchdayWorkspace, fixture_when
-from scouting import scout
+from branding import current_theme
+from matchday_data import (AVAILABILITY, KINDS, MatchdayWorkspace, calendar_file, fixture_when, fixture_zone,
+                           team_post)
+from metrics_engine import DISCORD_LIMIT
+from scoreboard_image import table_png
+from scouting import Scout, opponent_choices, scout
+from spreadsheet import MIME, workbook
 from tab import Tab
+from table_text import chat_message, file_name
 from ui import md
+
+VETO_PERCENTS = ("Rounds won %", "Attack %", "Defense %")
 
 
 class MatchdayTab(Tab):
@@ -29,8 +36,11 @@ class MatchdayTab(Tab):
             left, right = st.columns(2)
             day = left.date_input("Match date", value=date.today())
             start = right.time_input("Start time", value=time(19, 0))
-            timezone = st.text_input("Time zone label", value="Central Time", max_chars=180)
-            kind = st.selectbox("Match type", ["League · BO3", "League · BO1", "Practice · BO3", "Tournament", "Other"])
+            timezone = st.text_input("Time zone label", value="Central Time", max_chars=180,
+                                     help="Eastern, Central, Mountain or Pacific Time, UK time, CET, UTC, or a zone "
+                                          "like Europe/Berlin: a calendar then shows the match at the right time "
+                                          "for each teammate.")
+            kind = st.selectbox("Match type", KINDS)
             add = st.form_submit_button("Save fixture", type="primary")
         if add:
             if not opponent.strip():
@@ -45,11 +55,13 @@ class MatchdayTab(Tab):
             choices = {f["id"]: f for f in workspace.fixtures}
             selected = st.selectbox("Saved fixture", list(choices),
                                     format_func=lambda key: f'{fixture_when(choices[key])} · {choices[key]["opponent"]}')
-            if st.button("Remove fixture"):
+            row = st.container(horizontal=True)
+            if row.button("Remove fixture"):
                 workspace.fixtures = [f for f in workspace.fixtures if f["id"] != selected]
                 self.session.save_matchday(workspace)
                 st.rerun()
-        self.scouting(workspace)
+            self.calendar(workspace.upcoming(), row)
+        report = self.scouting(workspace)
         with self.stats() as db:
             teams = db.rosters()
         st.subheader("Roster availability & preparation")
@@ -65,9 +77,15 @@ class MatchdayTab(Tab):
             self.session.save_matchday(workspace)
             self.note("success", "Match-day notes and availability saved.")
             st.rerun()
+        post = st.popover("Post the plan", icon=":material/forum:",
+                          help="The next match, the map veto, who's in and your notes, as one message for Discord or a "
+                               "team chat")
+        post.caption("Copy this (the icon at its corner) and paste it into your team's chat.")
+        post.code(team_post(workspace, roster, DISCORD_LIMIT, veto=report.veto_advice if report else ""), language=None,
+                  wrap_lines=True, height=220)
         st.download_button("Export match-day JSON", json.dumps(workspace.to_dict(), indent=2),
                            file_name="R6MatchStats-Matchday.json", mime="application/json")
-        uploaded = st.file_uploader("Restore match-day JSON", type=["json"])
+        uploaded = st.file_uploader("Restore match-day JSON", type=["json"], max_upload_size=1)
         if uploaded and st.button("Restore planning data"):
             try:
                 if uploaded.size > 1000000:
@@ -81,25 +99,28 @@ class MatchdayTab(Tab):
         st.caption("The Windows app saves planning data on this computer. The hosted app keeps it in your private browser session; export a backup before leaving.")
 
 
-    def scouting(self, workspace) -> None:
-        """A report on a team you've played: the next fixture's opponent first, then everyone else you've met."""
+    def scouting(self, workspace) -> Scout | None:
+        """A report on a team you've played: the next fixture's opponent first, then everyone else you've met.
+        Returns the report shown (None with no team to scout), for the plan posted to the team."""
         with self.stats() as db:
-            met = opponent_names(db, db.me())
-            spelled = {" ".join(n.casefold().split()): n for n in met}  # a fixture's "metro tech" is Metro Tech
-            upcoming = [spelled.get(" ".join(f["opponent"].casefold().split()), f["opponent"].strip())
-                        for f in workspace.upcoming()]
-            choices = list(dict.fromkeys(upcoming + met))
+            choices = opponent_choices(db, workspace.upcoming())
             if not choices:
-                return
+                return None
             st.subheader("Scout an opponent")
             if self.session.get("scout_opponent") not in choices:  # one from the demo season, or a fixture gone
                 self.session.set("scout_opponent", choices[0])
             picked = st.selectbox("Opponent", choices, key="scout_opponent",
                                   help="Your next opponents first, then every team you've played, from your replays.")
-            report = scout(db, picked)
+            rosters = db.rosters()
+            team = self.session.your_team(rosters)
+            players = rosters.get(team) or ([db.me()] if db.me() else [])
+            report = scout(db, picked, team=players)
         st.markdown(md(report.headline))
+        if report.sheets():
+            self.share(report)
+        self.veto(report, team, len(players))
         if not report.meetings:
-            return
+            return report
         games, maps = st.columns([3, 2])
         games.caption("Every meeting, newest first")
         games.dataframe(report.meetings, hide_index=True)
@@ -114,6 +135,61 @@ class MatchdayTab(Tab):
                              column_config={"K/D": st.column_config.NumberColumn(format="%.2f")})
         else:
             theirs.info("None yet: track their players too when you add a match against them.", icon=":material/info:")
+        return report
+
+    @staticmethod
+    def calendar(upcoming: list[dict], where) -> None:
+        """The upcoming fixtures as one calendar file, to add to your calendar or send to the team."""
+        if not upcoming:
+            return
+        unknown = sorted({f["timezone"] for f in upcoming if not fixture_zone(f["timezone"])})
+        where.download_button(
+            "Add to calendar (.ics)", lambda: calendar_file(upcoming), file_name="R6MatchStats-Matches.ics",
+            mime="text/calendar", icon=":material/calendar_add_on:", on_click="ignore",
+            help="Every upcoming match, for Google Calendar, Outlook or Apple Calendar. Send the file to your "
+                 "team so everyone has them." + (f" Not a time zone this app knows: {', '.join(unknown)}, so those "
+                                                  "matches show at that clock time wherever they're opened."
+                                                  if unknown else ""))
+
+    @staticmethod
+    def veto(report: Scout, team: str, players: int) -> None:
+        """The map veto plan: the map to pick and the one to ban, and every map of your pool, best first."""
+        if not report.veto:
+            return
+        st.markdown("**Map veto**")
+        if report.veto_advice:
+            st.markdown(md(report.veto_advice))
+        percent = {c: st.column_config.ProgressColumn(c, format="%d%%", min_value=0, max_value=100)
+                   for c in VETO_PERCENTS}
+        st.dataframe(report.veto, hide_index=True, column_config=percent)
+        need = min(3, players)  # as scouting.scout counts a team's matches
+        whose = (f"{md(team)}'s matches" + (f", with {need} or more of them on one side" if need > 1 else "")
+                 if team else "your matches")
+        st.caption(f"From {whose}. **Vs them** is your record against {md(report.opponent)} on that map. A map "
+                   "played once or twice says little, so check **Maps** before you ban.")
+
+    @staticmethod
+    def share(report: Scout) -> None:
+        """The report out to the team: every table in one workbook, the veto plan as a picture, or the gist pasted
+        into Discord."""
+        menu = st.popover("Share this report", icon=":material/ios_share:", help="Excel, Google Sheets, a picture or Discord")
+        sheets = report.sheets()
+        menu.download_button("Excel workbook (.xlsx)", lambda: workbook(sheets), mime=MIME,
+                             file_name=f"{file_name(f'scouting {report.opponent}')}.xlsx", icon=":material/table_view:",
+                             width="stretch", key="scout_xlsx", on_click="ignore",
+                             help="A sheet for each table, for Excel, Google Sheets (File > Import), LibreOffice and Numbers")
+        if report.veto:
+            # drawn only when it's downloaded; the theme read now, as that runs outside this page's run
+            lines = [report.veto_advice, f"Vs them: your record against {report.opponent} on that map."]
+            accent = current_theme()["primary"]
+            menu.download_button("Map veto picture (.png)", lambda: table_png(f"Map veto vs {report.opponent}", lines,
+                                                                               report.veto, accent, VETO_PERCENTS),
+                                 mime="image/png", file_name=f"{file_name(f'map veto {report.opponent}')}.png",
+                                 icon=":material/image:", width="stretch", key="scout_veto_png", on_click="ignore",
+                                 help="The map veto plan as a picture, in your Team Theme's color, to post in a team chat")
+        menu.caption("**Paste into Discord** or a team chat: copy this (the icon at its corner).")
+        words = "\n".join(filter(None, [f"**Scouting {report.opponent}**", report.headline, report.veto_advice]))
+        menu.code(chat_message(words, sheets), language=None, height=160)
 
 
 MatchdayTab().run()

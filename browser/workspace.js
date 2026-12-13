@@ -80,13 +80,18 @@
     $("workspace-status").textContent = sample ? "Demo season · separate from your saved stats" : online ? `${online.name} · ${real.matches.length} confirmed matches · ${online.blocked?"pending changes — export before refresh":"shared server workspace"}` : `${real.matches.length} confirmed matches · saved on this device`;
     $("workspace-demo").textContent = sample ? "Leave the demo season" : "Try the demo season";
   }
+  const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const base64Bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   function download(name, data, type = "application/json") {
     const url = URL.createObjectURL(new Blob([data], {type})), a = document.createElement("a");
     a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  /** A cell a spreadsheet opens as text: a name like "=HYPERLINK(...)" would run as a formula, so it gets a
+   * leading ' (which spreadsheets don't show), as metrics_engine.sheet_safe does. "-3" and "+6" stay numbers. */
+  const sheetSafe = v => typeof v === "string" && /^[=+\-@\t\r]/.test(v) && /\p{L}/u.test(v) ? "'" + v : v;
   function csv(rows) {
     if (!rows.length) return "";
-    const columns = Object.keys(rows[0]), cell = v => '"' + String(v ?? "").replaceAll('"', '""') + '"';
+    const columns = Object.keys(rows[0]), cell = v => '"' + String(sheetSafe(v) ?? "").replaceAll('"', '""') + '"';
     return [columns, ...rows.map(r => columns.map(c => r[c]))].map(r => r.map(cell).join(",")).join("\r\n");
   }
   function table(rows, columns = null) {
@@ -110,10 +115,26 @@
     const points=data.map((r,i)=>[40+dx*(i+.5),position(r[y])]);
     return `<svg class="workspace-chart" viewBox="0 0 ${width} 235" role="img" aria-label="${esc(y)} by ${esc(x)}"><line x1="30" y1="${baseline}" x2="790" y2="${baseline}"/>${kind === "line" ? `<polyline points="${points.map(p => p.join(",")).join(" ")}"/>` : ""}${data.map((r,i) => `${kind === "line" ? `<circle cx="${points[i][0]}" cy="${points[i][1]}" r="4"/>` : `<rect x="${40+dx*i}" y="${Math.min(baseline,points[i][1])}" width="${Math.max(2,dx-6)}" height="${Math.max(1,Math.abs(baseline-points[i][1]))}"/>`}<text x="${points[i][0]}" y="205" text-anchor="middle">${esc(String(r[x]).slice(0,12))}</text><title>${esc(r[x])}: ${esc(r[y])}</title>`).join("")}</svg>`;
   }
-  let pythonQueue = Promise.resolve();
+  let pythonQueue = Promise.resolve(), hashed = {stats: null, key: null};
+  // The bridge makes its stats database again only when this changes: a hash of the matches and teams, all it holds.
+  // Picking a player or saving a match-day note then doesn't import every match again.
+  async function databaseKey(stats) {
+    if (hashed.stats !== stats) {
+      let key = null;
+      try { key = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stats)))].map(b => b.toString(16).padStart(2, "0")).join(""); }
+      catch { /* no Web Crypto here: the bridge hashes the whole payload instead */ }
+      hashed = {stats, key};
+    }
+    return hashed.key;
+  }
   function engine(action, args = {}) {
-    const payload = JSON.stringify({...state(), viewer: selectedPlayer(), demo:!!sample});
-    const run = pythonQueue.then(async () => JSON.parse((await ui.bridge()).workspace(payload, action, JSON.stringify(args))));
+    const current = state(), payload = JSON.stringify({...current, viewer: selectedPlayer(), demo:!!sample});
+    const stats = JSON.stringify([current.matches, current.teams]);
+    const run = pythonQueue.then(async () => {
+      // Hex, so it goes into the JSON as it is; last, so it's the one Python reads even if a restored workspace had one.
+      const key = await databaseKey(stats);
+      return JSON.parse((await ui.bridge()).workspace(key ? `${payload.slice(0, -1)},"databaseKey":"${key}"}` : payload, action, JSON.stringify(args)));
+    });
     pythonQueue = run.catch(() => {}); return run;
   }
   async function safely(fn) {
@@ -163,8 +184,9 @@
     const box = $("history-content");
     if (!state().matches.length) { box.innerHTML = '<p class="notice">Confirm a match on Dashboard, or try the demo season.</p>'; return; }
     const info = await engine("overview");
-    box.innerHTML = `<p class="dim">${info.summary.matches} confirmed matches. Only the players you picked count.</p>` + [...state().matches].reverse().map((m,i) => `<article class="saved-match"><div><b>${esc(m.data.map)} · ${esc(m.data.final_score.join("–"))}</b><small>${esc(m.key)} · ${esc(m.players.join(", "))}</small></div><button class="btn small" data-open="${i}">Open match</button>${sample ? "" : `<button class="btn small" data-remove="${i}">Remove from stats</button>`}</article>`).join("");
+    box.innerHTML = `<p class="dim">${info.summary.matches} confirmed matches. Only the players you picked count.</p><button class="btn small" id="history-xlsx">Download the season as Excel</button>` + [...state().matches].reverse().map((m,i) => `<article class="saved-match"><div><b>${esc(m.data.map)} · ${esc(m.data.final_score.join("–"))}</b><small>${esc(m.key)} · ${esc(m.players.join(", "))}</small></div><button class="btn small" data-open="${i}">Open match</button>${sample ? "" : `<button class="btn small" data-remove="${i}">Remove from stats</button>`}</article>`).join("");
     const entries = [...state().matches].reverse();
+    $("history-xlsx").onclick = () => safely(async () => download("r6-season.xlsx", base64Bytes((await engine("export")).xlsx), XLSX));
     box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSaved(entries[Number(b.dataset.open)]));
     box.querySelectorAll("[data-remove]").forEach(b => b.onclick = () => safely(async () => {
       const entry = entries[Number(b.dataset.remove)];
@@ -427,7 +449,7 @@
     if((real.matches.length||online)&&!confirm(online?"Replace the shared team workspace with this backup? Every teammate will see the replacement. Export the current workspace first if needed.":"Replace this browser's saved workspace with the backup? Export the current workspace first if you need it."))return;
     real=incoming;viewingAs="";sample=null;if(raw.theme)applyTheme(raw.theme);if(raw.league)ui.saveLeague(raw.league);await save();notify("Workspace restored.");if(pages[activeTab])await pages[activeTab]();$("workspace-file").value="";
   });
-  window.R6Workspace={state,isShared:()=>!!online,isDemo:()=>!!sample,save,engine,notify,download};
+  window.R6Workspace={state,isShared:()=>!!online,isDemo:()=>!!sample,save,engine,notify,download,csv};
   applyTheme(ui.store.get("r6web.theme",defaultTheme));
   read().then(value=>{if(value){real=validate(value);if(value.theme)applyTheme(value.theme);if(value.league)ui.saveLeague(value.league);}}).catch(e=>notify(e.message,true)).finally(()=>{
     ready=true;status();enhanceReport(currentReport,currentMeta);

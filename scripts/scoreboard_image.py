@@ -3,6 +3,7 @@ scoreboard_image.py
 ===================
 The Dashboard's scoreboard as a PNG picture, to post in a team chat or on Discord: the score, the
 map, and each team's table with the same 12 columns as the Dashboard, in your Team Theme's color.
+Also a player's card (Players) and any small table, such as Match day's map veto plan.
 
 It's drawn with Pillow (which Streamlit already needs), with a font found on the computer: Segoe
 UI on Windows, DejaVu Sans or Liberation Sans on Linux, and Pillow's own font if there's none.
@@ -11,6 +12,7 @@ UI on Windows, DejaVu Sans or Liberation Sans on Linux, and Pillow's own font if
 from __future__ import annotations
 
 import io
+import math
 import os
 import re
 from functools import lru_cache
@@ -231,6 +233,92 @@ def player_card_png(name: str, subtitle: str, stats: list[tuple[str, str]], best
             draw.text((x, line), _fit(draw, label, regular, 200), font=regular, fill=DIM, anchor="lt")
             draw.text((x + 210, line), _fit(draw, value, regular, half - 220), font=regular, fill=TEXT, anchor="lt")
     draw.text((CARD_WIDTH / 2, height - PAD + 8), FOOTER, font=small, fill=DIM, anchor="mb")
+    out = io.BytesIO()
+    image.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+TABLE_MIN_WIDTH = 760
+TABLE_MAX_ROWS = 24  # more than this and the picture is too tall to read in a chat
+BAR = 4              # a percent's bar, under its number
+
+
+def _percent(value) -> float | None:
+    """`value` as a share from 0 to 100, or None when it isn't a number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return min(max(float(value), 0.0), 100.0)
+
+
+def table_png(title: str, lines: list[str], rows: list[dict], accent: str | None = None,
+              percents: tuple[str, ...] = ()) -> bytes:
+    """A table as PNG bytes, to post in a team chat: a title, a few lines under it, then `rows` (each a dict of
+    column: value, the first column to the left), striped. A column in `percents` holds 0-100 numbers, each drawn
+    as "62%" over a bar; a missing value shows "—". Past TABLE_MAX_ROWS rows, the rest are counted, not drawn."""
+    accent = _color(accent)
+    regular, bold, small, heading, big = font(17), font(17, True), font(14), font(13, True), font(28, True)
+    columns = list(dict.fromkeys(c for r in rows for c in r))
+    shown, hidden = rows[:TABLE_MAX_ROWS], max(0, len(rows) - TABLE_MAX_ROWS)
+
+    def text(row: dict, column: str) -> str:
+        value = row.get(column)
+        if column in percents and _percent(value) is not None:
+            return f"{value:.0f}%"
+        return "—" if value is None or value == "" or column in percents else str(value)
+
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    widths = {c: max([_width(measure, c.upper(), heading)] +
+                     [_width(measure, text(r, c), bold if i == 0 else regular) for r in shown]) + 2 * CELL_PAD
+              for i, c in enumerate(columns)}
+    if columns:
+        widths[columns[0]] = min(widths[columns[0]], MAX_NAME + 2 * CELL_PAD)
+    table_width = int(sum(widths.values()))
+    width = max(table_width + 2 * PAD, TABLE_MIN_WIDTH)
+    lines = [line for line in lines if line]
+    top = PAD + 48 + 26 * len(lines) + 16
+    height = top + (30 + ROW * len(shown) if columns else 0) + (30 if hidden else 0) + 48 + PAD
+
+    image = Image.new("RGB", (width, height), BACKGROUND)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, width, 6), fill=accent)
+    draw.text((PAD, PAD), _fit(draw, title, big, width - 2 * PAD), font=big, fill=TEXT, anchor="lt")
+    for n, line in enumerate(lines):
+        draw.text((PAD, PAD + 48 + 26 * n), _fit(draw, line, regular, width - 2 * PAD), font=regular, fill=DIM,
+                  anchor="lt")
+    left, y = (width - table_width) / 2, top
+    x = left
+    for i, c in enumerate(columns):
+        label = _fit(draw, c.upper(), heading, widths[c] - 2 * CELL_PAD)
+        if i == 0:
+            draw.text((x + CELL_PAD, y + 8), label, font=heading, fill=DIM, anchor="lt")
+        else:
+            draw.text((x + widths[c] / 2, y + 8), label, font=heading, fill=DIM, anchor="mt")
+        x += widths[c]
+    y += 30 if columns else 0
+    for n, row in enumerate(shown):
+        if n % 2 == 0:
+            draw.rectangle((left, y, left + table_width, y + ROW), fill=STRIPE)
+        x = left
+        for i, c in enumerate(columns):
+            value, middle = text(row, c), y + ROW / 2
+            if i == 0:
+                draw.text((x + CELL_PAD, middle), _fit(draw, value, bold, widths[c] - 2 * CELL_PAD), font=bold,
+                          fill=TEXT, anchor="lm")
+            else:
+                share = _percent(row.get(c)) if c in percents else None
+                draw.text((x + widths[c] / 2, middle - (3 if share is not None else 0)), value, font=regular,
+                          fill=TEXT, anchor="mm")
+                if share is not None:  # the share as a bar under the number, its full width 100%
+                    start, end = x + CELL_PAD, x + widths[c] - CELL_PAD
+                    draw.rectangle((start, y + ROW - 9, end, y + ROW - 9 + BAR), fill=PANEL)
+                    if share:
+                        draw.rectangle((start, y + ROW - 9, start + (end - start) * share / 100, y + ROW - 9 + BAR),
+                                       fill=accent)
+            x += widths[c]
+        y += ROW
+    if hidden:
+        draw.text((left + CELL_PAD, y + 8), f"+ {hidden} more", font=small, fill=DIM, anchor="lt")
+    draw.text((width / 2, height - PAD), FOOTER, font=small, fill=DIM, anchor="mb")
     out = io.BytesIO()
     image.save(out, "PNG", optimize=True)
     return out.getvalue()

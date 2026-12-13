@@ -6,7 +6,8 @@ import unittest
 
 from streamlit.testing.v1 import AppTest
 
-from table_export import DISCORD_LIMIT, as_json, csv_files, file_name, text_table, tsv
+from metrics_engine import DISCORD_LIMIT
+from table_text import as_json, chat_message, csv_files, file_name, text_table, tsv
 
 ROWS = [{"Player": "Ace", "K": 12, "K/D": 1.5, "Note": "first\tline\nsecond"},
         {"Player": "=EVIL()", "K": -3, "K/D": None, "Note": ""}]
@@ -27,6 +28,11 @@ class TestCopies(unittest.TestCase):
         self.assertEqual(text.split("\n"), ["```", "Player       K/D", "---------  -----",
                                             "Ace          1.5", "Bumblebee  10.25", "```"])
 
+    def test_a_name_cant_break_the_text_table(self):
+        text, shown = text_table([{"Player": "```@everyone\nhi", "K/D": 1.0}])
+        self.assertEqual(text.split("\n"), ["```", "Player           K/D", "---------------  ---",
+                                            "'''@everyone hi    1", "```"])
+
     def test_text_table_fits_one_message(self):
         rows = [{"Player": f"Player number {i}", "Kills": i} for i in range(500)]
         text, shown = text_table(rows)
@@ -35,6 +41,30 @@ class TestCopies(unittest.TestCase):
         self.assertEqual(text.count("\n"), shown + 3)  # the fences, the header and its rule
         self.assertEqual(text_table(rows[:shown], DISCORD_LIMIT)[1], shown)
         self.assertLess(text_table(rows, DISCORD_LIMIT - len(text.split("\n")[-2]) - 1)[1], shown)  # as many as fit
+
+    def test_a_chat_message_of_words_and_tables(self):
+        maps = [{"Map": "Bank", "Won": 2}, {"Map": "Clubhouse", "Won": 0}]
+        self.assertEqual(chat_message("**Scouting**", {"Maps": maps, "None": []}),
+                         "**Scouting**\n**Maps**\n" + text_table(maps)[0])
+
+    def test_a_chat_message_pings_nobody(self):
+        message = chat_message("**Scouting @everyone**", {"@here": [{"Player": "@everyone"}]})
+        self.assertNotIn("@everyone**", message)
+        self.assertIn("@\u200beveryone**\n**@\u200bhere**", message)
+        self.assertIn("@everyone", message.split("```")[1])  # in a code block it pings nobody anyway
+
+    def test_a_chat_message_fits_one_message(self):
+        many = [{"Player": f"Player number {i}", "Kills": i} for i in range(300)]
+        tables = {"Few": [{"Map": "Bank"}], "Many": many, "After": [{"Map": "Oregon"}]}
+        for limit in (DISCORD_LIMIT, 300, 60, 10):
+            with self.subTest(limit=limit):
+                text = chat_message("Words", tables, limit)
+                self.assertLessEqual(len(text), limit if limit > 10 else len("Words"))
+                self.assertTrue(text.startswith("Words"))
+                self.assertNotIn("Oregon", text)  # nothing after a table that's cut
+        text = chat_message("Words", tables)
+        shown = text.count("Player number ")
+        self.assertTrue(text.endswith(f"…and {300 - shown:,} more rows"), text[-40:])
 
     def test_every_table_as_csv_files_or_json(self):
         import io

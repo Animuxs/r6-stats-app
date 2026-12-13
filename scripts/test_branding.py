@@ -36,6 +36,16 @@ class TestSchoolIdentity(unittest.TestCase):
         self.assertEqual(theme['logo'], '')
         self.assertEqual(branding.clean_theme(dict(logo='data:image/png;base64,YmFk'))['logo'], '')
 
+    def test_a_link_that_cant_be_read_is_no_link(self):
+        """"https://[" makes Python's URL parser raise: a typed league link or a school catalog's logo must not."""
+        for link in ('https://[', 'https://[::1', 'https://a]b', None, 7, 'http://example.org', 'https:///no-host'):
+            with self.subTest(link=link):
+                self.assertEqual(branding.https_link(link), '')
+                self.assertEqual(branding.clean_theme(dict(logo=link))['logo'], '')
+                self.assertEqual(branding.clean_competition(dict(name='League', url=link))['url'], '')
+        self.assertEqual(branding.https_link('https://liquipedia.net/x'), 'https://liquipedia.net/x')
+        self.assertEqual(branding.https_link('https://a.org/' + 'x' * 3000, 50), 'https://a.org/' + 'x' * 36)
+
     def test_logo_is_decoded_and_normalized(self):
         file = io.BytesIO()
         Image.new('RGB', (800, 400), 'red').save(file, 'JPEG')

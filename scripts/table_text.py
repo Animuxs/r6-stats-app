@@ -1,0 +1,110 @@
+"""
+table_text.py
+=============
+Tables as text and files, without a page: a paste for Google Sheets or Excel (each value in its own cell), a lined-up
+table in one Discord message, CSV files in a zip, JSON, and a file name any computer takes. table_export.py puts them
+on the app's pages; the browser edition uses them as they are.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import zipfile
+from collections.abc import Mapping, Sequence
+from io import BytesIO
+from typing import Any
+
+from metrics_engine import DISCORD_LIMIT, chat_safe, rows_csv, sheet_safe
+
+Rows = Sequence[Mapping[str, Any]]
+
+
+def _shown(value: Any) -> str:
+    """A value as a table on a page shows it: numbers to two decimals at most, nothing for no number."""
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
+        return ""
+    if isinstance(value, float):
+        return f"{value:.2f}".rstrip("0").rstrip(".")
+    return str(value)
+
+
+def _fields(rows: Rows) -> list[str]:
+    return list(dict.fromkeys(k for r in rows for k in r))
+
+
+def tsv(rows: Rows) -> str:
+    """The rows as tab-separated text: pasted into Google Sheets or Excel, each value lands in its own cell, numbers
+    in full. A value that starts like a formula is pasted as text (metrics_engine.sheet_safe), and tabs and line
+    breaks in a value become spaces, so nothing spills into the next cell."""
+    def cell(value: Any) -> str:
+        if value is None or (isinstance(value, float) and not math.isfinite(value)):
+            return ""
+        return " ".join(str(sheet_safe(value)).replace("\t", " ").splitlines())
+
+    fields = _fields(rows)
+    return "\n".join("\t".join(cell(v) for v in line) for line in [fields, *([r.get(f) for f in fields] for r in rows)])
+
+
+def text_table(rows: Rows, limit: int = DISCORD_LIMIT) -> tuple[str, int]:
+    """The rows lined up in columns, in a code block, for Discord or a team chat: (text, rows it holds). As many
+    rows as fit in one message of `limit` characters; numbers line up on the right. A name can't break the table:
+    line breaks in it become spaces, and backticks (which would end the code block) become quotes."""
+    def shown(value: Any) -> str:
+        return " ".join(_shown(value).split()).replace("`", "'")
+
+    keys = _fields(rows)
+    fields = [shown(k) for k in keys]
+    numeric = [all(v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)) for v in (r.get(f) for r in rows))
+               for f in keys]
+
+    def lines(cells: list[list[str]]) -> list[str]:
+        widths = [max([len(f), *(len(c[i]) for c in cells)]) for i, f in enumerate(fields)]
+        line = lambda values: "  ".join(v.rjust(w) if right else v.ljust(w)  # noqa: E731
+                                        for v, w, right in zip(values, widths, numeric)).rstrip()
+        return [line(fields), "  ".join("-" * w for w in widths), *(line(c) for c in cells)]
+
+    cells = [[shown(r.get(k)) for k in keys] for r in rows[:max(0, limit) // 4]]  # more can't fit
+    fits = len(cells)
+    while fits and len("\n".join(lines(cells[:fits]))) + 8 > limit:  # 8: the ``` fences and their line breaks
+        fits -= 1
+    return "```\n" + "\n".join(lines(cells[:fits])) + "\n```", fits
+
+
+def chat_message(words: str, tables: Mapping[str, Rows], limit: int = DISCORD_LIMIT) -> str:
+    """`words`, then each table under its name, lined up, in one chat message of at most `limit` characters. A
+    table that doesn't fit whole shows the rows that do and says how many are left out; the tables after it are
+    left out too, so what's sent is always the start of the full message."""
+    text = chat_safe(words)[:limit]
+    for name, rows in tables.items():
+        if not rows:
+            continue
+        heading, more = f"\n**{chat_safe(name)}**\n", f"\n…and {len(rows):,} more rows"  # the most `more` can be
+        room = limit - len(text) - len(heading) - len(more)
+        table, fits = text_table(rows, room) if room > 0 else ("", 0)
+        if not fits:
+            break
+        text += heading + table + (f"\n…and {len(rows) - fits:,} more rows" if fits < len(rows) else "")
+        if fits < len(rows):
+            break
+    return text
+
+
+def file_name(name: str) -> str:
+    """A name a file can have on any computer: letters, digits, spaces, dashes and underscores."""
+    kept = "".join(c if c.isalnum() or c in " -_" else " " for c in name)
+    return "_".join(kept.split()) or "r6_stats"
+
+
+def csv_files(sheets: Mapping[str, Rows]) -> bytes:
+    """Tables as CSV files in one zip, a file each, named after them."""
+    out = BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, rows in sheets.items():
+            z.writestr(f"{file_name(name)}.csv", rows_csv(list(rows)))
+    return out.getvalue()
+
+
+def as_json(sheets: Mapping[str, Rows]) -> bytes:
+    """Tables as one JSON file, {name: rows}; a date as "YYYY-MM-DD HH:MM:SS", as the app keeps them."""
+    return json.dumps(dict(sheets), default=str, ensure_ascii=False, indent=1).encode("utf-8")

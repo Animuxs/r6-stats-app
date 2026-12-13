@@ -349,8 +349,9 @@ _MONTHS = {m: i for i, names in enumerate([
     ("jul", "july"), ("aug", "august"), ("sep", "sept", "september"), ("oct", "october"), ("nov", "november"),
     ("dec", "december")]) for m in names}
 _MONTH = "(?:" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + ")"
-_DATE = (r"(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/\d{2,4})?|" + _MONTH + r" \d{1,2}(?:st|nd|rd|th)?(?: \d{4})?|"
-         r"\d{1,2}(?:st|nd|rd|th)? " + _MONTH + r"(?: \d{4})?)")
+# a day is one or two digits on their own: "January 2030" is a month, not January 20
+_DATE = (r"(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/\d{2,4})?|" + _MONTH + r" \d{1,2}(?!\d)(?:st|nd|rd|th)?(?: \d{4})?|"
+         r"(?<!\d)\d{1,2}(?:st|nd|rd|th)? " + _MONTH + r"(?: \d{4})?)")
 _UNIT_DAYS = {"day": 1, "days": 1, "week": 7, "weeks": 7, "month": 30, "months": 30}
 
 # words that are never a player's name (in a question, or as the part of a name before a clan tag)
@@ -802,6 +803,14 @@ def _read_time(text: str, q: Query, now: datetime) -> str:
                 q.since, q.until = _stamp(d), _stamp(d + timedelta(days=1))
             else:
                 setattr(q, attr, _stamp(d + timedelta(days=shift)))
+    # "since January", "before March 2026": a month without a day, from its first day (after and until: from its end)
+    for word, attr, after in (("since", "since", False), ("from", "since", False), ("after", "since", True),
+                              ("before", "until", False), ("until", "until", True)):
+        if m := re.search(r"\b" + word + r" (" + _MONTH + r")(?: (\d{4}))?\b", text):
+            month = _MONTHS[m.group(1)]
+            year = int(m.group(2)) if m.group(2) else (now.year if month <= now.month else now.year - 1)
+            text = text[:m.start()] + " " + text[m.end():]
+            setattr(q, attr, _stamp(datetime(year + (month == 12), month % 12 + 1, 1) if after else datetime(year, month, 1)))
     # "in September"; and when comparing, bare month names too ("September vs August")
     months = r"\b(?:in |during )" if not _has(_WORDS["compare"], text) else r"\b(?:in |during )?"
     while m := take(months + r"(" + _MONTH + r")(?: (\d{4}))?\b"):

@@ -4,10 +4,15 @@ numbers the Windows app shows. browser/build.py also runs it once to bake in the
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import re
+import shutil
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 import metrics_engine as me
 import parser as replay_parser
@@ -59,30 +64,175 @@ def match_operators(match_json: str) -> str:
     return json.dumps({"operators": rows, "sites": sites}, ensure_ascii=False)
 
 
+def match_workbook(match_json: str) -> str:
+    """A match as an Excel workbook (the scoreboard, the rounds and each player's rounds), in base64 for the page
+    to save: the same sheets as the Windows app's."""
+    from spreadsheet import workbook
+
+    match = json.loads(match_json)
+    return base64.b64encode(workbook(me.match_sheets(match, me.compute_match_metrics(match)))).decode("ascii")
+
+
+def matchday_files(matchday_json: str, roster_json: str = "[]", today: str = "", veto: str = "") -> str:
+    """Match day's Add to calendar file and Post the plan message, from the page's planning data, as the Windows
+    app makes them (matchday_data): {"calendar": iCalendar text ("" with no match coming up), "post": the message,
+    "unknownZones": the time zone labels it can't place, "zones": whether any time zone loaded (Pyodide's time zone
+    database is a separate package the page loads for a calendar, and a copy of the page can lack it)}.
+    `today` is the page's own "YYYY-MM-DD" (Python's clock here is UTC, a day ahead of America each evening);
+    `veto` is the scouted map veto plan, for the message."""
+    from datetime import date
+
+    from matchday_data import MatchdayWorkspace, calendar_file, fixture_zone, team_post
+
+    workspace = MatchdayWorkspace.from_dict(json.loads(matchday_json))
+    names = json.loads(roster_json)
+    roster = [name for name in names if isinstance(name, str)][:200] if isinstance(names, list) else []
+    try:
+        day = date.fromisoformat(today)
+    except ValueError:
+        day = date.today()
+    upcoming = workspace.upcoming(day)
+    return json.dumps({"calendar": calendar_file(upcoming) if upcoming else "",
+                       "post": team_post(workspace, roster, me.DISCORD_LIMIT, day, str(veto)[:500]),
+                       "unknownZones": sorted({f["timezone"] for f in upcoming if not fixture_zone(f["timezone"])}),
+                       "zones": fixture_zone("UTC") is not None},
+                      ensure_ascii=False)
+
+
+def _scout(db, planned, teams: dict, args: dict) -> dict:
+    """The scouting report on the opponent asked for (else the next fixture's, else the first team you've played),
+    for the team asked for (else just you): {"choices", "opponent", "headline", "vetoAdvice", "sheets": its tables,
+    "discord": the gist as one Discord message, "file" and "vetoFile": the names the workbook and the veto picture get, "xlsx": the tables as a workbook (base64), only when asked}."""
+    from datetime import date
+
+    from scouting import opponent_choices, scout
+    from spreadsheet import workbook
+    from table_text import chat_message, file_name
+
+    try:
+        day = date.fromisoformat(str(args.get("today", "")))
+    except ValueError:
+        day = date.today()
+    choices = opponent_choices(db, planned.upcoming(day) if planned else [])
+    if not choices:
+        return {"choices": []}
+    picked = args.get("opponent") if args.get("opponent") in choices else choices[0]
+    team = args.get("team") if isinstance(args.get("team"), str) else ""
+    players = teams.get(team) or ([db.me()] if db.me() else [])
+    report = scout(db, picked, team=players)
+    sheets = report.sheets()
+    words = "\n".join(filter(None, [f"**Scouting {report.opponent}**", report.headline, report.veto_advice]))
+    result = {"choices": choices, "opponent": picked, "headline": report.headline, "vetoAdvice": report.veto_advice,
+              "sheets": sheets, "discord": chat_message(words, sheets), "file": file_name(f"scouting {report.opponent}"),
+              "vetoFile": file_name(f"map veto {report.opponent}")}
+    if args.get("xlsx"):
+        result["xlsx"] = base64.b64encode(workbook(sheets)).decode("ascii")
+    return result
+
+
 def normalized(match_json: str) -> str:
     """Reopen a confirmed match without parsing its replay a second time."""
     return json.dumps(report(json.loads(match_json)), ensure_ascii=False)
 
 
-def workspace(payload: str, action: str = "overview", argument: str = "{}") -> str:
-    """Use the desktop's SQLite engines on confirmed browser matches, never browser SQL.
+def _player(db, args: dict) -> dict:
+    """Players, as the Windows app's page: one player's profile, or two side by side, from the same Python
+    (player_profile). A pick that isn't a player is the first one (you, once you've said who you are)."""
+    from ask_engine import METRICS, fmt
+    from player_profile import (HEADLINE, TREND, comparison, comparison_table, form_trend, player_choices, profile,
+                                profile_sheets, shared, side_line, streak_line, verdict)
+    from spreadsheet import workbook
+    from table_text import chat_message, file_name
 
-    The page persists its portable workspace in IndexedDB. Rebuilding this isolated database
-    makes edits/removals and season inclusion idempotent, and keeps demo data out of real stats.
-    """
+    choices = player_choices(db)
+    if not choices:
+        return {"choices": []}
+    keys = [k for k, _ in choices]
+    first, vs = (str(args.get(name) or "").casefold() for name in ("player", "vs"))
+    first = first if first in keys else keys[0]
+    p = profile(db, first)
+    rounds = p.stats.get("rounds") or 0
+    matches, rounds = f"{p.matches} match{'es' if p.matches != 1 else ''}", f"{rounds} round{'s' if rounds != 1 else ''}"
+    result = {"choices": [list(c) for c in choices], "player": first, "name": p.name, "matches": p.matches,
+              "about": f"{p.name} over {matches} and {rounds}"}
+    if vs in keys and vs != first:
+        b, both = profile(db, vs), shared(db, first, vs)
+        rows = comparison(p, b)
+        (won, lost), (a_won, b_won) = both.together_record, both.against_record
+        together = [f"Matches as teammates: {len(both.together)}"] + (
+            [f"Record together: {won}-{lost}" + (f" ({fmt(both.together_win_rate, 'pct')} won)" if won + lost else "")]
+            if both.together else [])
+        against = [f"Matches against each other: {len(both.against)}"] + (
+            [f"{p.name} won {a_won}, {b.name} won {b_won}"] if both.against else [])
+        result.update(vs=vs, vsName=b.name, verdict=verdict(p, b, rows), table=comparison_table(p, b, rows),
+                      record=together + against if both.together or both.against else
+                      [f"{p.name} and {b.name} haven't been in a match together yet."],
+                      maps={p.name: p.maps[:3], b.name: b.maps[:3]})
+        return result
+    sheets = profile_sheets(p)
+    result.update(headline=[{"label": METRICS[k].label, "value": p.show(k)} for k in HEADLINE],
+                  trend=TREND.get(form_trend(p.form) or "", ""), sides={s: side_line(n) for s, n in p.sides.items()},
+                  bests=[{"label": x["label"], "value": x["value"],
+                          "where": " · ".join(w for w in (x["when"], x["map"]) if w)} for x in p.bests],
+                  streak=streak_line(p.name, p.streak) if p.streak else "", sheets=sheets,
+                  file=file_name(f"{p.name} profile"), card=f"{matches} · {rounds}",
+                  cardFile=file_name(f"{p.key}_player_card"),
+                  discord=chat_message(f"**{result['about']}**",
+                                       {"Profile": sheets["Profile"], "Maps": sheets.get("Maps", [])}))
+    if args.get("xlsx"):
+        result["xlsx"] = base64.b64encode(workbook(sheets)).decode("ascii")
+    return result
+
+
+def _chart(db, args: dict) -> dict:
+    """Charts, as the Windows app's page: a request in plain English, read and drawn from the same Python
+    (chart_engine). The page draws the rows; the table, the Discord message and the workbook come from here."""
+    from ask_engine import Vocab
+    from chart_engine import ADVANCED_EXAMPLES, EXAMPLES, TIME_AXES, build, describe, nice_x, parse
+    from spreadsheet import workbook
+    from table_text import chat_message, file_name
+
+    result: dict[str, Any] = {"examples": EXAMPLES + ADVANCED_EXAMPLES}
+    request = args.get("request")
+    request = " ".join(request.split())[:300] if isinstance(request, str) else ""
+    if not request:
+        return result
+    vocab = Vocab.from_db(db)
+    spec = parse(request, vocab)
+    chart = build(spec, db, vocab)
+    table = chart.table()
+    about = describe(chart)
+    # what each point is called: the match's day and map, a nicer day, or the x as it is
+    label = (lambda r: r.get("label") or nice_x(r["x"], spec.x)) if spec.x in TIME_AXES else (lambda r: str(r["x"]))
+    result.update(request=request, kind=spec.kind, x=spec.x, title=chart.title, about=about, notes=chart.notes,
+                  xLabel=chart.x_label, yLabel=chart.y_label, y2Label=chart.y2_label, seriesLabel=chart.series_label,
+                  format=chart.y_format, references=chart.references, trend=spec.trend, zero=spec.zero,
+                  labels=spec.labels, normalize=spec.normalize, table=table, file=file_name(chart.title.split(" · ")[0])[:80],
+                  rows=[{**{k: r[k] for k in ("x", "y", "series", "x2", "y2") if k in r},
+                         "name": label(r) if spec.kind not in ("scatter", "histogram") else ""} for r in chart.rows],
+                  discord=chat_message(f"**{chart.title}**\n{about}", {"The numbers": table}))
+    if args.get("xlsx"):
+        result["xlsx"] = base64.b64encode(workbook({"Chart": table})).decode("ascii")
+    return result
+
+
+_BUILT: dict[str, Any] = {}  # the last stats database made: {"digest", "folder", "path"}
+
+
+def _database(digest: str, entries: list[dict], teams: dict[str, list[str]]) -> Path:
+    """The stats database of the page's confirmed matches and saved teams. It's made again only when `digest` (what
+    those hash to) changed since the last call, so asking another question, picking another player or team, scouting
+    another opponent or saving a match-day note doesn't import every match again."""
     from stats_db import StatsDB
-    from season_stats import StatsManager
-    from ask_engine import ask, operator_table, situation_table, team_report, team_summary
-    from team_tables import player_table, season_player_table
 
-    state, args = json.loads(payload), json.loads(argument)
-    if state.get("matchday") is not None:
-        from matchday_data import MatchdayWorkspace
-        MatchdayWorkspace.from_dict(state["matchday"])
-    entries = state.get("matches", [])
-    teams = state.get("teams", {})
-    with TemporaryDirectory(prefix="r6-browser-") as folder:
-        path = Path(folder) / "stats.db"
+    if _BUILT.get("digest") == digest:
+        return _BUILT["path"]
+    if _BUILT:
+        _BUILT.pop("folder").cleanup()
+        _BUILT.clear()
+    folder = TemporaryDirectory(prefix="r6-browser-")
+    path = Path(folder.name) / "stats.db"
+    try:
         with StatsDB(path) as db:
             for entry in entries:
                 # An explicit empty selection never silently turns into "all players".
@@ -91,9 +241,58 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                                     files=len(entry["data"].get("rounds", [])))
             for name, players in teams.items():
                 db.save_roster(name, players)
+    except BaseException:
+        folder.cleanup()
+        raise
+    _BUILT.update(digest=digest, folder=folder, path=path)
+    return path
+
+
+def workspace(payload: str, action: str = "overview", argument: str = "{}") -> str:
+    """Use the desktop's SQLite engines on confirmed browser matches, never browser SQL.
+
+    The page persists its portable workspace in IndexedDB. Rebuilding this isolated database
+    makes edits/removals and season inclusion idempotent, and keeps demo data out of real stats.
+    The rebuild happens only when the workspace changed (_database); a season is worked out on a copy.
+    """
+    from stats_db import StatsDB
+    from season_stats import StatsManager
+    from ask_engine import ask, operator_table, situation_table, team_report, team_summary
+    from team_tables import player_table, season_player_table
+
+    state, args = json.loads(payload), json.loads(argument)
+    from matchday_data import MatchdayWorkspace
+    planned = MatchdayWorkspace.from_dict(state["matchday"]) if state.get("matchday") is not None else None  # checked
+    entries = state.get("matches", [])
+    teams = state.get("teams", {})
+    # The page hashes the matches and teams (all the database holds) as databaseKey; without one, the whole payload.
+    key = state.get("databaseKey")
+    digest = key if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{64}", key) else \
+        hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    built = _database(digest, entries, teams)
+    with TemporaryDirectory(prefix="r6-browser-") as folder:
+        path = built
+        if action == "season":  # it adds the season's teams and matches: to a copy, so the next call starts clean
+            path = Path(folder) / "stats.db"
+            shutil.copyfile(built, path)
+        with StatsDB(path) as db:
             if not state.get("demo") and isinstance(state.get("viewer"), str):
                 db.viewer = state["viewer"][:100]
-            if action == "ask":
+            if action == "export":  # the season as an Excel workbook, the sheets asked for (all the usual ones)
+                from season_export import SHEETS, SeasonExport
+                from spreadsheet import workbook
+
+                asked = args.get("sheets")
+                names = asked if isinstance(asked, list) and asked else [s.name for s in SHEETS if s.usual]
+                sheets = SeasonExport(db, None, db.me()).sheets([str(n) for n in names][:len(SHEETS)])
+                result = {"xlsx": base64.b64encode(workbook(sheets)).decode("ascii")}
+            elif action == "scout":  # Match day's Scout an opponent, as the Windows app's (scouting.scout)
+                result = _scout(db, planned, teams, args)
+            elif action == "player":  # Players: a profile, or two players compared (player_profile)
+                result = _player(db, args)
+            elif action == "chart":  # Charts: a request in plain English, drawn by the page (chart_engine)
+                result = _chart(db, args)
+            elif action == "ask":
                 answer = asdict(ask(str(args.get("question", "")), db))
                 answer.pop("query", None)
                 result = answer

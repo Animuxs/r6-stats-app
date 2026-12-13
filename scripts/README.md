@@ -95,7 +95,8 @@ round-by-round section:
   post in a team chat).
 
 Operator Analytics also shows which side each operator is played on, and how
-often the player wins the opening duel on each one.
+often the player wins the opening duel on each one. Its **Export** menu takes the
+table to Excel, a CSV, a sheet or Discord, like every table in the app.
 
 Opening a match adds nothing to your stats. Below the scoreboards, **Add to your
 stats** is the only way in: pick the players whose stats to keep from that
@@ -133,7 +134,9 @@ Dashboard:
   on a profile: pick a stat and a target ("K/D 1.20") and see how the last 10
   matches measure up; ask the assistant "my goals" too.
   **Player card** downloads a profile as a PNG in your Team Theme's color, to
-  post in a team chat.
+  post in a team chat; **Export stats** gives its numbers, form, maps, operators
+  and opponents as an Excel workbook (a sheet each), a CSV, or a copy for a sheet
+  or Discord.
 - **The assistant**: the **Assistant** button in the bottom-right corner of every
   page opens a chat (see below). Turn it off with the **Assistant** switch in the
   sidebar.
@@ -903,6 +906,6 @@ the website, in the browser session), and **Download this board** makes a file a
 
 ### Full-width match-day workspace (1.6.3)
 
-The app uses the available window width. Its companion rail shows manually entered upcoming fixtures, recent confirmed results, roster availability and preparation notes. Open **Match day** to manage fixtures and time-zone labels, record availability, edit notes, export or restore planning JSON, or turn the rail off for a full-width statistics-only view. Each upcoming fixture shows your record against that opponent, and **Scout an opponent** reports on any team you've played: every meeting, the maps, who on your side does best against them and their players in your stats (ask the assistant "scout Metro Tech" too). Smaller windows stack the panels below the main content.
+The app uses the available window width. Its companion rail shows manually entered upcoming fixtures, recent confirmed results, roster availability and preparation notes. Open **Match day** to manage fixtures and time-zone labels (**Add to calendar** saves every upcoming match as one `.ics` file for Google Calendar, Outlook or Apple Calendar, at the right time in each teammate's zone when the label names one, like Central Time, CET or Europe/Berlin), record availability (**Post the plan** puts the next match, who's in and your notes in one message to paste into Discord), edit notes, export or restore planning JSON, or turn the rail off for a full-width statistics-only view. Each upcoming fixture shows your record against that opponent, and **Scout an opponent** reports on any team you've played: every meeting, the maps, who on your side does best against them and their players in your stats (ask the assistant "scout Metro Tech" too). Its **Map veto** plans the pick and ban from your team's map pool (the team picked on Team Analytics or saved on League & Team, else you), best map first, with your record against that opponent on each map; it needs no earlier meeting, so a team you've never played gets one too. **Share this report** sends it to the team: every table in one Excel workbook, or the gist lined up to paste into Discord. Smaller windows stack the panels below the main content.
 
 No match schedule or availability is inferred from replay files. The demo season has clearly labeled example fixtures and availability, isolated from real planning data. The Windows app saves planning data in `%LOCALAPPDATA%/R6MatchStats/matchday.json`; the hosted app keeps it in the current private session, so export before leaving. Existing tabs, detailed team tables, selected-player imports, seasons, independent team deletion, replay sources and docking retain the shared Session/Tab structure.

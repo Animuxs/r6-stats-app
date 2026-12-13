@@ -30,7 +30,8 @@ GUIDE: list[Topic] = [
     Topic("load", "Adding your matches",
           ("load replays", "load a replay", "load my replays", "add matches", "add a match", "add my matches",
            "import", "upload", "get started", "getting started", "start", "first time", "set up", "setup",
-           "no matches", "where do i begin", "how do i begin", "open a match", "open a replay", "confirm"),
+           "no matches", "where do i begin", "how do i begin", "open a match", "open a replay", "confirm",
+           "add my teammates", "add teammates", "add a player", "add players", "add my team"),
           "Matches get into your stats from the **Dashboard**:\n"
           "1. Open a match: the Windows app finds Siege's replay folder by itself; on the website, upload a "
           "match's replay folder (zipped) or its `.rec` files.\n"
@@ -51,7 +52,7 @@ GUIDE: list[Topic] = [
           "None there? Turn on **Match Replay** in the game's options and play a match.",
           "download", ("How do I add my matches?",)),
     Topic("dashboard", "The Dashboard",
-          ("dashboard", "scoreboard", "match report", "round by round", "export", "csv", "json",
+          ("dashboard", "scoreboard", "match report", "round by round", "json", "export this match",
            "scoreboard image", "share a scoreboard", "download the scoreboard"),
           "The **Dashboard** shows one match: a pro-league style scoreboard for every player, the "
           "round-by-round breakdown, and CSV, JSON and image exports. It's also where you **confirm** a match "
@@ -79,12 +80,14 @@ GUIDE: list[Topic] = [
           "charts", ("My K/D over time", "Pie of the operators I play")),
     Topic("players", "Players",
           ("players page", "players tab", "player profile", "profile", "head to head", "head-to-head",
-           "side by side", "compare two players", "recent form", "my form", "set a goal", "goal", "goals"),
+           "side by side", "compare two players", "recent form", "my form", "set a goal", "goal", "goals",
+           "player card", "profile card", "export my profile", "share my profile"),
           "**Players** (in the **Stats** menu) shows one player's profile: their headline numbers, recent form "
           "(and whether it's trending up or down), best maps, top operators and attack vs defense. Pick a second "
           "player under **Compare with** to put them side by side: who's ahead on each stat, and their record as "
           "teammates and against each other. **Goals** on a profile: pick a stat and a target, and see how the "
-          "last 10 matches measure up.",
+          "last 10 matches measure up. **Player card** downloads the profile as a picture for a team chat, and "
+          "**Export stats** gives its tables as an Excel workbook or a copy for a sheet or Discord.",
           "players", ("Compare me and my teammate", "My goals")),
     Topic("history", "Match History",
           ("match history", "history", "past matches", "old matches", "notes", "note",
@@ -100,7 +103,8 @@ GUIDE: list[Topic] = [
     Topic("types", "match types",
           ("match type", "match types", "tag a match", "tags", "scrim tag", "game day", "game days", "practice matches",
            "stage", "stages", "playoffs", "league or tournament", "tournament", "set match type", "filter matches",
-           "match category"),
+           "match category", "mark a match", "mark my match", "mark matches", "as a scrim", "as scrims",
+           "label a match"),
           "Every match can be a type (Game day, Scrim, Practice, Ranked, Casual or your own), a stage of the season "
           "(Regular season, Swiss stage, Play-ins, Playoffs: Finals...) and part of a **league or tournament**. Tick "
           "matches on **Match History** and pick **Set match type**, or set it when you add a match on the Dashboard. "
@@ -125,15 +129,23 @@ GUIDE: list[Topic] = [
           "operators", ("Which operators do I play most?", "My best operators")),
     Topic("matchday", "Match day",
           ("match day", "matchday", "upcoming match", "upcoming matches", "schedule", "availability", "plan a match",
-           "fixture", "next match", "next opponent", "scout", "scouting", "scouting report"),
+           "fixture", "next match", "next opponent", "scout", "scouting", "scouting report", "map veto",
+           "veto plan", "plan the veto", "pick and ban", "picks and bans", "calendar", "google calendar",
+           "outlook", "ics", "add to calendar", "our matches in my calendar", "time zone", "time zones",
+           "post the plan", "who's playing", "who is available", "tell the team"),
           "**Match day** is for planning: add upcoming matches, track who's available and keep preparation "
-          "notes. **Scout an opponent** there shows every meeting with a team you've played, the maps, who on your "
-          "side does best against them and their players your stats have. The panel on the right of every page "
-          "shows what's next, with your record against each opponent.",
+          "notes; **Add to calendar** saves the matches for Google Calendar, Outlook or Apple Calendar, and **Post "
+          "the plan** gives the team chat the next match, the map veto, who's in and your notes. **Scout an "
+          "opponent** there shows every meeting with a team you've played, the maps, who on your "
+          "side does best against them and their players your stats have, and a **Map veto**: the map to pick and "
+          "the one to ban, from your team's map pool. **Share this report** sends it to the "
+          "team as a workbook, a picture of the map veto or one Discord message. The panel on the right of every page shows what's next, "
+          "with your record against each opponent.",
           "matchday"),
     Topic("board", "Team board",
           ("team board", "team boards", "board", "boards", "custom page", "custom dashboard", "my own page", "panels",
-           "pin a chart", "pin an answer", "pin to a board", "arrange panels"),
+           "pin a chart", "pin an answer", "pin to a board", "arrange panels", "make a team board", "make a board",
+           "new board", "create a board", "a team board"),
           "**Team board** (in the **Team** menu) is a page you put together yourself: any question or chart, a "
           "player, the map pool, a scouting report, upcoming matches, who's available and notes, in any order. "
           "Make a board per job, like match prep and review. Everything on it stays up to date with your newest "
@@ -154,7 +166,10 @@ GUIDE: list[Topic] = [
           "league"),
     Topic("export", "Export & share",
           ("export", "excel", "google sheets", "google sheet", "spreadsheet", "spreadsheets", "sheets", "csv", "xlsx",
-           "share my stats", "share stats", "send my stats", "copy to discord", "paste into discord"),
+           "share my stats", "share stats", "send my stats", "copy to discord", "paste into discord", "workbook",
+           "excel workbook", "the season as excel", "download the season", "download my stats", "export my stats",
+           "share with my team", "share with the team", "send to my team", "send to the team", "my coach",
+           "the coach", "with my team", "with the team", "to my team", "to the team", "discord"),
           "**Export & share** puts your season, or the matches you pick (type, league, stage, map, dates), in one "
           "**Excel workbook** with a sheet for each table: matches, player totals, every player's line in each match, "
           "maps, operators and, if you want it, every round. It opens in Excel and Google Sheets (*File > Import*). "
@@ -180,10 +195,30 @@ GUIDE: list[Topic] = [
           "theme"),
     Topic("download", "The Windows app",
           ("windows app", "download", "install", "installer", "update", "updates", "new version",
-           "browser edition", "portable", "uninstall", "is it safe", "virus", "signed"),
+           "browser edition", "portable", "uninstall", "is it safe", "virus", "signed", "on mac", "on a mac", "on my mac", "for mac", "macos", "macbook",
+           "linux", "chromebook", "phone", "my phone", "mobile", "iphone", "ipad", "android", "not on windows"),
           "**Get the Windows app** has the installer, a portable zip and a browser edition, plus checksums to "
-          "check the download. The Windows app checks GitHub for a newer version and offers it.",
+          "check the download. The Windows app checks GitHub for a newer version and offers it. Not on Windows? "
+          "The **browser edition** is the app as one web page that opens in any browser and reads a match's "
+          "replay files right there, never uploading them: the scoreboards and round-by-round breakdown, your "
+          "saved matches' stats, players' profiles, charts, teams, operators and seasons, Ask, round replays, League & "
+          "Team, and Match day with the scouting report, map veto, calendar file and team plan. Teammates on a "
+          "Mac or a phone use it.",
           "download"),
+    Topic("replay", "Round replay",
+          ("round replay", "replay viewer", "replays page", "watch a round", "watch the round", "watch rounds",
+           "rewatch", "play back", "playback", "2d replay", "minimap", "kill feed", "trails", "see the round"),
+          "**Round replay** (in the **Replays** menu) plays a match's rounds back on the map from above: every "
+          "player a dot leaving a trail, with the kill feed, each floor's callouts, and heat maps of that match. "
+          "Pick the match, then the round, and play, pause or drag through it.",
+          "replay", ("Heat maps of a map",)),
+    Topic("heatmaps", "Heat maps",
+          ("heat maps page", "heat maps", "heat map", "positions", "player positions", "where players stand",
+           "where they play", "where do they play", "where we play", "setups", "callout", "callouts", "rotations"),
+          "**Heat maps** (in the **Replays** menu) shows where players spent their time over several matches, by "
+          "map, side, phase of the round, round and player, with the time at each callout. Pick the matches against "
+          "one opponent to scout their setups, or your own to check yours.",
+          "heatmaps", ("Scout Metro Tech",)),
     Topic("dock", "Docking the window",
           ("dock", "docked", "side of the screen", "next to the game", "overlay", "second monitor"),
           "In the Windows app, open the sidebar and press **Dock left** or **Dock right**: the app shrinks to a "
@@ -225,12 +260,16 @@ GUIDE: list[Topic] = [
           ("privacy", "my data", "data", "online", "offline", "internet", "ubisoft account", "ban", "banned",
            "cheat", "cheating", "anti cheat", "battleye", "safe to use", "uploaded", "upload my data", "stored",
            "who can see", "private", "shared", "offline mode", "telemetry", "analytics", "tracking", "tracked",
-           "privacy and offline"),
+           "privacy and offline", "back up", "backup", "back up my stats", "where are my stats",
+           "stats saved", "stats stored", "where is my data", "where are my matches", "delete my data",
+           "delete all my data", "forget my data", "see my stats", "see my data", "see my matches", "read my stats",
+           "access my stats", "access my data", "can the developers", "can developers", "can the devs"),
           "R6 Match Stats only reads the replay files Siege has already saved. It never connects to the game, "
           "Ubisoft's servers or your account, never touches the game while it runs, and gives no advantage in a "
           "match. The Windows app keeps your stats on your PC, for nobody else, the developers included: there's "
           "no account, no server and no analytics. What it fetches is public, like a newer version or the team "
-          "rosters, and **offline mode** stops even that. **Privacy & offline** shows it all. It's an unofficial "
+          "rosters, and **offline mode** stops even that. **Privacy & offline** shows it all, and the one folder "
+          "your stats are in: copy it to back them up, delete it to forget them. It's an unofficial "
           "fan project, not made or endorsed by Ubisoft.",
           "privacy"),
     Topic("sync", "Your stats on more than one PC",
@@ -356,7 +395,21 @@ _HOW_TO = re.compile(r"\b(how (do|can|to|should)|where (do|can|is|are)|can i|hel
                      r"tutorial|what does .* page|what is the .* (page|tab|hub)|whats the .* (page|tab|hub)|"
                      r"how (does|do) .{1,40} work|"
                      r"turn (on|off)|is it|does it|will i|whats new|what s new|who (made|makes|built|created|wrote|developed) (this|the|r6)\b(?! best| most| top)|"
-                     r"(uploaded|uploads|sent|shared|stored) (anywhere|online|to|somewhere))\b")
+                     r"(uploaded|uploads|sent|shared|stored) (anywhere|online|to|somewhere)|"
+                     r"^(please )?(delete|erase|wipe) (all )?(of )?(my|our) (data|stats)|"
+                     r"(is|are) (my|our) (data|stats|replays|matches|info|information|files)|"
+                     r"can (anyone|anybody|someone|somebody|the developers|developers|the devs|devs|you|ubisoft) "
+                     r"(see|read|access|get))\b")
+# a question that opens by asking to take the stats somewhere is about the app, even when it names a stat
+# ("export my operators", "share my K/D with the team"); "my share of the kills" isn't one
+_TAKE_AWAY = re.compile(r"^(please )?(export|share|send|sync|download|back up|backup|transfer|print) "
+                        r"(my|our|the|a|an|this|these|that|it|them|all|every|stats|everything|players|operators|"
+                        r"maps|matches|rounds|history|scoreboards?|tables?|reports?|season)\b")
+
+
+def takes_it_away(question: str) -> bool:
+    """Whether a question asks to take the stats out of the app: export, share, send or sync them."""
+    return bool(_TAKE_AWAY.search(_norm(question).strip()))
 
 
 def define(question: str) -> Topic | None:
@@ -372,7 +425,7 @@ def guide(question: str, any_wording: bool = False) -> Topic | None:
     """The part of the app a "how do I...?" question asks about. With any_wording, a question that just
     names a part of the app ("match history") counts too."""
     text = _norm(question)
-    if not (any_wording or _HOW_TO.search(text.strip())):
+    if not (any_wording or _HOW_TO.search(text.strip()) or _TAKE_AWAY.search(text.strip())):
         return None
     best = max(GUIDE, key=lambda t: _score(t, text))
     return best if _score(best, text) >= 4 else None

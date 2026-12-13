@@ -48,6 +48,7 @@ from ask_engine import (_MONTH, _SITUATION, METRIC_WORDS, METRICS, TIME_DIMS, An
 import recap
 import scouting
 from map_pool import map_pool, veto_hint
+from menu import TITLES
 from metrics_engine import round_eps
 import player_profile
 from player_profile import streaks
@@ -764,7 +765,8 @@ def _ban(question: str, db: StatsDB, vocab: Vocab) -> Reply:
                  f"there. Strongest map for {who}: {best['map']} ({fmt(best['round_win'], 'pct')}); weakest: "
                  f"{worst['map']} ({fmt(worst['round_win'], 'pct')}). Only maps played at least twice count.",
                  "stats", rows=rows, columns=list(rows[0]) if rows else [],
-                 links=[("teams", "Map pool on Team Analytics")], suggestions=["Heatmap of win rate by map and side"])
+                 links=[("teams", "Map pool on Team Analytics"), ("matchday", "Map veto for your next opponent")],
+                 suggestions=["Heatmap of win rate by map and side"])
 
 
 _PARTS_OF_DAY = [("Morning", 5, 12), ("Afternoon", 12, 17), ("Evening", 17, 22), ("Late night", 22, 29)]
@@ -1127,10 +1129,25 @@ def _on_recap(a: Asked) -> Reply | None:
         return _session_recap(a.db, a.vocab)
 
 
+_SPECIFIC = 14  # a guide's phrase this long ("add my teammates") is about the app even beside a stat's words
+
+
 def _on_app_guide(a: Asked) -> Reply | None:
     """The app: "how do I add my matches?" (but "how many kills do I have" is a stat)."""
-    if (topic := kb.guide(a.question)) and (topic.key in ("about", "privacy") or not (
-            a.stats_kind and (a.clean_metrics or a.q.kind in ("rank", "compare", "count")))):
+    if (topic := kb.guide(a.question)) and (
+            topic.key in ("about", "privacy") or kb.takes_it_away(a.question)
+            or kb._score(topic, kb._norm(a.question)) >= _SPECIFIC
+            or not (a.stats_kind and (a.clean_metrics or a.q.kind in ("rank", "compare", "count")))):
+        return _topic_reply(topic, a.question)
+
+
+_PAGE_NAMES = {kb._norm(title).strip(): page for page, title in TITLES.items()}
+
+
+def _on_page_name(a: Asked) -> Reply | None:
+    """A page's name on its own ("match history", "heat maps"): what's on it, and a link."""
+    page = _PAGE_NAMES.get(kb._norm(a.question).strip())
+    if page and (topic := next((t for t in kb.GUIDE if t.key == page), None) or kb.page_topic(page)):
         return _topic_reply(topic, a.question)
 
 
@@ -1278,7 +1295,7 @@ def _ask_or_guess(a: Asked) -> Reply:
 
 HANDLERS = (
     _on_empty, _on_small_talk, _on_arithmetic, _on_task, _on_whats_new, _on_this_page, _rephrase_how_was,
-    _on_open_page, _on_schedule,
+    _on_open_page, _on_page_name, _on_schedule,
     _on_define, _on_recap, _on_app_guide, _on_nothing_yet, _on_chart, _on_scout, _on_goals, _on_analysis,
     _on_streak, _on_situation, _on_bench, _on_opponents, _on_round_best, _on_last_played, _on_first_played,
     _on_duo, _on_pick, _on_ban, _on_improving, _on_consistent, _on_time_of_day, _on_average, _on_game_guide,

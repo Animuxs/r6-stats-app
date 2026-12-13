@@ -45,10 +45,12 @@ from app_info import APP_VERSION, RELEASES_URL  # noqa: E402
 PYODIDE_VERSION = "0.27.7"
 PYODIDE_CDN = f"https://cdn.jsdelivr.net/pyodide/v{PYODIDE_VERSION}/full/"
 PYODIDE_FILES = ("pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "pyodide-lock.json", "sqlite3-1.0.0-cp312-cp312-pyodide_2024_0_wasm32.whl")  # + python_stdlib.zip, inlined
+PYODIDE_OPTIONAL = ("tzdata-2024.1-py2.py3-none-any.whl",)  # time zones for Match day's calendar file, if the folder has it
 # the app's own Python the page runs: the parser's normalizer and the stats engine, unchanged
 PYTHON = {name: SCRIPTS / name for name in ("parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py",
                                            "stats_db.py", "operator_stats.py", "team_tables.py", "season_stats.py", "ask_engine.py", "demo_season.py", "matchday_data.py",
-                                           "scouting.py")}
+                                           "scouting.py", "map_pool.py", "spreadsheet.py", "season_export.py", "table_text.py",
+                                           "player_profile.py", "chart_engine.py")}
 PYTHON["bridge.py"] = HERE / "bridge.py"
 LIGHT_EVENT_KEYS = ("id", "name", "source", "tier", "kind", "organizer", "location", "region", "mode", "start", "end",
                     "prize_usd", "team_count", "teams", "url", "website")
@@ -110,7 +112,8 @@ def page(share: bool, wasm: bytes, stdlib: bytes = b"", version: str = APP_VERSI
             .replace("/*@@WASM_EXEC@@*/", goroot_exec.replace("</", "<\\/"))
             .replace("/*@@THEME@@*/", TOKENS_CSS + MATCHDAY_CSS)
             .replace("/*@@WORKSPACE@@*/", "\n".join((HERE / name).read_text(encoding="utf-8") for name in ("team_profiles.js", "team_crypto.js", "workspace.js")).replace("</", "<\\/")))
-    for script in (HERE / "matchday.js", VIEWER / "replay-viewer.js", HERE / "replays.js"):
+    for script in (HERE / "pictures.js", HERE / "tables.js", HERE / "matchday.js", HERE / "players.js", HERE / "charts.js",
+                   VIEWER / "replay-viewer.js", HERE / "replays.js"):
         html += "<script>" + script.read_text(encoding="utf-8").replace("</", "<\\/") + "</script>"
     if share:  # the host wraps the page in its own document
         return html
@@ -173,6 +176,9 @@ def main() -> None:
     if args.pyodide:
         for name in PYODIDE_FILES:
             shutil.copyfile(args.pyodide / name, share / "pyodide" / name)
+        for name in PYODIDE_OPTIONAL:
+            if (args.pyodide / name).is_file():
+                shutil.copyfile(args.pyodide / name, share / "pyodide" / name)
     print(f"{share}  (index.html {(share / 'index.html').stat().st_size / 1e6:.1f} MB"
           + ("" if args.pyodide else "; no --pyodide, so pyodide/ is empty") + ")")
 

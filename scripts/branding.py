@@ -26,6 +26,17 @@ DEFAULT_COMPETITION = dict(source='', id='', name='', tier='', team='', url='', 
 COMPETITION_SOURCES = {'', 'liquipedia', 'necc', 'custom'}
 
 
+def https_link(value, most=2048):
+    """`value` if it's an https:// link with a host (cut to `most` characters), else "": a link that can't be read at
+    all, like "https://[", is no link."""
+    value = str(value or '')
+    try:
+        parts = urlparse(value)
+    except ValueError:  # "Invalid IPv6 URL"
+        return ''
+    return value[:most] if parts.scheme == 'https' and parts.netloc else ''
+
+
 def clean_theme(value):
     value = value if isinstance(value, dict) else {}
     result = {key: str(value.get(key, default))[:180] for key, default in DEFAULT_THEME.items() if key != 'logo'}
@@ -33,8 +44,8 @@ def clean_theme(value):
         if not re.fullmatch(r'#[0-9a-fA-F]{6}', result[key]):
             result[key] = DEFAULT_THEME[key]
     logo = str(value.get('logo', ''))
-    if urlparse(logo).scheme == 'https' and urlparse(logo).netloc:
-        result['logo'] = logo[:2048]
+    if https_link(logo):
+        result['logo'] = https_link(logo)
     elif logo.startswith('data:image/png;base64,') and len(logo) < 3_000_000:
         try:
             raw = base64.b64decode(logo.split(',', 1)[1], validate=True)
@@ -87,8 +98,7 @@ def clean_competition(value):
         result['source'] = ''
     if result['tier'] not in ('', 'S', 'A', 'B', 'C', 'D'):
         result['tier'] = ''
-    url = str(value.get('url') or '')
-    result['url'] = url[:2048] if urlparse(url).scheme == 'https' and urlparse(url).netloc else ''
+    result['url'] = https_link(value.get('url'))
     if not result['name']:
         return dict(DEFAULT_COMPETITION)
     return result

@@ -1,13 +1,342 @@
 """The portable browser workspace must use the desktop's confirmed-player semantics."""
+import ast
+import base64
 import copy
+import io
 import json
+import re
 import sys
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "browser"))
 import bridge
 import demo_season
+
+BROWSER = Path(__file__).resolve().parents[1] / "browser"
+
+
+class TestMatchday(unittest.TestCase):
+    def test_the_same_match_types_and_years_as_the_desktop(self):
+        """A fixture saved in the browser is one the desktop (and the bridge, which checks it) takes."""
+        from matchday_data import KINDS, YEARS
+
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        select = re.search(r'<select id="md-kind">(.*?)</select>', script).group(1)
+        self.assertEqual(tuple(re.findall(r"<option>(.*?)</option>", select)), KINDS)
+        self.assertIn(f'min="{YEARS[0]}-01-01" max="{YEARS[-1]}-12-31"', script)
+        self.assertIn(f">={YEARS[0]}&&Number(year[1])<={YEARS[-1]}", script)
+
+    def test_the_calendar_and_plan_are_the_desktops(self):
+        """The page's Add to calendar file and Post the plan message are the Windows app's, for its upcoming matches."""
+        from datetime import date
+
+        from matchday_data import MatchdayWorkspace, calendar_file, team_post
+        from metrics_engine import DISCORD_LIMIT
+
+        plan = {"fixtures": [
+            {"id": "a", "opponent": "Owls", "when": "2030-03-02T19:00:00", "timezone": "Central Time",
+             "kind": "League · BO5", "team": "Varsity"},
+            {"id": "b", "opponent": "Foxes", "when": "2030-03-09T18:30:00", "timezone": "Moon Time",
+             "kind": "League · BO3", "team": "Varsity"},
+            {"id": "c", "opponent": "Past", "when": "2020-01-01T19:00:00", "timezone": "Central Time",
+             "kind": "Other", "team": ""}],
+            "availability": {"Ana": "Confirmed"}, "notes": "Smokes on B"}
+        workspace, day = MatchdayWorkspace.from_dict(plan), date(2030, 1, 1)
+        files = json.loads(bridge.matchday_files(json.dumps(plan), json.dumps(["Ana", "Ben", 7]), "2030-01-01"))
+        not_a_roster = json.loads(bridge.matchday_files(json.dumps(plan), '{"Ana": 1}', "2030-01-01"))
+        self.assertEqual(not_a_roster["post"], team_post(workspace, [], DISCORD_LIMIT, day))
+        self.assertEqual(files["post"], team_post(workspace, ["Ana", "Ben"], DISCORD_LIMIT, day))
+        self.assertIn("Owls", files["post"])
+        self.assertEqual(files["unknownZones"], ["Moon Time"])
+        self.assertTrue(files["zones"])
+        calendar = files["calendar"].split("\r\n")
+        stamps = [line for line in calendar if line.startswith("DTSTAMP")]
+        self.assertEqual(files["calendar"].count("BEGIN:VEVENT"), 2)  # the one already played is left out
+        self.assertEqual([line for line in calendar if not line.startswith("DTSTAMP")],
+                         [line for line in calendar_file(workspace.upcoming(day)).split("\r\n")
+                          if not line.startswith("DTSTAMP")])
+        self.assertEqual(len(stamps), 2)
+
+        nothing = json.loads(bridge.matchday_files(json.dumps(plan), "[]", "2031-01-01"))
+        self.assertEqual(nothing["calendar"], "")  # nothing left to add: the page says so
+        self.assertEqual(nothing["unknownZones"], [])
+        self.assertTrue(json.loads(bridge.matchday_files(json.dumps(plan), "[]", "not a day"))["post"])
+
+    def test_the_page_offers_them(self):
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        for control in ("Add to calendar (.ics)", "Post the plan", "matchday_files", "ui.zones()"):
+            self.assertIn(control, script)
+        self.assertIn("zones:loadZones", (BROWSER / "index.html").read_text(encoding="utf-8"))
+
+
+class DemoSeason:
+    """The demo season's matches in the page's workspace, and the Windows app's stats database of the same."""
+
+    def setUp(self):
+        self.season = demo_season.season()
+        self.state = {"matches": [{"key": key, "data": match, "players": demo_season.ROSTER, "season": ""}
+                                  for key, match in self.season.items()],
+                      "teams": {demo_season.TEAM: demo_season.ROSTER}, "viewer": demo_season.ROSTER[1]}
+
+    def desktop(self):
+        """The stats database the Windows app would have for the same matches."""
+        from tempfile import TemporaryDirectory
+
+        from stats_db import StatsDB
+
+        db = self.enterContext(StatsDB(Path(self.enterContext(TemporaryDirectory())) / "stats.db"))
+        for key, match in self.season.items():
+            db.import_match(key, match, players=demo_season.ROSTER, files=len(match.get("rounds", [])))
+        db.viewer = demo_season.ROSTER[1]
+        return db
+
+
+class TestPlayers(DemoSeason, unittest.TestCase):
+    """The page's Players: the Windows app's profile and comparison, from the same matches (player_profile)."""
+
+    def player(self, **args):
+        return json.loads(bridge.workspace(json.dumps(self.state), "player", json.dumps(args)))
+
+    def test_a_profile_is_the_windows_apps(self):
+        from ask_engine import METRICS
+        from player_profile import HEADLINE, player_choices, profile, profile_sheets
+
+        shown = self.player()
+        db = self.desktop()
+        self.assertEqual(shown["choices"], [list(c) for c in player_choices(db)])
+        me = demo_season.ROSTER[1]
+        self.assertEqual(shown["player"], me.casefold())  # you first
+        self.assertEqual(shown["choices"][0][1], f"{me} (you)")
+        desktop = profile(db, me)
+        self.assertEqual(shown["headline"], [{"label": METRICS[k].label, "value": desktop.show(k)} for k in HEADLINE])
+        self.assertEqual(shown["sheets"], json.loads(json.dumps(profile_sheets(desktop))))
+        self.assertEqual(shown["about"], f"{me} over 12 matches and {desktop.stats['rounds']} rounds")
+        self.assertEqual(shown["file"], f"{me}_profile")
+        self.assertEqual(shown["card"], f"12 matches · {desktop.stats['rounds']} rounds")  # as the desktop's card says
+        self.assertEqual(shown["cardFile"], f"{me.casefold()}_player_card")
+        self.assertTrue(shown["discord"].startswith(f"**{shown['about']}**\n**Profile**"))
+        self.assertLessEqual(len(shown["discord"]), 2000)
+        self.assertEqual(set(shown["sides"]), {"attack", "defense"})
+        self.assertTrue(shown["streak"].startswith(f"{me} is "))
+        self.assertNotIn("xlsx", shown)  # only made when it's downloaded
+
+    def test_the_workbook_has_a_sheet_a_table(self):
+        shown = self.player(player=demo_season.ROSTER[0], xlsx=True)
+        self.assertEqual(shown["player"], demo_season.ROSTER[0].casefold())
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(shown["xlsx"]))) as book:
+            names = book.read("xl/workbook.xml").decode()
+        for sheet in shown["sheets"]:
+            self.assertIn(f'name="{sheet}"', names)
+
+    def test_two_players_side_by_side(self):
+        from player_profile import comparison, comparison_table, profile, verdict
+
+        a, b = demo_season.ROSTER[0], demo_season.ROSTER[2]
+        shown = self.player(player=a.upper(), vs=b)
+        db = self.desktop()
+        one, two = profile(db, a), profile(db, b)
+        rows = comparison(one, two)
+        self.assertEqual((shown["player"], shown["vs"], shown["vsName"]), (a.casefold(), b.casefold(), b))
+        self.assertEqual(shown["table"], comparison_table(one, two, rows))
+        self.assertEqual(shown["verdict"], verdict(one, two, rows))
+        self.assertEqual(shown["record"][:2], ["Matches as teammates: 12", "Record together: 6-6 (50% won)"])
+        self.assertEqual(list(shown["maps"]), [a, b])
+        self.assertNotIn("sheets", shown)
+
+    def test_picks_that_arent_players(self):
+        me = demo_season.ROSTER[1].casefold()
+        for args in ({"player": "nobody"}, {"player": 5}, {"player": None, "vs": "nobody"}, {"player": me, "vs": me},
+                     {"player": ["x"], "vs": {"y": 1}}, {"vs": me}):
+            shown = self.player(**args)
+            self.assertEqual(shown["player"], me, args)
+            self.assertNotIn("vs", shown, args)
+        self.state["matches"] = []
+        self.assertEqual(self.player(), {"choices": []})
+
+    def test_the_page_offers_it(self):
+        page, script = (BROWSER / "index.html").read_text(encoding="utf-8"), (BROWSER / "players.js").read_text(encoding="utf-8")
+        self.assertIn('id="tab-players"', page)
+        self.assertIn('id="players-content"', page)
+        self.assertIn('"players"', re.search(r"const tabs = \[(.*?)\]", page).group(1))
+        self.assertIn('HERE / "players.js"', (BROWSER / "build.py").read_text(encoding="utf-8"))
+        self.assertIn('ctx.engine("player",picked)', script)
+        self.assertIn("xlsx:true", script)
+        self.assertIn("window.R6Pictures.card(p.name,p.card,", script)  # the desktop's player_card_png, on a canvas
+        self.assertNotIn("innerHTML=p.", script)  # every name goes through esc()
+
+
+class TestCharts(DemoSeason, unittest.TestCase):
+    """The page's Charts: a request in plain English read and worked out by the Windows app's chart engine."""
+
+    def chart(self, **args):
+        return json.loads(bridge.workspace(json.dumps(self.state), "chart", json.dumps(args)))
+
+    def test_with_no_request_it_offers_the_windows_apps_examples(self):
+        import charts
+        from chart_engine import ADVANCED_EXAMPLES, EXAMPLES
+
+        self.assertIs(charts.EXAMPLES, EXAMPLES)  # one list, on both
+        for request in ("", "   ", None, 5):
+            self.assertEqual(self.chart(request=request), {"examples": EXAMPLES + ADVANCED_EXAMPLES}, request)
+
+    def test_a_chart_is_the_windows_apps(self):
+        from ask_engine import Vocab
+        from chart_engine import build, describe, parse
+
+        db = self.desktop()
+        vocab = Vocab.from_db(db)
+        for request in ("My K/D over time", "Win rate by map", "Heatmap of win rate by map and side",
+                        "Scatter K/D vs KOST for every player", "Box plot of kills by side", "Stacked bar of kills by map"):
+            shown, spec = self.chart(request=f"  {request} "), parse(request, vocab)
+            desktop = build(spec, db, vocab)
+            self.assertEqual((shown["request"], shown["kind"], shown["x"]), (request, spec.kind, spec.x))
+            self.assertEqual((shown["title"], shown["about"]), (desktop.title, describe(desktop)))
+            self.assertEqual(shown["table"], json.loads(json.dumps(desktop.table())))
+            self.assertEqual([(r["x"], r["y"], r.get("series"), r.get("x2")) for r in shown["rows"]],
+                             [(r["x"], r["y"], r.get("series"), r.get("x2")) for r in desktop.rows])
+            self.assertEqual((shown["xLabel"], shown["yLabel"], shown["format"]), (desktop.x_label, desktop.y_label,
+                                                                                   desktop.y_format))
+            self.assertTrue(shown["discord"].startswith(f"**{desktop.title}**\n{describe(desktop)}\n**The numbers**"))
+            self.assertLessEqual(len(shown["discord"]), 2000)
+            self.assertNotIn("xlsx", shown)
+        # each match named as the Windows app's tooltip names it: its day and map
+        self.assertRegex(self.chart(request="My K/D over time")["rows"][0]["name"], r"^\w{3} \d+, .* · ")
+
+    def test_the_workbook_has_the_charts_numbers(self):
+        shown = self.chart(request="Win rate by map", xlsx=True)
+        self.assertEqual(shown["file"], "Win_by_map")
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(shown["xlsx"]))) as book:
+            self.assertIn('name="Chart"', book.read("xl/workbook.xml").decode())
+            cells = book.read("xl/worksheets/sheet1.xml").decode()
+        for row in shown["table"]:
+            self.assertIn(row["Map"], cells)
+
+    def test_a_long_request_is_cut_and_nothing_found_says_so(self):
+        self.assertEqual(len(self.chart(request="My K/D over time " + "x" * 400)["request"]), 300)
+        shown = self.chart(request="My K/D on Chalet in losses")
+        self.assertEqual((shown["rows"], shown["table"]), ([], []))  # the page draws nothing and offers no downloads
+        self.assertEqual(shown["notes"], ["No matches found for that. Try fewer filters, or another stat or grouping."])
+
+    def test_the_page_offers_it(self):
+        page, script = (BROWSER / "index.html").read_text(encoding="utf-8"), (BROWSER / "charts.js").read_text(encoding="utf-8")
+        build = (BROWSER / "build.py").read_text(encoding="utf-8")
+        self.assertIn('id="tab-charts"', page)
+        self.assertIn('id="charts-content"', page)
+        self.assertIn('"charts"', re.search(r"const tabs = \[(.*?)\]", page).group(1))
+        self.assertIn('"chart_engine.py"', build)
+        # the shared tables and pictures load before the pages that use them
+        self.assertLess(build.index('"tables.js"'), build.index('"players.js"'))
+        self.assertLess(build.index('"pictures.js"'), build.index('"charts.js"'))
+        self.assertLess(build.index('"tables.js"'), build.index('"charts.js"'))
+        self.assertIn("table=window.R6Tables.table", (BROWSER / "players.js").read_text(encoding="utf-8"))
+        self.assertIn('ctx.engine("chart",{request', script)
+        self.assertIn("window.R6Pictures.chart(c.title,", script)
+        self.assertIn("ctx.csv(c.table)", script)
+        self.assertNotIn("innerHTML=c.", script)  # every title and name goes through esc()
+        # eight series colors, each its own: a ninth series isn't given a color that's already used
+        colors = re.findall(r'"(#[0-9a-f]{6})"', re.search(r"const SERIES=\[(.*?)\];", script).group(1))
+        self.assertEqual(len(colors), 8)
+        self.assertEqual(len(set(colors)), 8)
+        self.assertIn("names.slice(0,SERIES.length)", script)
+
+
+class TestScout(unittest.TestCase):
+    """Match day's Scout an opponent in the page: the Windows app's report, from the same matches."""
+
+    def setUp(self):
+        from datetime import date
+
+        from matchday_data import demo_workspace
+
+        self.today = date.today()
+        self.season = demo_season.season()
+        # the demo season as the page holds it (R6.demoSeason, R6.demoTeam, R6.matchdayDemo)
+        self.state = {"matches": [{"key": key, "data": match, "players": demo_season.ROSTER, "season": ""}
+                                  for key, match in self.season.items()],
+                      "teams": {demo_season.TEAM: demo_season.ROSTER}, "demo": True,
+                      "matchday": demo_workspace(self.today).to_dict()}
+
+    def scout(self, **args):
+        args.setdefault("today", self.today.isoformat())
+        return json.loads(bridge.workspace(json.dumps(self.state), "scout", json.dumps(args)))
+
+    def test_the_next_opponent_and_the_windows_apps_report(self):
+        from tempfile import TemporaryDirectory
+
+        from scouting import opponent_choices, scout
+        from stats_db import StatsDB
+        from table_text import chat_message
+
+        report = self.scout(team=demo_season.TEAM)
+        self.assertEqual(report["choices"][0], "Metro Tech")  # the next fixture's opponent
+        self.assertEqual(report["opponent"], "Metro Tech")
+        self.assertNotIn("xlsx", report)  # only made when it's downloaded
+        with TemporaryDirectory() as folder, StatsDB(Path(folder) / "stats.db") as db:
+            for key, match in self.season.items():
+                db.import_match(key, match, players=demo_season.ROSTER, files=len(match.get("rounds", [])))
+            db.save_roster(demo_season.TEAM, demo_season.ROSTER)
+            from matchday_data import demo_workspace
+            self.assertEqual(report["choices"], opponent_choices(db, demo_workspace(self.today).upcoming(self.today)))
+            desktop = scout(db, "Metro Tech", team=demo_season.ROSTER)
+        self.assertEqual(report["sheets"], json.loads(json.dumps(desktop.sheets())))
+        self.assertEqual(report["headline"], desktop.headline)
+        self.assertTrue(report["vetoAdvice"].startswith("Pick "))
+        self.assertEqual(report["vetoAdvice"], desktop.veto_advice)
+        self.assertTrue(report["discord"].startswith("**Scouting Metro Tech**"))
+        self.assertLessEqual(len(report["discord"]), 2000)
+        self.assertEqual(report["discord"], chat_message(
+            "\n".join([f"**Scouting {desktop.opponent}**", desktop.headline, desktop.veto_advice]), desktop.sheets()))
+        self.assertEqual(report["file"], "scouting_Metro_Tech")
+
+    def test_another_opponent_a_workbook_and_odd_requests(self):
+        other = self.scout()["choices"][-1]
+        picked = self.scout(opponent=other, xlsx=True)
+        self.assertEqual(picked["opponent"], other)
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(picked["xlsx"]))) as book:
+            self.assertIsNone(book.testzip())
+        self.assertEqual(self.scout(opponent="Nobody we know")["opponent"], "Metro Tech")  # back to the next one
+        self.assertEqual(self.scout(team=5)["opponent"], "Metro Tech")  # not a team: just you
+        self.assertIn("Map veto", self.scout(team="Not saved")["sheets"])  # just you have a map pool too
+        self.state["matches"] = []  # no replays: only the fixtures' opponents
+        self.assertEqual(self.scout()["choices"], ["Metro Tech", "Northgate Esports", "Harbor State"])
+        self.state.pop("matchday")
+        self.assertEqual(self.scout(), {"choices": []})
+
+    def test_the_plan_takes_the_scouted_veto(self):
+        plan = json.dumps(self.state["matchday"])
+        files = json.loads(bridge.matchday_files(plan, "[]", self.today.isoformat(), "Pick Bank: 60% ..."))
+        self.assertIn("\nMap veto: Pick Bank: 60% ...\n", files["post"])
+
+    def test_the_veto_picture_is_drawn_as_the_windows_app_draws_it(self):
+        import scoreboard_image as si
+
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        pictures = (BROWSER / "pictures.js").read_text(encoding="utf-8")
+        found = dict(re.findall(r'(\w+):("[^"]*"|\d+)', re.search(r"const PICTURE=\{(.*?)\};", pictures, re.S).group(1)))
+        self.assertEqual(found, {
+            "background": f'"{si.BACKGROUND}"', "panel": f'"{si.PANEL}"', "stripe": f'"{si.STRIPE}"', "text": f'"{si.TEXT}"',
+            "dim": f'"{si.DIM}"', "pad": str(si.PAD), "row": str(si.ROW), "cell": str(si.CELL_PAD), "name": str(si.MAX_NAME),
+            "min": str(si.TABLE_MIN_WIDTH), "most": str(si.TABLE_MAX_ROWS), "bar": str(si.BAR), "footer": f'"{si.FOOTER}"',
+            "card": str(si.CARD_WIDTH), "tile": str(si.CARD_TILE)})
+        self.assertIn("window.R6Pictures.table(`Map veto vs", script)
+        build = (BROWSER / "build.py").read_text(encoding="utf-8")
+        self.assertLess(build.index('"pictures.js"'), build.index('"matchday.js"'))  # loaded before the pages use it
+        desktop = re.search(r"VETO_PERCENTS = (\(.*?\))", (BROWSER.parent / "scripts" / "matchday.py").read_text()).group(1)
+        self.assertIn(json.dumps(list(ast.literal_eval(desktop)), separators=(",", ":")), script)  # its percent columns
+        self.assertEqual(self.scout()["vetoFile"], "map_veto_Metro_Tech")
+
+    def test_the_page_offers_it(self):
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        for control in ('ctx.engine("scout"', "Excel workbook (.xlsx)", "Copy for Discord", "scouted?.vetoAdvice"):
+            self.assertIn(control, script)
+        from scouting import Scout
+
+        tables = json.loads(re.search(r"SCOUT_TABLES=(\[.*?\]\]);", script).group(1))
+        row = [{"Map": "Bank"}]
+        full = Scout("Them", meetings=row, maps=row, ours=row, theirs=row, veto=row)
+        self.assertEqual({name for name, _ in tables} | {"Map veto"}, set(full.sheets()))  # every table is shown
 
 
 class TestReport(unittest.TestCase):
@@ -91,6 +420,25 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertEqual(self.run_engine("operators", player=self.entry["players"][0]), [])
         self.assertEqual(self.run_engine("season", season="Fall")["rounds_logged"], 0)
 
+    def test_the_season_and_a_match_download_as_excel(self):
+        import base64
+        import io
+        import zipfile
+
+        def sheets(b64: str) -> str:
+            with zipfile.ZipFile(io.BytesIO(base64.b64decode(b64))) as book:
+                return book.read("xl/workbook.xml").decode()
+
+        season = sheets(self.run_engine("export")["xlsx"])
+        for name in ("Matches", "Player totals", "Player lines", "Maps", "Operators"):
+            self.assertIn(f'name="{name}"', season)
+        self.assertNotIn("Round by round", season)  # the biggest sheet, only when asked for
+        self.assertIn('name="Round by round"', sheets(self.run_engine("export", sheets=["Round by round"])["xlsx"]))
+        self.assertIn('name="Matches"', sheets(self.run_engine("export", sheets="Matches")["xlsx"]))  # not a list: the usual
+        match = sheets(bridge.match_workbook(json.dumps(self.entry["data"])))
+        for name in ("Scoreboard", "Rounds", "Round by round"):
+            self.assertIn(f'name="{name}"', match)
+
     def test_reports_reopen_with_round_deaths(self):
         result = json.loads(bridge.normalized(json.dumps(self.entry["data"])))
         for player in result["player_details"].values():
@@ -129,6 +477,63 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertEqual(self.run_engine("season", season="Fall")["tables"], {})
         self.assertTrue(self.run_engine("season", season="Practice")["tables"]["Test team"])
         self.assertTrue(self.run_engine("team", team="Test team", minimum=1)["table"])
+
+    def test_the_database_is_made_once_per_workspace(self):
+        """Asking, scouting or opening a page again reuses the database; any change to the workspace makes it again,
+        and nothing an action does carries over to the next one."""
+        import hashlib
+
+        first = self.run_engine()
+        path = bridge._BUILT["path"]
+        made = hashlib.sha256(path.read_bytes()).hexdigest()
+        for action, args in (("operators", {"player": self.entry["players"][0]}), ("team", {"team": "Test team"}),
+                             ("ask", {"question": "who has the best kd"}), ("scout", {}), ("export", {}),
+                             ("season", {"season": "Fall"}), ("overview", {})):
+            self.run_engine(action, **args)
+            self.assertIs(bridge._BUILT["path"], path, action)
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), made, f"{action} changed the database")
+        self.state["removedSeasonTeams"] = {"Fall": ["Test team"]}  # a season's change stays in that call
+        self.assertEqual(self.run_engine("season", season="Fall")["tables"], {})
+        self.assertTrue(self.run_engine("season", season="Practice")["tables"]["Test team"])
+        self.assertEqual(self.run_engine(), first)
+        self.entry["players"] = self.entry["players"][:1]  # a change to the workspace: made again
+        self.assertEqual(self.run_engine()["players"], self.entry["players"])
+        self.assertIsNot(bridge._BUILT["path"], path)
+        self.assertFalse(path.exists())  # the old one is gone
+
+    def test_the_pages_key_says_when_the_database_changed(self):
+        """The page sends a hash of its matches and teams: a new player picked or a match-day note saved keeps the
+        database, and a key that isn't a hash is ignored (the whole payload is hashed)."""
+        import hashlib
+
+        self.state["databaseKey"] = "a" * 64
+        self.run_engine()
+        path = bridge._BUILT["path"]
+        self.state.update(viewer=self.entry["players"][1], matchday={"fixtures": [], "availability": {}, "notes": "x"})
+        self.assertEqual(self.run_engine()["me"], self.entry["players"][1])
+        self.assertIs(bridge._BUILT["path"], path)
+        self.state["databaseKey"] = "b" * 64  # the matches changed
+        self.run_engine()
+        self.assertIsNot(bridge._BUILT["path"], path)
+        for key in ("A" * 64, "a" * 63, 5, None, "../x"):
+            self.state["databaseKey"] = key
+            self.run_engine()
+            self.assertEqual(bridge._BUILT["digest"], hashlib.sha256(json.dumps(self.state).encode()).hexdigest(), key)
+
+    def test_the_page_hashes_only_what_the_database_holds(self):
+        page = (BROWSER / "workspace.js").read_text()
+        self.assertIn("JSON.stringify([current.matches, current.teams])", page)
+        self.assertIn('crypto.subtle.digest("SHA-256"', page)
+        self.assertIn('`${payload.slice(0, -1)},"databaseKey":"${key}"}`', page)  # last, so it's the one read
+
+    def test_a_match_that_cant_be_read_leaves_nothing_behind(self):
+        self.run_engine()
+        self.state["matches"].append({"key": "bad", "data": {"rounds": "not rounds"}, "players": ["Ana"]})
+        with self.assertRaises(Exception):
+            self.run_engine()
+        self.assertEqual(bridge._BUILT, {})
+        self.state["matches"].pop()
+        self.assertEqual(self.run_engine()["summary"]["matches"], 1)
 
     def test_deleted_built_team_keeps_independent_season_roster(self):
         self.state["seasonTeams"] = copy.deepcopy(self.state["teams"])

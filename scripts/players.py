@@ -10,16 +10,15 @@ import streamlit as st
 import match_types
 from ask_engine import METRICS, fmt
 from branding import current_theme
-from player_profile import GOAL_MATCHES, GOAL_STATS, HEADLINE, comparison, form_trend, goal_progress, profile, shared, verdict
+from player_profile import (GOAL_MATCHES, GOAL_STATS, HEADLINE, TREND, comparison, comparison_table, form_trend, goal_progress, player_choices,
+                            profile, profile_sheets, shared, side_line, streak_line, verdict)
 from scoreboard_image import player_card_png
 from session import Session
 from tab import Tab
+from table_export import export_menu
 from ui import md
 
 NOBODY = "\x00nobody"  # "Compare with": no one (a username can't be this)
-TREND = {"up": "📈 Trending up: the last few matches beat the ones before.",
-         "down": "📉 Trending down: the last few matches are below the ones before.",
-         "steady": "➡️ Steady: about the same as the matches before."}
 
 
 def _save_goal(player: str) -> None:
@@ -40,20 +39,12 @@ class PlayersTab(Tab):
 
     def render(self) -> None:
         with self.stats() as db:
-            names = db.players()
-            if not names:
+            # you, then the teammates you've played with most, then everyone else (the teams you've played)
+            labels = dict(player_choices(db))
+            if not labels:
                 self.has_matches(db)
                 return
-            me = db.me()
-            # you, then the teammates you've played with most, then everyone else (the teams you've played)
-            mates = {name.casefold(): i for i, (name, _) in enumerate(db.teammates(me, limit=len(names)))} \
-                if me else {}
-            keys = sorted(names, key=lambda k: (k != (me or "").casefold(), k not in mates, mates.get(k, 0),
-                                                names[k].casefold()))
-            opponent = set(names) - set(mates) - {(me or "").casefold()} if me else set()
-
-            def label(k: str) -> str:
-                return names[k] + (" (you)" if names[k] == me else " (opponent)" if k in opponent else "")
+            keys, label = list(labels), labels.__getitem__
             # opened from an answer ("compare me and Sacri"): those two, picked
             if (asked := st.query_params.get("player")) and asked.casefold() in keys:
                 self.session.set("players_first", asked.casefold())
@@ -96,8 +87,10 @@ class PlayersTab(Tab):
         card = player_card_png(p.name, f"{matches} · {rounds}{also}",
                                [(METRICS[k].label, p.show(k)) for k in HEADLINE],
                                [(b["label"], b["value"]) for b in p.bests], current_theme()["primary"])
-        st.download_button("⬇ Player card", card, file_name=f"{p.key}_player_card.png", mime="image/png",
-                           help="This profile as a picture, in your Team Theme's color, to post in a team chat.")
+        row = st.container(horizontal=True)  # side by side, wrapping on a phone
+        row.download_button("⬇ Player card", card, file_name=f"{p.key}_player_card.png", mime="image/png",
+                            help="This profile as a picture, in your Team Theme's color, to post in a team chat.")
+        self.export(p, row)
         # the rest in tabs, so the page stays short: form first, the deep dives a click away
         form, bests, play, rivals = st.tabs(["Form", "Bests & goals", "Maps & operators", "Opponents"])
         with form:
@@ -113,8 +106,7 @@ class PlayersTab(Tab):
                         if not numbers:
                             st.caption("No rounds on this side yet.")
                             continue
-                        st.caption(f"{numbers['rounds']} rounds · round win {fmt(numbers['win_rate'], 'pct')} · "
-                                   f"K/D {fmt(numbers['kd'], 'ratio')} · KOST {fmt(numbers['kost'], 'pct')}")
+                        st.caption(side_line(numbers))
         with bests:
             self.bests(p)
             self.goals(p, picked)
@@ -146,14 +138,19 @@ class PlayersTab(Tab):
         st.page_link("charts.py", label="Chart any of these over time on Charts", icon=":material/insights:")
 
     @staticmethod
+    def export(p, where) -> None:
+        """The profile as tables, to keep or send: its numbers, then form, maps, operators and opponents, a sheet
+        each in the workbook."""
+        sheets = profile_sheets(p)
+        export_menu(sheets.pop("Profile"), f"{p.name} profile", key="player_export", sheet="Profile", where=where,
+                    label="Export stats", extra=sheets)
+
+    @staticmethod
     def bests(p) -> None:
         """Personal bests: their best single matches, aces and clutches, and their streaks."""
         st.markdown("**Personal bests**")
         if run := p.streak:
-            now = {1: f"on a **{run.current}-match win streak**", 0: f"on a **{run.current}-match losing streak**"}.get(
-                run.current_won, "coming off a draw")
-            st.caption(f"{md(p.name)} is {now}. Longest win streak: {run.best_win} · longest losing streak: "
-                       f"{run.best_loss}.")
+            st.caption(streak_line(md(p.name), run, bold=lambda s: f"**{s}**"))
         if not p.bests:
             st.caption("No full-length matches yet (5 rounds or more).")
             return
@@ -191,11 +188,7 @@ class PlayersTab(Tab):
         if picked:
             st.caption(md(f"Both over their matches picked above: {picked}."))
         st.markdown(md(verdict(a, b, rows)))
-        mark = lambda r, i: "✅ " if r["leader"] == i else ""  # noqa: E731
-        # the columns are named after the players, so one named "Stat" still gets a column of their own
-        first, second = (a.name, b.name) if "Stat" not in (a.name, b.name) else (f"{a.name} (1)", f"{b.name} (2)")
-        st.dataframe([{"Stat": r["label"], first: mark(r, 0) + r["a"], second: mark(r, 1) + r["b"]} for r in rows],
-                     hide_index=True)
+        st.dataframe(comparison_table(a, b, rows), hide_index=True)
         st.caption("✅ marks who's ahead on each stat. Fewer deaths per round is better.")
         st.subheader("Together and against")
         together, against = st.columns(2)

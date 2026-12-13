@@ -76,7 +76,7 @@ class ThemeTab(Tab):
                 a, b = st.columns(2)
                 primary = a.color_picker('Primary color', theme['primary'])
                 secondary = b.color_picker('Secondary color', theme['secondary'])
-                logo_file = st.file_uploader('Your logo', type=['png', 'jpg', 'jpeg', 'webp'], help='Up to 2 MB. Saved with your theme on this computer.')
+                logo_file = st.file_uploader('Your logo', type=['png', 'jpg', 'jpeg', 'webp'], max_upload_size=2, help='Up to 2 MB. Saved with your theme on this computer.')
                 remove_logo = st.checkbox('Use text identity without a logo')
                 saved = st.form_submit_button('Save my theme', type='primary')
             if saved:

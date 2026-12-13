@@ -62,7 +62,7 @@ class TestAnswers(unittest.TestCase):
 
     def test_how_to_use_the_app(self):
         cases = {"How do I add my matches?": "dashboard", "where are my replays": "download",
-                 "how do I export a csv": "dashboard", "how do I build a team": "teams",
+                 "how do I export a csv": "export", "how do I build a team": "teams",
                  "how do I change the colors": "theme"}
         for question, page in cases.items():
             with self.subTest(question):
@@ -70,6 +70,40 @@ class TestAnswers(unittest.TestCase):
                 self.assertEqual(reply.kind, "guide")
                 self.assertEqual(reply.links[0][0], page)
                 self.assertIn(reply.links[0][0], PAGES)
+
+    def test_taking_the_stats_somewhere_is_about_the_app(self):
+        """Asks to export, share, send or sync, and whether the data is private: the page that does it, even
+        when they name a stat; "my share of the kills" is still a stat."""
+        cases = {"share my stats with my team": "export", "download the season as excel": "export",
+                 "export operators": "export", "share my K/D with the team": "export",
+                 "send matches to my coach": "export", "export my profile": "players",
+                 "how do I make a player card": "players", "send the scouting report to discord": "matchday",
+                 "sync my stats to another pc": "devices", "is my data private": "privacy",
+                 "can the developers see my stats": "privacy", "are my replays uploaded": "privacy"}
+        for question, page in cases.items():
+            with self.subTest(question):
+                reply = self.answer(question)
+                self.assertEqual((reply.kind, reply.links[0][0]), ("guide", page))
+        for question in ("what's my share of the kills", "my k/d", "who has the most kills"):
+            with self.subTest(question):
+                self.assertEqual(self.answer(question).kind, "stats")
+
+    def test_more_of_the_app_found(self):
+        """Pages with no guide before, how-tos that read as a stat, and a page's name on its own."""
+        cases = {"how do i use the replay viewer": "replay", "how do i watch a round": "replay",
+                 "heat maps": "heatmaps", "how do I make a team board": "board", "how do I add my teammates": "dashboard",
+                 "how do i back up my stats": "privacy", "where are my stats saved": "privacy",
+                 "delete all my data": "privacy", "how do i mark a match as a scrim": "history",
+                 "can i use this on my phone": "download", "does it work on mac": "download",
+                 "match history": "history", "operator analytics": "operators", "players": "players",
+                 "team hub": "team", "dashboard": "dashboard"}
+        for question, page in cases.items():
+            with self.subTest(question):
+                reply = self.answer(question)
+                self.assertEqual((reply.kind, reply.links[0][0]), ("guide", page))
+        for question in ("how do i do on bank", "players with the most kills", "how many kills do i have"):
+            with self.subTest(question):
+                self.assertEqual(self.answer(question).kind, "stats")
 
     def test_a_ranking_isnt_mistaken_for_the_league_page(self):
         self.assertEqual(self.answer("where do I rank in my league").kind, "stats")
@@ -168,6 +202,8 @@ class TestMoreAnswers(unittest.TestCase):
     def test_ban_or_pick_a_map(self):
         self.assertTrue(self.text("which map should we ban").startswith("Ban **Kafe Dostoyevsky**"))
         self.assertTrue(self.text("which map should we pick").startswith("Pick **Bank**"))
+        self.assertIn("matchday", [page for page, _ in answer_anything("which map should we ban", self.db).links])
+        self.assertTrue(answer_anything("how does the map veto work", self.db).text.startswith("**Match day**"))
 
     def test_when_i_play_best(self):
         self.assertIn("Evening", self.text("do I play better in the evening"))

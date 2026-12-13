@@ -3,7 +3,7 @@
 The browser edition is R6 Match Stats as one HTML page: open it in any browser, drop a match's
 `.rec` files, its folder or a `.zip`, and get the same Pro League-style scoreboards, matchups and
 round-by-round breakdown as the Windows app. It also has the League & Team picker (Liquipedia's
-S- to D-Tier events, NECC's divisions, or a league of your own) a separate twelve-match demo season, saved Match History, Ask, Team Analytics, Operator Analytics, Replays, Season Tracker, and Team Theme.
+S- to D-Tier events, NECC's divisions, or a league of your own) a separate twelve-match demo season, saved Match History, Ask, Players, Charts, Team Analytics, Operator Analytics, Replays, Season Tracker, and Team Theme.
 
 Nothing is uploaded anywhere. The replay is read inside the browser tab by
 [r6-dissect](../dissect) compiled to WebAssembly (`wasm/main.go`), and the stats come from the
@@ -31,7 +31,8 @@ That writes `browser/dist/`:
 - `share/`: the same page for hosts that only serve a page's own files. Pass
   `--pyodide <folder>` with Pyodide 0.27.7's core files (`pyodide.js`, `pyodide.asm.js`,
   `pyodide.asm.wasm`, `python_stdlib.zip`, `pyodide-lock.json`, and the SQLite wheel listed in `build.py`, from
-  `https://cdn.jsdelivr.net/pyodide/v0.27.7/full/`) to put them next to it.
+  `https://cdn.jsdelivr.net/pyodide/v0.27.7/full/`) to put them next to it. Add the `tzdata` wheel it also lists
+  so Match day's calendar file knows time zones; without it, match times stay at their clock time.
 
 The build compiles the parser (`browser/r6-dissect.wasm`) the first time, and again whenever
 `dissect/` has changed. Rebuild after updating the Liquipedia snapshot or
@@ -43,6 +44,9 @@ NECC's divisions, since the page carries a copy of both.
 - A browser tab holds a few hundred MB, plenty for one match; open one match folder at a time.
 - Zip files need JSZip from cdnjs, so they need an internet connection the first time.
 - Confirmed matches and selected players are saved in IndexedDB on this device. Export/import a workspace JSON backup to move them between browsers. Demo matches never enter your saved workspace.
+- **Download Excel** under a match's report saves its scoreboard, rounds and each player's rounds as a workbook, and **Download the season as Excel** on Match History saves every confirmed match's tables, the same sheets as the Windows app's Export & share. They're made in the page: nothing is uploaded. A gamertag that starts like a formula stays text in the workbook and in every CSV.
+- **Players** shows the Windows app's profile of each player whose stats you keep (headline numbers, form, attack and defense, personal bests and streaks, maps, operators and opponents), or two players side by side with their record together and against each other. **Excel workbook** saves the profile's tables, **Player card (.png)** draws it as the Windows app's card in your Team Theme's color, and **Copy for Discord** gives its numbers and best maps as one message.
+- **Charts** draws a chart you ask for in plain English ("My K/D over time", "Win rate by map", "Heatmap of win rate by map and side"), read and worked out by the Windows app's chart engine: lines, bars, stacked bars, a scatter of two stats, a histogram, a box plot or a heatmap, with the numbers under it. Point at it (or tap) to read each value. **Picture (.png)** saves the chart to post, **Excel workbook** and **CSV** its numbers, and **Copy for Discord** what it shows with its numbers as one message.
 - Native window docking and automatic replay-folder discovery remain desktop integrations; browser uploads provide the same analysis.
 - Seasons can include the same confirmed match independently without double counting.
 
@@ -59,7 +63,7 @@ plans, and other maps on a 5 m grid (see [viewer/README.md](../viewer/README.md)
 
 ## Match-day planning
 
-The full-width layout includes a responsive companion rail and a **Match day** page. Fixtures and their time-zone labels, availability and prep notes are entered manually; the demo season displays labeled examples. Turn off the companion panels for a statistics-only view. Planning data is saved on this device in the same IndexedDB workspace, included in workspace backups, and can also be exported/restored as match-day JSON compatible with the desktop app.
+The full-width layout includes a responsive companion rail and a **Match day** page. Fixtures and their time-zone labels, availability and prep notes are entered manually; the demo season displays labeled examples. Turn off the companion panels for a statistics-only view. Planning data is saved on this device in the same IndexedDB workspace, included in workspace backups, and can also be exported/restored as match-day JSON compatible with the desktop app. **Scout an opponent** shows the desktop app's scouting report (your next opponents first): the map veto plan for your team, every meeting, the maps and the players, with the tables as an Excel workbook or a Discord message, and the veto plan as a picture to post. **Add to calendar (.ics)** and **Post the plan** make the same calendar file and team-chat message as the desktop app, the plan with the scouted map veto.
 
 ## Shared team workspace (your team's own server)
 

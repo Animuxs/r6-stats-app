@@ -2,11 +2,12 @@
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from matchday_data import MatchdayWorkspace, demo_workspace, head_to_head, panel_html
+from matchday_data import (MatchdayWorkspace, calendar_file, demo_workspace, fixture_zone, head_to_head, panel_html,
+                           team_post)
 from session import Session
 
 
@@ -31,6 +32,80 @@ class TestMatchday(unittest.TestCase):
         value["fixtures"].append(value["fixtures"][0])
         with self.assertRaises(ValueError):
             MatchdayWorkspace.from_dict(value)
+
+    def test_any_spelling_of_a_time_sorts_the_same(self):
+        written = {"basic": "20261220T190000", "offset": "2026-12-18T19:00:00+05:00", "day": "2026-12-16",
+                   "app": "2026-12-17T19:00:00"}
+        workspace = MatchdayWorkspace.from_dict({"fixtures": [{"id": key, "opponent": key, "when": when}
+                                                              for key, when in written.items()]})
+        self.assertEqual([f["id"] for f in workspace.upcoming(date(2026, 12, 13))], ["day", "app", "offset", "basic"])
+        self.assertEqual([f["when"] for f in workspace.fixtures],  # the clock time, its label saying where
+                         ["2026-12-20T19:00:00", "2026-12-18T19:00:00", "2026-12-16T00:00:00", "2026-12-17T19:00:00"])
+        self.assertTrue(calendar_file(workspace.fixtures).startswith("BEGIN:VCALENDAR"))
+        far = MatchdayWorkspace.from_dict({"fixtures": [  # years a calendar can't hold: left out, the rest kept
+            {"id": "far", "opponent": "x", "when": "9999-12-31T23:30:00"}, {"id": "past", "opponent": "x", "when": "0001-01-01"},
+            {"id": "ok", "opponent": "x", "when": "2026-12-15T19:00:00"}]})
+        self.assertEqual([f["id"] for f in far.fixtures], ["ok"])
+
+    def test_the_fixtures_as_a_calendar_file(self):
+        fixtures = demo_workspace(date(2026, 12, 13)).upcoming(date(2026, 12, 13))
+        ics = calendar_file(fixtures, datetime(2026, 12, 13, 7, tzinfo=timezone.utc))
+        lines = ics.split("\r\n")
+        self.assertEqual((lines[0], lines[-2], lines[-1]), ("BEGIN:VCALENDAR", "END:VCALENDAR", ""))
+        self.assertEqual(ics.count("BEGIN:VEVENT"), 3)
+        # 19:00 Central Time on Dec 15 (CST, UTC-6) is 01:00 UTC on the 16th, for two hours
+        self.assertIn("DTSTART:20261216T010000Z\r\nDTEND:20261216T030000Z", ics)
+        self.assertIn("SUMMARY:Lakeside Varsity vs Metro Tech", ics)
+        self.assertIn("DESCRIPTION:League · BO3\\n19:00 Central Time\\nPlanned in R6 Match Stats", ics)
+        summer = dict(fixtures[0], when="2026-07-01T19:00:00", timezone="pacific")  # PDT, UTC-7
+        self.assertIn("DTSTART:20260702T020000Z", calendar_file([summer]))
+
+    def test_a_calendar_file_holds_any_name(self):
+        odd = {"id": "x", "opponent": "Comma, Semi; Back\\slash\nNew line\x00" + "é" * 80, "team": "",
+               "when": "2026-12-15T19:00:00", "timezone": "somewhere", "kind": "Other"}
+        ics = calendar_file([odd])
+        self.assertIn("DTSTART:20261215T190000\r\n", ics)  # no zone it knows: that clock time anywhere
+        self.assertIn("SUMMARY:vs Comma\\, Semi\\; Back\\\\slash\\nNew line", ics)
+        self.assertNotIn("\x00", ics)
+        for line in ics.split("\r\n"):
+            self.assertLessEqual(len(line.encode("utf-8")), 75)  # folded, never inside a character
+        unfolded = ics.replace("\r\n ", "")
+        self.assertIn("é" * 80, unfolded)
+
+    def test_the_plan_posted_to_the_team(self):
+        today = date(2026, 12, 13)
+        workspace = demo_workspace(today)
+        workspace.notes = "Warm up at 6:30. @everyone and @Here, be on time."
+        post = team_post(workspace, ["Fabian", "Kanto", "Sens", "Sacri", "BC", "New player"], 2000, today)
+        self.assertEqual(post.split("\n"), [
+            "**Lakeside Varsity vs Metro Tech**: Tue, Dec 15 · 19:00 · Central Time · League · BO3",
+            "Then vs Northgate Esports: Thu, Dec 17 · 19:00 · Central Time",
+            "Then vs Harbor State: Sun, Dec 20 · 19:00 · Central Time",
+            "In: Fabian, Kanto, Sacri, BC",
+            "Not confirmed yet: Sens, New player",  # nobody's availability is guessed
+            "",
+            "Warm up at 6:30. @\u200beveryone and @\u200bHere, be on time.",  # pings nobody
+        ])
+        workspace.availability["Kanto"] = "Unavailable"
+        self.assertIn("\nOut: Kanto\n", team_post(workspace, ["Fabian", "Kanto"], 2000, today))
+        workspace.notes = "x" * 5000
+        long = team_post(workspace, ["Fabian"], 2000, today)
+        self.assertEqual(len(long), 2000)  # one Discord message
+        self.assertTrue(long.endswith("x…"))
+        self.assertEqual(team_post(MatchdayWorkspace(), [], 2000, today), "**No upcoming matches planned yet.**")
+        veto = "Pick Bank: 64% of rounds won over 2 maps. Ban Border: 18% over 2 maps."
+        self.assertEqual(team_post(workspace, [], 2000, today, veto).split("\n")[3], f"Map veto: {veto}")
+        self.assertNotIn("Map veto", team_post(MatchdayWorkspace(), [], 2000, today, veto))  # no match to plan for
+
+    def test_time_zone_labels(self):
+        for label, zone in (("Central Time", "America/Chicago"), ("  EST ", "America/New_York"), ("PDT", "America/Los_Angeles"),
+                            ("UK time", "Europe/London"), ("CET", "Europe/Berlin"), ("utc", "UTC"),
+                            ("Asia/Tokyo", "Asia/Tokyo")):
+            with self.subTest(label=label):
+                self.assertEqual(str(fixture_zone(label)), zone)
+        for label in ("", "   ", "somewhere", "America", "../../etc/passwd", "/etc/passwd", "a" * 180):
+            with self.subTest(label=label):
+                self.assertIsNone(fixture_zone(label))
 
     def test_panel_escapes_names_and_notes_and_does_not_guess_availability(self):
         workspace = MatchdayWorkspace(notes='<script>alert("bad")</script>')

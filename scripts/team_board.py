@@ -153,7 +153,7 @@ class BoardTab(Tab):
             column.button(name, key=f"board_start_{name}", on_click=_start, args=(name,), width="stretch")
             column.caption(about)
         with st.expander("Open a board someone sent you", icon=":material/upload_file:"):
-            file = st.file_uploader("Board file", type=["json"], key=f"board_file_{len(saved)}")  # empty again once added
+            file = st.file_uploader("Board file", type=["json"], key=f"board_file_{len(saved)}", max_upload_size=1)  # empty again once added
             if file and st.button("Add it", type="primary", key="board_import"):
                 try:
                     new = boards.from_file(file.getvalue())
@@ -254,8 +254,7 @@ class BoardTab(Tab):
         """A panel's team and its players: the one it names, else yours (the one picked on Team Analytics or League
         & Team, or the first you saved)."""
         teams = vocab.rosters
-        names = [about] if about else [self.session.team_choice, self.session.competition["team"], *teams]
-        name = next((n for n in names if n in teams), "")
+        name = (about if about in teams else "") if about else self.session.your_team(teams)
         return name or about, [vocab.players.get(p, p) for p in teams.get(name, [])]
 
     def draw_maps(self, panel: dict, vocab: Vocab, db) -> None:
@@ -287,8 +286,11 @@ class BoardTab(Tab):
             st.caption("No match is planned yet. Add your next one and its opponent shows up here.")
             st.page_link("matchday.py", label="Plan a match", icon=":material/event:")
             return
-        report = scout(db, opponent)
+        _, players = self.team("", vocab)
+        report = scout(db, opponent, team=players or ([db.me()] if db.me() else []))
         st.markdown(md(report.headline))
+        if report.veto_advice:
+            st.markdown(f"**Map veto:** {md(report.veto_advice)}")
         if report.meetings:
             maps, players = st.columns(2)
             maps.caption("Maps you've played them on")

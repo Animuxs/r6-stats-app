@@ -425,6 +425,19 @@ class TestDemoSeason(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertEqual(at.selectbox(key="scout_opponent").value, "Metro Tech")  # the demo schedule's next
         self.assertTrue(any(m.value.startswith("2 meetings with Metro Tech: ") for m in at.markdown))
+        # ...to send to the team: a workbook, and the gist for Discord
+        downloads = [b.proto.label for b in at.get("download_button")]
+        for label in ("Excel workbook (.xlsx)", "Map veto picture (.png)", "Add to calendar (.ics)"):
+            self.assertIn(label, downloads)
+        plan = next(c.value for c in at.code if c.value.startswith("**Lakeside Varsity vs Metro Tech**: "))
+        message = next(c.value for c in at.code if c.value.startswith("**Scouting Metro Tech**\n2 meetings"))
+        self.assertIn("**Maps**\n```", message)
+        # ...and the map veto, from the demo team's map pool
+        self.assertIn("**Map veto**", [m.value for m in at.markdown])
+        advice = next(m.value for m in at.markdown if m.value.startswith("Pick "))
+        self.assertIn(advice, message)
+        self.assertIn("**Map veto**\n```", message)
+        self.assertIn(f"\nMap veto: {advice}\n", plan)  # in the plan posted to the team too
 
     def test_a_link_opens_the_demo(self):
         with mock.patch.object(app_info, "is_loopback", return_value=True):
@@ -1112,6 +1125,9 @@ class TestAnalyticsPages(unittest.TestCase):
         self.assertEqual(shares["Ash"], round(100 * 2 / 3, 1))
         self.assertTrue(shares.isna()["Jäger"])  # never in one on Jäger: blank
         self.assertTrue(any("**Opening duel %**" in c.value for c in at.caption))
+        exported = next(c.value for c in at.code if c.value.startswith("Operator\tSide\t"))  # ready for a sheet
+        self.assertIn("\nAsh\t⚔\ufe0e Attack\t", exported)
+        self.assertIn("Excel workbook (.xlsx)", [b.proto.label for b in at.get("download_button")])
 
     def test_operators_over_the_matches_picked(self):
         from metrics_engine import compute_match_metrics
@@ -1152,6 +1168,7 @@ class TestAnalyticsPages(unittest.TestCase):
         picks = {r["Operator"]: r["Picks"] for r in at.dataframe[0].value.to_dict("records")}
         self.assertEqual(picks, Counter(op for rnd in SAMPLE_MATCH["rounds"] for op in rnd["operators"].values()))
         self.assertEqual(sum(picks.values()), len(SAMPLE_MATCH["rounds"]) * len(TEAM0 + TEAM1))
+        self.assertIn("Excel workbook (.xlsx)", [b.proto.label for b in at.get("download_button")])
         from sample_data import ATTACK_OPS, DEFENSE_OPS
 
         sides = {r["Operator"]: r["Side"] for r in at.dataframe[0].value.to_dict("records")}

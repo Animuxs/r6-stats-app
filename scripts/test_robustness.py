@@ -486,13 +486,20 @@ class TestDamagedSettingsAndFiles(unittest.TestCase):
 
     def test_school_catalogs(self):
         for junk in [*JUNK, {"schools": []}, {"schools": [None]}, {"schools": [{"name": ""}]},
-                     {"schools": [{"name": "A", "teams": "no"}]}, {"schools": [{"name": "A", "teams": [{"name": None}]}]}]:
+                     {"schools": [{"name": "A", "teams": "no"}]}, {"schools": [{"name": "A", "teams": [{"name": None}]}]},
+                     {"schools": [{"name": "A", "teams": 5}]}, {"schools": [{"name": "A", "teams": True}]},
+                     {"schools": [{"name": "A", "roster": 3}]}, {"schools": [{"name": "A", "teams": [{"roster": 7}]}]},
+                     {"schools": [{"name": "A", "teams": [{"name": ["x"], "division": {"a": 1}, "matches": 2}]}]}]:
             with self.subTest(value=repr(junk)[:60]):
                 try:
                     schools = necc_data.normalize_school_catalog(junk)
                 except ValueError:
                     continue
                 self.assertTrue(all(s["name"] for s in schools))
+                for team in (t for s in schools for t in s["teams"]):  # as the League page shows them
+                    self.assertTrue(isinstance(team["name"], str) and isinstance(team.get("division", ""), str))
+                    self.assertIsInstance(team["roster"], list)
+                    self.assertIsInstance(team["matches"], list)
 
     def test_roster_snapshots(self):
         for junk in [*JUNK, {"teams": None}, {"teams": [None]}, {"teams": [{"name": "A", "players": "x"}]},

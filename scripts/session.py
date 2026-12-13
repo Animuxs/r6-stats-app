@@ -13,7 +13,7 @@ should spell them out.
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from contextlib import AbstractContextManager
 from typing import Any
 
@@ -104,6 +104,11 @@ class Session:
     def competition(self) -> dict[str, str]:
         """Your league or tournament and team, as saved on League & Team."""
         return current_competition()
+
+    def your_team(self, rosters: Mapping[str, Any]) -> str:
+        """Your team among the saved `rosters`: the one picked on Team Analytics, else your League & Team one, else
+        the first saved ("" with none saved)."""
+        return next((n for n in (self.team_choice, self.competition["team"], *rosters) if n in rosters), "")
 
     @property
     def team_choice(self) -> str | None:

@@ -20,7 +20,8 @@ from season_export import SHEETS, Rows, SeasonExport, played
 from spreadsheet import MIME, workbook
 from stats_db import StatsDB
 from tab import Tab
-from table_export import as_json, csv_files, export_menu, file_name
+from table_export import export_menu
+from table_text import as_json, csv_files, file_name
 
 
 def tables(path: Path, match_ids: list[str] | None, me: str | None, names: list[str]) -> dict[str, Rows]:

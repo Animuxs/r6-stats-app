@@ -20,9 +20,9 @@ import streamlit as st
 from ask_engine import METRICS, Vocab
 from boards import clean_spec, panel, pin_button
 from branding import local_preferences, preference_path, write_json
-from chart_engine import (AXES, BASIC_AXES, BASIC_METRICS, BASIC_SPLITS, CHART_METRICS, COMPARE, COMPARISONS,
-                          CONDITION_METRICS, COUNTS, CUSTOM, KINDS, OPS, PER, REFERENCES, SCHEMES, SORTS, SPLITS,
-                          VALUES, WHO, ChartSpec, build, describe, formula_ok, parse)
+from chart_engine import (ADVANCED_EXAMPLES, AXES, BASIC_AXES, BASIC_METRICS, BASIC_SPLITS, CHART_METRICS, COMPARE,
+                          COMPARISONS, CONDITION_METRICS, COUNTS, CUSTOM, EXAMPLES, KINDS, OPS, PER, REFERENCES,
+                          SCHEMES, SORTS, SPLITS, VALUES, WHO, ChartSpec, build, describe, formula_ok, parse)
 from chart_view import altair_chart, draw
 from table_export import export_menu
 from session import Session
@@ -30,11 +30,6 @@ from stats_db import EVENT, nice_day
 from tab import Tab
 from ui import md
 
-EXAMPLES = ["My K/D over time", "Pie of the operators I play", "Heatmap of win rate by map and side",
-            "Scatter K/D vs KOST for every player", "Rolling average of my EPS", "Win rate by map",
-            "Box plot of kills by side", "Running total of my kills"]
-ADVANCED_EXAMPLES = ["My K/D by round number", "Our post-plant win % by map", "My K/D when we're behind, by map",
-                     "Kills minus deaths by map with my average"]
 SIDES = {"": "Both sides", "attack": "Attack", "defense": "Defense"}
 STATS = {k: METRICS[k].label for k in CHART_METRICS}
 DOTS = {k: AXES[k] for k in ("player", "operator", "map")}

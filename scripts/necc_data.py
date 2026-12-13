@@ -13,8 +13,18 @@ from urllib.request import Request, urlopen
 MAX_CATALOG_BYTES = 2 * 1024 * 1024
 
 
+def _list(value: Any) -> list:
+    """`value` if it's a list, else none: a catalog is anyone's file, so a number where a list goes is no list."""
+    return value if isinstance(value, list) else []
+
+
+def _text(value: Any, default: str = "") -> str:
+    """`value` if it's text with something in it, else `default`."""
+    return value if isinstance(value, str) and value.strip() else default
+
+
 def _roster(team: dict[str, Any]) -> list[str]:
-    raw = team.get("roster") or team.get("players") or team.get("members") or []
+    raw = _list(team.get("roster") or team.get("players") or team.get("members"))
     names = []
     for player in raw:
         name = player if isinstance(player, str) else (
@@ -42,7 +52,7 @@ def normalize_school_catalog(payload: Any) -> list[dict[str, Any]]:
         name = source.get("name") or source.get("school") or source.get("institution")
         if not isinstance(name, str) or not name.strip():
             continue
-        raw_teams = source.get("teams") or source.get("rosters") or []
+        raw_teams = _list(source.get("teams") or source.get("rosters"))
         teams = []
         for raw_team in raw_teams:
             if not isinstance(raw_team, dict):
@@ -50,25 +60,24 @@ def normalize_school_catalog(payload: Any) -> list[dict[str, Any]]:
             game = str(raw_team.get("game") or raw_team.get("title") or "").strip()
             if game and not re.search(r"rainbow\s*six|\br6\b|siege", game, re.I):
                 continue
-            team_name = raw_team.get("name") or raw_team.get("team") or "Rainbow Six"
             teams.append({
-                "name": str(team_name),
+                "name": _text(raw_team.get("name")) or _text(raw_team.get("team"), "Rainbow Six"),
                 "id": raw_team.get("id"),
-                "division": raw_team.get("division", ""),
+                "division": _text(raw_team.get("division")),
                 "primary_color": raw_team.get("primary_color"),
                 "logo_url": raw_team.get("logo_url"),
                 "game": game or "Rainbow Six Siege",
                 "roster": _roster(raw_team),
                 "standings": raw_team.get("standings") or source.get("standings"),
-                "matches": raw_team.get("matches") or source.get("matches") or [],
+                "matches": _list(raw_team.get("matches") or source.get("matches")),
             })
         if not teams and source.get("roster"):
             teams.append({
-                "name": str(source.get("team_name") or "Rainbow Six"),
+                "name": _text(source.get("team_name"), "Rainbow Six"),
                 "game": "Rainbow Six Siege",
                 "roster": _roster(source),
                 "standings": source.get("standings"),
-                "matches": source.get("matches") or [],
+                "matches": _list(source.get("matches")),
             })
         schools.append({
             "name": name.strip(),

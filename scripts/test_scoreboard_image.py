@@ -13,11 +13,16 @@ from PIL import Image
 import scoreboard_image
 from metrics_engine import compute_match_metrics, pro_league_rows
 from sample_data import SAMPLE_MATCH
-from scoreboard_image import CARD_WIDTH, player_card_png, scoreboard_png
+from scoreboard_image import CARD_WIDTH, TABLE_MAX_ROWS, TABLE_MIN_WIDTH, player_card_png, scoreboard_png, table_png
 
 
 def _rows(match: dict) -> list[dict]:
     return pro_league_rows(compute_match_metrics(match))
+
+
+def _pixels(image: Image.Image, color: tuple[int, int, int]) -> int:
+    """How many of the picture's pixels are `color`."""
+    return dict((rgb, n) for n, rgb in image.convert("RGB").getcolors(image.width * image.height)).get(color, 0)
 
 
 def _open(png: bytes) -> Image.Image:
@@ -92,6 +97,38 @@ class TestPlayerCard(unittest.TestCase):
             with self.subTest(name=name):
                 png = player_card_png(name, "", self.STATS[:3], [], "not a color")
                 self.assertEqual(Image.open(io.BytesIO(png)).width, CARD_WIDTH)
+
+
+class TestTablePicture(unittest.TestCase):
+    """Any small table as a picture (Match day's map veto plan)."""
+
+    VETO = [{"Map": "Clubhouse", "Maps": 4, "W–L": "3–1", "Rounds won %": 62, "Attack %": 55, "Defense %": 70,
+             "Vs them": "1–0"},
+            {"Map": "Border", "Maps": 2, "W–L": "0–2", "Rounds won %": 31, "Attack %": None, "Defense %": 0,
+             "Vs them": "—"}]
+    PERCENTS = ("Rounds won %", "Attack %", "Defense %")
+
+    def test_the_map_veto(self):
+        picture = _open(table_png("Map veto vs Metro Tech", ["Pick Clubhouse.", ""], self.VETO, "#00ff00",
+                                  self.PERCENTS))
+        self.assertEqual(picture.format, "PNG")
+        self.assertGreaterEqual(picture.width, TABLE_MIN_WIDTH)
+        self.assertEqual(picture.getpixel((5, 2))[:3], (0, 255, 0))  # the theme's color along the top
+        plain = _open(table_png("Map veto vs Metro Tech", [], self.VETO, "#00ff00"))
+        self.assertGreater(_pixels(picture, (0, 255, 0)), _pixels(plain, (0, 255, 0)))  # the bars
+
+    def test_odd_values_still_draw(self):
+        odd = [{"Map": "x" * 400, "Rounds won %": value} for value in
+               (float("nan"), float("inf"), -5, 250, True, "62", None, "")]
+        self.assertTrue(_open(table_png("🔥" * 80, ["y" * 500], odd, "not a color", self.PERCENTS)))
+        self.assertTrue(_open(table_png("", [], [])))  # nothing at all still draws
+        wide = _open(table_png("t", [], [{"Map": "x" * 400}]))
+        self.assertLessEqual(wide.width, TABLE_MIN_WIDTH + scoreboard_image.MAX_NAME)
+
+    def test_a_long_table_is_cut_short(self):
+        rows = [{"Map": f"Map {n}", "Maps": n} for n in range(200)]
+        tall, cap = _open(table_png("t", [], rows)), _open(table_png("t", [], rows[:TABLE_MAX_ROWS]))
+        self.assertEqual(tall.height - cap.height, 30)  # just the "+ N more" line
 
 
 if __name__ == "__main__":
