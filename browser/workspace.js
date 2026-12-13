@@ -449,7 +449,7 @@
     if((real.matches.length||online)&&!confirm(online?"Replace the shared team workspace with this backup? Every teammate will see the replacement. Export the current workspace first if needed.":"Replace this browser's saved workspace with the backup? Export the current workspace first if you need it."))return;
     real=incoming;viewingAs="";sample=null;if(raw.theme)applyTheme(raw.theme);if(raw.league)ui.saveLeague(raw.league);await save();notify("Workspace restored.");if(pages[activeTab])await pages[activeTab]();$("workspace-file").value="";
   });
-  window.R6Workspace={state,isShared:()=>!!online,isDemo:()=>!!sample,save,engine,notify,download};
+  window.R6Workspace={state,isShared:()=>!!online,isDemo:()=>!!sample,save,engine,notify,download,csv};
   applyTheme(ui.store.get("r6web.theme",defaultTheme));
   read().then(value=>{if(value){real=validate(value);if(value.theme)applyTheme(value.theme);if(value.league)ui.saveLeague(value.league);}}).catch(e=>notify(e.message,true)).finally(()=>{
     ready=true;status();enhanceReport(currentReport,currentMeta);

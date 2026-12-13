@@ -1,20 +1,11 @@
 /* Players: one player's profile, or two side by side, as the Windows app's Players page (player_profile, via the bridge). */
 (() => {
   "use strict";
-  const ctx=window.R6Workspace, ui=window.R6UI, $=id=>document.getElementById(id), esc=ui.esc;
+  const ctx=window.R6Workspace, ui=window.R6UI, $=id=>document.getElementById(id), esc=ui.esc, table=window.R6Tables.table;
   if(!ctx)return;
   let picked={player:"",vs:""}, drawing=0;
   const XLSX="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   async function safely(fn){try{await fn();}catch(e){ctx.notify(e.message||String(e),true);}}
-  // A column ending in "%" holds percentages (Win %, Round win %). A column with any fraction (K/D) shows two decimals
-  // in every row, so 1 reads "1.00" as the Windows app shows it.
-  function table(rows){
-    if(!rows?.length)return "";
-    const columns=Object.keys(rows[0]),number=v=>typeof v==="number"&&Number.isFinite(v);
-    const fraction=new Set(columns.filter(c=>rows.some(r=>number(r[c])&&!Number.isInteger(r[c]))));
-    const shown=(c,v)=>v==null||v===""?"—":number(v)&&c.endsWith("%")?`${Math.round(v)}%`:number(v)&&fraction.has(c)?v.toFixed(2):String(v);
-    return `<div class="table-wrap"><table><thead><tr>${columns.map(c=>`<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${columns.map(c=>`<td>${esc(shown(c,r[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-  }
   const options=(choices,chosen)=>choices.map(([key,label])=>`<option value="${esc(key)}" ${key===chosen?"selected":""}>${esc(label)}</option>`).join("");
   function one(p){
     const s=p.sheets;

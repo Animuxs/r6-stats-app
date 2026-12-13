@@ -81,5 +81,22 @@
     write(P.footer,font(13),width/2,height-P.pad+8,P.dim,"center","bottom");
     return png(c);
   }
-  window.R6Pictures={table,card};
+  // a chart (an SVG drawn by the Charts page, its colors written in) under its title and a line about it
+  function chart(title,lines,svg,svgWidth,svgHeight,accent){
+    const P=PICTURE,scale=2,c=document.createElement("canvas"),g=c.getContext("2d"),{fit,write}=pen(g);
+    const width=Math.max(P.min,svgWidth+2*P.pad);lines=lines.filter(Boolean);
+    const top=P.pad+48+26*lines.length+12,height=top+svgHeight+48+P.pad;
+    c.width=width*scale;c.height=height*scale;g.scale(scale,scale);
+    g.fillStyle=P.background;g.fillRect(0,0,width,height);g.fillStyle=accent;g.fillRect(0,0,width,6);
+    write(fit(title,font(28,true),width-2*P.pad),font(28,true),P.pad,P.pad,P.text);
+    lines.forEach((line,n)=>write(fit(line,font(17),width-2*P.pad),font(17),P.pad,P.pad+48+26*n,P.dim));
+    write(P.footer,font(13),width/2,height-P.pad+8,P.dim,"center","bottom");
+    return new Promise((done,fail)=>{
+      const image=new Image();
+      image.onload=()=>{g.drawImage(image,(width-svgWidth)/2,top,svgWidth,svgHeight);png(c).then(done,fail);};
+      image.onerror=()=>fail(Error("This browser couldn't draw the chart as a picture."));
+      image.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
+    });
+  }
+  window.R6Pictures={table,card,chart};
 })();

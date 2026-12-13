@@ -3,7 +3,7 @@
 The browser edition is R6 Match Stats as one HTML page: open it in any browser, drop a match's
 `.rec` files, its folder or a `.zip`, and get the same Pro League-style scoreboards, matchups and
 round-by-round breakdown as the Windows app. It also has the League & Team picker (Liquipedia's
-S- to D-Tier events, NECC's divisions, or a league of your own) a separate twelve-match demo season, saved Match History, Ask, Players, Team Analytics, Operator Analytics, Replays, Season Tracker, and Team Theme.
+S- to D-Tier events, NECC's divisions, or a league of your own) a separate twelve-match demo season, saved Match History, Ask, Players, Charts, Team Analytics, Operator Analytics, Replays, Season Tracker, and Team Theme.
 
 Nothing is uploaded anywhere. The replay is read inside the browser tab by
 [r6-dissect](../dissect) compiled to WebAssembly (`wasm/main.go`), and the stats come from the
@@ -46,6 +46,7 @@ NECC's divisions, since the page carries a copy of both.
 - Confirmed matches and selected players are saved in IndexedDB on this device. Export/import a workspace JSON backup to move them between browsers. Demo matches never enter your saved workspace.
 - **Download Excel** under a match's report saves its scoreboard, rounds and each player's rounds as a workbook, and **Download the season as Excel** on Match History saves every confirmed match's tables, the same sheets as the Windows app's Export & share. They're made in the page: nothing is uploaded. A gamertag that starts like a formula stays text in the workbook and in every CSV.
 - **Players** shows the Windows app's profile of each player whose stats you keep (headline numbers, form, attack and defense, personal bests and streaks, maps, operators and opponents), or two players side by side with their record together and against each other. **Excel workbook** saves the profile's tables, **Player card (.png)** draws it as the Windows app's card in your Team Theme's color, and **Copy for Discord** gives its numbers and best maps as one message.
+- **Charts** draws a chart you ask for in plain English ("My K/D over time", "Win rate by map", "Heatmap of win rate by map and side"), read and worked out by the Windows app's chart engine: lines, bars, stacked bars, a scatter of two stats, a histogram, a box plot or a heatmap, with the numbers under it. Point at it (or tap) to read each value. **Picture (.png)** saves the chart to post, **Excel workbook** and **CSV** its numbers, and **Copy for Discord** what it shows with its numbers as one message.
 - Native window docking and automatic replay-folder discovery remain desktop integrations; browser uploads provide the same analysis.
 - Seasons can include the same confirmed match independently without double counting.
 

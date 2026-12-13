@@ -38,6 +38,12 @@ from ask_engine import (_KEY_OF, _NUM, _TAG_WORDS, METRICS, ROUND_DIMS, Metric, 
                         interpret, table_value)
 from stats_db import EVENT, StatsDB, nice_day
 
+# requests to try, on the Windows app's Charts and the browser's: the first always, the advanced ones in Advanced
+EXAMPLES = ["My K/D over time", "Pie of the operators I play", "Heatmap of win rate by map and side",
+            "Scatter K/D vs KOST for every player", "Rolling average of my EPS", "Win rate by map",
+            "Box plot of kills by side", "Running total of my kills"]
+ADVANCED_EXAMPLES = ["My K/D by round number", "Our post-plant win % by map", "My K/D when we're behind, by map",
+                     "Kills minus deaths by map with my average"]
 # what can be drawn, with a name for the menus
 KINDS = {"line": "Line (progression)", "area": "Area", "bar": "Bar (comparison)", "hbar": "Horizontal bar",
          "stacked": "Stacked bar", "pie": "Pie / donut (share)", "scatter": "Scatter (two stats)",

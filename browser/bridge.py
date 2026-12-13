@@ -184,6 +184,38 @@ def _player(db, args: dict) -> dict:
     return result
 
 
+def _chart(db, args: dict) -> dict:
+    """Charts, as the Windows app's page: a request in plain English, read and drawn from the same Python
+    (chart_engine). The page draws the rows; the table, the Discord message and the workbook come from here."""
+    from ask_engine import Vocab
+    from chart_engine import ADVANCED_EXAMPLES, EXAMPLES, TIME_AXES, build, describe, nice_x, parse
+    from spreadsheet import workbook
+    from table_text import chat_message, file_name
+
+    result: dict[str, Any] = {"examples": EXAMPLES + ADVANCED_EXAMPLES}
+    request = args.get("request")
+    request = " ".join(request.split())[:300] if isinstance(request, str) else ""
+    if not request:
+        return result
+    vocab = Vocab.from_db(db)
+    spec = parse(request, vocab)
+    chart = build(spec, db, vocab)
+    table = chart.table()
+    about = describe(chart)
+    # what each point is called: the match's day and map, a nicer day, or the x as it is
+    label = (lambda r: r.get("label") or nice_x(r["x"], spec.x)) if spec.x in TIME_AXES else (lambda r: str(r["x"]))
+    result.update(request=request, kind=spec.kind, x=spec.x, title=chart.title, about=about, notes=chart.notes,
+                  xLabel=chart.x_label, yLabel=chart.y_label, y2Label=chart.y2_label, seriesLabel=chart.series_label,
+                  format=chart.y_format, references=chart.references, trend=spec.trend, zero=spec.zero,
+                  labels=spec.labels, normalize=spec.normalize, table=table, file=file_name(chart.title.split(" · ")[0])[:80],
+                  rows=[{**{k: r[k] for k in ("x", "y", "series", "x2", "y2") if k in r},
+                         "name": label(r) if spec.kind not in ("scatter", "histogram") else ""} for r in chart.rows],
+                  discord=chat_message(f"**{chart.title}**\n{about}", {"The numbers": table}))
+    if args.get("xlsx"):
+        result["xlsx"] = base64.b64encode(workbook({"Chart": table})).decode("ascii")
+    return result
+
+
 _BUILT: dict[str, Any] = {}  # the last stats database made: {"digest", "folder", "path"}
 
 
@@ -258,6 +290,8 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                 result = _scout(db, planned, teams, args)
             elif action == "player":  # Players: a profile, or two players compared (player_profile)
                 result = _player(db, args)
+            elif action == "chart":  # Charts: a request in plain English, drawn by the page (chart_engine)
+                result = _chart(db, args)
             elif action == "ask":
                 answer = asdict(ask(str(args.get("question", "")), db))
                 answer.pop("query", None)

@@ -71,17 +71,14 @@ class TestMatchday(unittest.TestCase):
         self.assertIn("zones:loadZones", (BROWSER / "index.html").read_text(encoding="utf-8"))
 
 
-class TestPlayers(unittest.TestCase):
-    """The page's Players: the Windows app's profile and comparison, from the same matches (player_profile)."""
+class DemoSeason:
+    """The demo season's matches in the page's workspace, and the Windows app's stats database of the same."""
 
     def setUp(self):
         self.season = demo_season.season()
         self.state = {"matches": [{"key": key, "data": match, "players": demo_season.ROSTER, "season": ""}
                                   for key, match in self.season.items()],
                       "teams": {demo_season.TEAM: demo_season.ROSTER}, "viewer": demo_season.ROSTER[1]}
-
-    def player(self, **args):
-        return json.loads(bridge.workspace(json.dumps(self.state), "player", json.dumps(args)))
 
     def desktop(self):
         """The stats database the Windows app would have for the same matches."""
@@ -94,6 +91,13 @@ class TestPlayers(unittest.TestCase):
             db.import_match(key, match, players=demo_season.ROSTER, files=len(match.get("rounds", [])))
         db.viewer = demo_season.ROSTER[1]
         return db
+
+
+class TestPlayers(DemoSeason, unittest.TestCase):
+    """The page's Players: the Windows app's profile and comparison, from the same matches (player_profile)."""
+
+    def player(self, **args):
+        return json.loads(bridge.workspace(json.dumps(self.state), "player", json.dumps(args)))
 
     def test_a_profile_is_the_windows_apps(self):
         from ask_engine import METRICS
@@ -161,6 +165,81 @@ class TestPlayers(unittest.TestCase):
         self.assertIn("xlsx:true", script)
         self.assertIn("window.R6Pictures.card(p.name,p.card,", script)  # the desktop's player_card_png, on a canvas
         self.assertNotIn("innerHTML=p.", script)  # every name goes through esc()
+
+
+class TestCharts(DemoSeason, unittest.TestCase):
+    """The page's Charts: a request in plain English read and worked out by the Windows app's chart engine."""
+
+    def chart(self, **args):
+        return json.loads(bridge.workspace(json.dumps(self.state), "chart", json.dumps(args)))
+
+    def test_with_no_request_it_offers_the_windows_apps_examples(self):
+        import charts
+        from chart_engine import ADVANCED_EXAMPLES, EXAMPLES
+
+        self.assertIs(charts.EXAMPLES, EXAMPLES)  # one list, on both
+        for request in ("", "   ", None, 5):
+            self.assertEqual(self.chart(request=request), {"examples": EXAMPLES + ADVANCED_EXAMPLES}, request)
+
+    def test_a_chart_is_the_windows_apps(self):
+        from ask_engine import Vocab
+        from chart_engine import build, describe, parse
+
+        db = self.desktop()
+        vocab = Vocab.from_db(db)
+        for request in ("My K/D over time", "Win rate by map", "Heatmap of win rate by map and side",
+                        "Scatter K/D vs KOST for every player", "Box plot of kills by side", "Stacked bar of kills by map"):
+            shown, spec = self.chart(request=f"  {request} "), parse(request, vocab)
+            desktop = build(spec, db, vocab)
+            self.assertEqual((shown["request"], shown["kind"], shown["x"]), (request, spec.kind, spec.x))
+            self.assertEqual((shown["title"], shown["about"]), (desktop.title, describe(desktop)))
+            self.assertEqual(shown["table"], json.loads(json.dumps(desktop.table())))
+            self.assertEqual([(r["x"], r["y"], r.get("series"), r.get("x2")) for r in shown["rows"]],
+                             [(r["x"], r["y"], r.get("series"), r.get("x2")) for r in desktop.rows])
+            self.assertEqual((shown["xLabel"], shown["yLabel"], shown["format"]), (desktop.x_label, desktop.y_label,
+                                                                                   desktop.y_format))
+            self.assertTrue(shown["discord"].startswith(f"**{desktop.title}**\n{describe(desktop)}\n**The numbers**"))
+            self.assertLessEqual(len(shown["discord"]), 2000)
+            self.assertNotIn("xlsx", shown)
+        # each match named as the Windows app's tooltip names it: its day and map
+        self.assertRegex(self.chart(request="My K/D over time")["rows"][0]["name"], r"^\w{3} \d+, .* · ")
+
+    def test_the_workbook_has_the_charts_numbers(self):
+        shown = self.chart(request="Win rate by map", xlsx=True)
+        self.assertEqual(shown["file"], "Win_by_map")
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(shown["xlsx"]))) as book:
+            self.assertIn('name="Chart"', book.read("xl/workbook.xml").decode())
+            cells = book.read("xl/worksheets/sheet1.xml").decode()
+        for row in shown["table"]:
+            self.assertIn(row["Map"], cells)
+
+    def test_a_long_request_is_cut_and_nothing_found_says_so(self):
+        self.assertEqual(len(self.chart(request="My K/D over time " + "x" * 400)["request"]), 300)
+        shown = self.chart(request="My K/D on Chalet in losses")
+        self.assertEqual((shown["rows"], shown["table"]), ([], []))  # the page draws nothing and offers no downloads
+        self.assertEqual(shown["notes"], ["No matches found for that. Try fewer filters, or another stat or grouping."])
+
+    def test_the_page_offers_it(self):
+        page, script = (BROWSER / "index.html").read_text(encoding="utf-8"), (BROWSER / "charts.js").read_text(encoding="utf-8")
+        build = (BROWSER / "build.py").read_text(encoding="utf-8")
+        self.assertIn('id="tab-charts"', page)
+        self.assertIn('id="charts-content"', page)
+        self.assertIn('"charts"', re.search(r"const tabs = \[(.*?)\]", page).group(1))
+        self.assertIn('"chart_engine.py"', build)
+        # the shared tables and pictures load before the pages that use them
+        self.assertLess(build.index('"tables.js"'), build.index('"players.js"'))
+        self.assertLess(build.index('"pictures.js"'), build.index('"charts.js"'))
+        self.assertLess(build.index('"tables.js"'), build.index('"charts.js"'))
+        self.assertIn("table=window.R6Tables.table", (BROWSER / "players.js").read_text(encoding="utf-8"))
+        self.assertIn('ctx.engine("chart",{request', script)
+        self.assertIn("window.R6Pictures.chart(c.title,", script)
+        self.assertIn("ctx.csv(c.table)", script)
+        self.assertNotIn("innerHTML=c.", script)  # every title and name goes through esc()
+        # eight series colors, each its own: a ninth series isn't given a color that's already used
+        colors = re.findall(r'"(#[0-9a-f]{6})"', re.search(r"const SERIES=\[(.*?)\];", script).group(1))
+        self.assertEqual(len(colors), 8)
+        self.assertEqual(len(set(colors)), 8)
+        self.assertIn("names.slice(0,SERIES.length)", script)
 
 
 class TestScout(unittest.TestCase):
