@@ -34,7 +34,9 @@ Releases).
 Use it on more than one PC? **Sync & devices** keeps one library of matches on
 all of them through a folder in your own OneDrive, Google Drive, Dropbox or
 iCloud (any email or account works), a network folder or a USB stick: no
-account with us, and nothing sent to us
+account with us, and nothing sent to us. Every library file is encrypted
+(AES-256-GCM) with a sync passphrase only you know, so your cloud drive holds
+nothing it can read
 ([how it works](scripts/README.md#sync--devices-one-library-on-every-pc)).
 
 The matches you confirm go into a local stats database, with only the
@@ -278,6 +280,8 @@ works the same from your replays. The app's window talks to its own server on yo
 (`127.0.0.1`), which isn't reachable from other machines, and Streamlit's usage statistics are
 turned off. **Sync & devices** only reads and writes a folder you pick on your own PC; if that folder
 is in a cloud drive, the drive's own app carries it to your other PCs, under your account.
+Everything it writes there is encrypted with a passphrase only you know, so the cloud
+provider, anyone who gets into the folder and the developers see only ciphertext.
 
 The one optional online service, the browser edition's shared team workspace, is end-to-end
 encrypted: the browser encrypts the team's data with a key from its PIN before sending it, so

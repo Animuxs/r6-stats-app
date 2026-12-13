@@ -501,6 +501,18 @@ same one on each.
 - **By hand**: **Save my library file** and merge it on the other PC with
   **Merge a library file** (email it to yourself, a USB stick, a chat).
 
+**Everything that leaves the PC is encrypted.** Setting up a sync folder asks
+for a *sync passphrase* (at least 12 characters, typed twice). The app makes a
+random key for the folder, locks it with the passphrase (scrypt) in
+`library.key`, and encrypts every library file with it (AES-256-GCM, which
+also turns down a file that was changed). Each other PC asks for the passphrase
+once when it joins; **Change the sync passphrase** locks the same key again, so
+the other PCs keep syncing. A library file saved by hand is locked with a
+passphrase of its own, asked for when it's merged. Without the passphrase
+nobody can open the files: not the cloud drive, not someone who gets into the
+folder, not the developers, and not the app either, so a forgotten passphrase
+can't be recovered (set the folder up again from a PC that still syncs).
+
 A library holds the matches you confirmed (with the players you picked), notes
 and video links, match types, stages and leagues, the teams you built and
 everyone's goals: not your replays, settings or team logins. Merging keeps the
@@ -513,9 +525,12 @@ half merged, and only this version's own columns ever reach the database.
 
 The app only reads and writes the folder: your cloud drive's own app carries it
 between PCs, under your account. Nothing goes to the developers, who can't see
-it. Anyone who can open the folder can read the files in it, so keep it to a
-folder only you, or your team, can open. `library_sync.py` reads and writes the
-files and the folder; `stats_db.py` stamps every change and does the merging.
+it. Share the passphrase only with the teammates you share the folder with. The
+stats on each PC stay readable there (that's where you look at them), so turn on
+the PC's own disk encryption (BitLocker) to cover a lost or stolen PC.
+`library_crypto.py` encrypts and opens the files, `library_sync.py` reads and
+writes them and the folder, and `stats_db.py` stamps every change and does the
+merging.
 
 ### Leagues and tournaments
 

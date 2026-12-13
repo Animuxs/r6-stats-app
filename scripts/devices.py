@@ -4,6 +4,7 @@ devices.py
 Sync & devices: one collection of matches on every PC you use the app on (library_sync.py). Pick a folder they can
 all reach, in your own cloud drive or anywhere else, and each PC merges the others' matches, notes, teams and goals
 into its own. No account with us, so any email or cloud account works; or save a library file and merge it by hand.
+Everything that leaves the PC is encrypted with a passphrase (library_crypto.py), so the cloud drive can't read it.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
+from library_crypto import MIN_PASSPHRASE, PASSPHRASE, check_passphrase, sealed_with
 from library_sync import FOLDER_NAME, SUFFIX, BadLibrary, LibrarySync, Synced, read, suggested_folders, write
 from sources import can_read_local_files
 from tab import Tab
@@ -59,17 +61,51 @@ class DevicesTab(Tab):
         typed = choice if choice != _OTHER else st.text_input(
             "Folder", key="devices_typed", placeholder=r"e.g. C:\Users\you\OneDrive",
             help="Paste a folder's address: in File Explorer, right-click it and choose Copy as path.")
-        if st.button("Sync with this folder", type="primary", key="devices_use", disabled=not typed.strip()):
-            try:
-                sync.use(typed)
-            except BadLibrary as problem:
-                st.error(str(problem))
-                return
-            self.sync_now(sync)
-            st.rerun()
+        passphrase = self.passphrase(typed.strip() and LibrarySync.set_up(typed), "devices_pass")
+        if st.button("Sync with this folder", type="primary", key="devices_use",
+                     disabled=not typed.strip() or passphrase is None):
+            self.start(sync, typed, passphrase)
+
+    @staticmethod
+    def passphrase(joining: bool, key: str) -> str | None:
+        """The sync passphrase typed: the folder's own when `joining` one another PC set up, or a new one typed twice
+        (None until they match)."""
+        if joining:
+            st.info("Another PC already syncs in this folder: enter the sync passphrase chosen there.",
+                    icon=":material/lock:")
+            return st.text_input("Sync passphrase", type="password", key=key) or None
+        st.write("Choose a **sync passphrase**. Every library file in the folder is encrypted with it, so your cloud "
+                 "drive, anyone who gets a copy of the folder, and the developers can't read your matches. You'll "
+                 "type it once on each PC that joins.")
+        first = st.text_input("Sync passphrase", type="password", key=key,
+                              help=f"At least {MIN_PASSPHRASE} characters: a few words you'll remember work well. "
+                                   "Nobody can get it back for you, so keep it somewhere safe.")
+        again = st.text_input("Type it again", type="password", key=key + "_again")
+        if first and again and first != again:
+            st.caption(":red[The two don't match yet.]")
+        return first if first and first == again else None
+
+    def start(self, sync: LibrarySync, folder: str | None, passphrase: str | None) -> None:
+        try:
+            sync.use(folder, passphrase)
+        except BadLibrary as problem:
+            st.error(str(problem))
+            return
+        self.sync_now(sync)
+        st.rerun()
 
     def syncing(self, sync: LibrarySync) -> None:
-        st.success(f"Syncing with **{sync.library_folder}**", icon=":material/sync:")
+        if sync.needs_passphrase:
+            st.warning(sync.needs_passphrase, icon=":material/lock:")
+            passphrase = self.passphrase(LibrarySync.set_up(sync.folder), "devices_unlock")
+            if st.button("Keep syncing", type="primary", key="devices_unlock_go", disabled=passphrase is None):
+                self.start(sync, str(sync.folder), passphrase)
+            if st.button("Stop syncing on this PC", key="devices_stop"):
+                sync.use(None)
+                st.rerun()
+            return
+        st.success(f"Syncing with **{sync.library_folder}**, encrypted with its sync passphrase",
+                   icon=":material/sync:")
         result: Synced | None = self.session.get("library_sync_result")
         if result is not None:
             st.caption(("Last sync: " + result.summary()) + (f" From {', '.join(dict.fromkeys(result.merged))}."
@@ -85,6 +121,17 @@ class DevicesTab(Tab):
             sync.use(None)
             self.session.pop("library_sync_result")
             st.rerun()
+        with st.expander("Change the sync passphrase"):
+            st.caption("The other PCs keep syncing as they are. A PC that joins after this uses the new one.")
+            new = self.passphrase(False, "devices_new")
+            if st.button("Change it", key="devices_change", disabled=new is None):
+                try:
+                    sync.change_passphrase(new)
+                except BadLibrary as problem:
+                    st.error(str(problem))
+                else:
+                    self.note("success", "The sync passphrase is changed. Use the new one on the next PC that joins.")
+                    st.rerun()
         devices = sync.devices()
         if devices:
             st.markdown("**PCs syncing here**")
@@ -106,19 +153,31 @@ class DevicesTab(Tab):
     def by_hand(self, sync: LibrarySync) -> None:
         st.subheader("Without a sync folder")
         st.write("Save your library as one file, take it to the other PC (email it to yourself, a USB stick, a "
-                 "chat), and merge it there. Merging the same file twice changes nothing.")
+                 "chat), and merge it there. The file is encrypted with a passphrase you choose, so the email or chat "
+                 "it goes through can't read it. Merging the same file twice changes nothing.")
+        passphrase = st.text_input("Passphrase for the file", type="password", key="devices_file_pass",
+                                   help=f"At least {MIN_PASSPHRASE} characters. You'll type it to merge the file on "
+                                        "the other PC: send it a different way from the file itself.")
+        try:
+            usable = check_passphrase(passphrase) if passphrase else None
+        except BadLibrary as problem:
+            st.caption(f":red[{problem}]")
+            usable = None
 
         def library_file() -> bytes:  # made when the button is clicked, not each time the page is drawn
             with self.stats() as db:
-                return write(db.library(), sync.device)
+                return write(db.library(), sync.device, passphrase=usable)
 
         st.download_button("Save my library file", library_file, file_name=f"R6 match library{SUFFIX}",
-                           mime="application/octet-stream", icon=":material/download:", key="devices_save")
+                           mime="application/octet-stream", icon=":material/download:", key="devices_save",
+                           disabled=usable is None)
         upload = st.file_uploader("Merge a library file", type=[SUFFIX.lstrip(".")], key="devices_upload",
                                   help=f"A {SUFFIX} file saved from the app on another PC.")
+        opening = st.text_input("The file's passphrase", type="password", key="devices_upload_pass") \
+            if upload is not None and sealed_with(upload.getvalue()) == PASSPHRASE else None
         if upload is not None and st.button("Merge it into my stats", key="devices_merge"):
             try:
-                library = read(upload.getvalue())
+                library = read(upload.getvalue(), key=sync.folder_key, passphrase=opening)
             except BadLibrary as problem:
                 st.error(str(problem))
                 return
@@ -134,9 +193,12 @@ class DevicesTab(Tab):
         st.markdown("- The matches you confirmed, with the players you picked in them\n"
                     "- Your notes and video links, match types, stages and leagues\n"
                     "- The teams you built, and everyone's goals")
-        st.caption("Not your replays, settings or team logins. The app only reads and writes the folder: nothing is "
-                   "sent to us or anyone else, and the developers can't see it. Anyone who can open the folder can "
-                   "read the files in it, so keep it to a folder only you, or your team, can open.")
+        st.caption("Not your replays, settings or team logins. Every library file is encrypted (AES-256-GCM, with a "
+                   "key from your passphrase), so the cloud drive, anyone who gets a copy, and the developers see only "
+                   "scrambled bytes, and a file that was changed won't open. The app only reads and writes the "
+                   "folder: nothing is sent to us. The passphrase can't be recovered by anyone: keep it safe. On "
+                   "this PC your stats stay readable to this PC's account, so turn on Windows device encryption "
+                   "(BitLocker) to protect them if the PC is lost.")
 
 
 DevicesTab().run()

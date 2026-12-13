@@ -1,2 +1,3 @@
 streamlit>=1.55  # a page left out of the menu, still a link away (menu.py)
 pillow>=10.1  # the scoreboard image's fonts (Streamlit installs it too)
+cryptography>=42  # AES-256-GCM for library files that leave the PC (library_crypto.py)

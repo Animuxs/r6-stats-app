@@ -16,6 +16,10 @@ and writes that folder: your cloud drive's own app is what carries it between PC
 Share the folder with your teammates and everyone's matches land in one library.
 
 A library file can also be saved and merged by hand (Sync & devices): to email it to yourself, say.
+
+Every library file is encrypted (library_crypto.py), so the cloud drive's company, anyone who finds the folder or a
+copy of a file, and the developers can't read a thing in it. A sync folder has a sync passphrase, chosen on the first
+PC and typed once on each PC that joins; a file saved by hand has a passphrase of its own.
 """
 
 from __future__ import annotations
@@ -34,6 +38,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from library_crypto import (KEY_NAME, BadLibrary, check_passphrase, key_id, lock_key, locked_key_id, new_key, seal,
+                            unlock_key, unseal)
 from stats_db import (MATCH_TABLES, MAX_NOTE, MAX_TYPE, SYNCED, BadNote, StatsDB, clean_vod, default_path,
                       sync_time)
 
@@ -47,24 +53,25 @@ _NEEDED = {"matches": {"match_id", "rounds"}, "match_players": {"match_id", "pla
 _NOT_ONE = "That isn't a library file from R6 Match Stats."
 
 
-class BadLibrary(ValueError):
-    """A library file that can't be merged, and why (in words to show as they are)."""
-
-
-def write(library: dict[str, Any], device: str = "", name: str = "") -> bytes:
-    """A library (StatsDB.library()) as a file's bytes: JSON, compressed, with the PC that wrote it."""
+def write(library: dict[str, Any], device: str = "", name: str = "", *, key: bytes | None = None,
+          passphrase: str | None = None) -> bytes:
+    """A library (StatsDB.library()) as a file's bytes: JSON with the PC that wrote it, compressed, then encrypted
+    with a sync folder's `key` or else `passphrase` (one is needed: a library never leaves the PC readable)."""
     body = {"format": FORMAT, "version": VERSION, "device": device, "name": name, "written": sync_time(), **library}
-    return gzip.compress(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), mtime=0)
+    packed = gzip.compress(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), mtime=0)
+    return seal(packed, key=key, passphrase=passphrase)
 
 
-def read(data: bytes) -> dict[str, Any]:
-    """A library file's contents, checked: everything merging goes by is there and of its kind, so a damaged or
-    made-up file is turned down whole (BadLibrary), never half merged."""
+def read(data: bytes, *, key: bytes | None = None, passphrase: str | None = None) -> dict[str, Any]:
+    """A library file's contents, decrypted with a sync folder's `key` or `passphrase`, and checked: everything
+    merging goes by is there and of its kind, so a damaged or made-up file is turned down whole (BadLibrary), never
+    half merged."""
+    packed = unseal(data, key=key, passphrase=passphrase)
     try:
-        with gzip.GzipFile(fileobj=io.BytesIO(data)) as file:
+        with gzip.GzipFile(fileobj=io.BytesIO(packed)) as file:
             raw = file.read(MAX_BYTES + 1)  # never more than that unpacked, however small the file
-    except (OSError, EOFError):  # not compressed, or cut short (still being copied, say)
-        raise BadLibrary(_NOT_ONE + " (It may still be copying: try again in a moment.)") from None
+    except (OSError, EOFError):  # opened, so it's whole: what was encrypted wasn't a library
+        raise BadLibrary(_NOT_ONE) from None
     if len(raw) > MAX_BYTES:
         raise BadLibrary("That library file is too big to be one.")
     try:
@@ -213,21 +220,79 @@ class LibrarySync:
     def library_folder(self) -> Path | None:
         return self.folder / FOLDER_NAME if self.folder else None
 
-    def use(self, folder: str | Path | None) -> None:
-        """Sync with `folder` from now on (None or "": stop syncing). Raises BadLibrary for a folder that isn't
-        there."""
-        if folder and not str(folder).strip():
-            folder = None
-        if folder:
-            path = Path(str(folder).strip().strip('"')).expanduser()
-            if not path.is_dir():
-                raise BadLibrary(f"There's no folder at {path}. Pick one that's already there, like your OneDrive.")
-            path = path.resolve()
-            if path.name == FOLDER_NAME:  # the library's own folder picked: the one it's in
-                path = path.parent
+    @staticmethod
+    def _where(folder: str | Path) -> Path:
+        """The folder to sync in, from what was picked or typed (the library's own folder means the one it's in)."""
+        path = Path(str(folder).strip().strip('"')).expanduser()
+        if not path.is_dir():
+            raise BadLibrary(f"There's no folder at {path}. Pick one that's already there, like your OneDrive.")
+        path = path.resolve()
+        return path.parent if path.name == FOLDER_NAME else path
+
+    @classmethod
+    def set_up(cls, folder: str | Path) -> bool:
+        """Whether `folder` already has a sync passphrase (another PC synced there first), so joining it takes that
+        passphrase rather than a new one. False for a folder that isn't there."""
+        try:
+            return (cls._where(folder) / FOLDER_NAME / KEY_NAME).is_file()
+        except (BadLibrary, OSError):
+            return False
+
+    def use(self, folder: str | Path | None, passphrase: str | None = None) -> None:
+        """Sync with `folder` from now on, opening its key with `passphrase`, or, for a folder no PC has synced in
+        yet, making its key and locking it with `passphrase` (None or "" folder: stop syncing). Raises BadLibrary
+        for a folder that isn't there or a passphrase that's wrong or too short."""
+        if not folder or not str(folder).strip():
+            self._state.update(folder="", key="", seen={}, written=None)
+            self._save()
+            return
+        path = self._where(folder)
+        locked = path / FOLDER_NAME / KEY_NAME
+        if locked.is_file():
+            key = unlock_key(locked.read_bytes(), passphrase)
+        else:
+            key = new_key()
             (path / FOLDER_NAME).mkdir(exist_ok=True)
-        self._state.update(folder=str(path) if folder else "", seen={}, written=None)
+            _write_atomically(locked, lock_key(key, check_passphrase(passphrase)))
+        self._state.update(folder=str(path), key=key.hex(), seen={}, written=None)
         self._save()
+
+    @property
+    def folder_key(self) -> bytes | None:
+        """The sync folder's key, on this PC once it joined (None before): what opens the folder's files."""
+        try:
+            return bytes.fromhex(self._state.get("key") or "") or None
+        except ValueError:
+            return None
+
+    @property
+    def needs_passphrase(self) -> str:
+        """Why this PC can't sync until the folder's passphrase is entered ("" when it can): it was picked before
+        library files were encrypted, or another PC set the folder up again with a new passphrase."""
+        folder, key = self.library_folder, self.folder_key
+        if folder is None:
+            return ""
+        if key is None:
+            return "Library files are encrypted now. Choose a sync passphrase for this folder (or enter the one " \
+                   "another PC set up) to keep syncing."
+        try:
+            if locked_key_id((folder / KEY_NAME).read_bytes()) != key_id(key):
+                return "The sync folder was set up again on another PC with a new passphrase. Enter it to keep " \
+                       "syncing."
+        except FileNotFoundError:
+            return "The sync folder's key file is gone (removed, or not copied here yet). Enter the sync " \
+                   "passphrase to set it up again."
+        except (OSError, BadLibrary):
+            return ""  # unreadable for now (the drive's still copying it): the sync says so if files don't open
+        return ""
+
+    def change_passphrase(self, passphrase: str) -> None:
+        """Lock the folder's key with a new `passphrase`: the other PCs keep syncing, and a PC that joins next
+        types the new one."""
+        key, folder = self.folder_key, self.library_folder
+        if key is None or folder is None or self.needs_passphrase:
+            raise BadLibrary("Enter the folder's current sync passphrase first.")
+        _write_atomically(folder / KEY_NAME, lock_key(key, passphrase))
 
     @property
     def device(self) -> str:
@@ -273,6 +338,10 @@ class LibrarySync:
         if not folder.is_dir():
             done.problems.append(f"The sync folder isn't there: {folder}. Is its drive connected?")
             return done
+        if self.needs_passphrase:
+            done.problems.append(self.needs_passphrase)
+            return done
+        key = self.folder_key
         seen, now_seen = self._state.get("seen") or {}, {}
         for path in self._files():
             try:
@@ -281,7 +350,7 @@ class LibrarySync:
                 if seen.get(path.name) == stamp:  # merged as it is: nothing to do twice
                     now_seen[path.name] = stamp
                     continue
-                library = read(path.read_bytes())
+                library = read(path.read_bytes(), key=key)
                 done.merge(db, library, library["name"] or path.stem)
                 now_seen[path.name] = stamp
             except (OSError, BadLibrary, sqlite3.Error) as problem:  # tried again next time
@@ -290,7 +359,7 @@ class LibrarySync:
         # so this PC's file always holds all it has
         if any(done.changed.values()) or db.last_change() != self._state.get("written") or not own.is_file():
             written = db.last_change()
-            _write_atomically(own, write(db.library(), self.device, platform.node()[:100]))
+            _write_atomically(own, write(db.library(), self.device, platform.node()[:100], key=key))
             self._state["written"] = written
             done.wrote = True
         try:

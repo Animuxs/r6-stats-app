@@ -1,6 +1,7 @@
 """One library of matches on every PC (library_sync.py, StatsDB.library and merge_library): merging keeps the newest
 of everything, counts nothing twice, never brings back what was removed, and ends the same on every PC in any order;
-a library file that's damaged or made up is turned down whole; a sync folder merges only what changed."""
+a library file that's damaged or made up is turned down whole; a sync folder merges only what changed; and nothing
+that leaves the PC can be read without the sync folder's or the file's passphrase."""
 
 from __future__ import annotations
 
@@ -13,11 +14,31 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+import library_crypto
+from library_crypto import KEY_NAME, new_key, seal, unseal
 from library_sync import (FOLDER_NAME, SUFFIX, BadLibrary, LibrarySync, Synced, read, suggested_folders,
                           sync_on_open, write)
 from sample_data import SAMPLE_MATCH
 from stats_db import StatsDB
 from test_stats_db import small_match
+
+
+KEY = new_key()  # a sync folder's, for files that go between PCs in these tests
+PASSPHRASE = "purple ladder rains tuesday"
+_FAST = unittest.mock.patch.object(library_crypto, "_SCRYPT", (14, 8, 1))  # scrypt's lightest allowed, for speed
+
+
+def setUpModule():
+    _FAST.start()
+
+
+def tearDownModule():
+    _FAST.stop()
+
+
+def unpacked(data: bytes) -> dict:
+    """A library file's JSON, opened with KEY."""
+    return json.loads(gzip.decompress(unseal(data, key=KEY)))
 
 
 def mine(db: StatsDB) -> dict:
@@ -38,8 +59,8 @@ class PCs(unittest.TestCase):
 
     def both_ways(self) -> None:
         """Each PC merges the other's library, as a sync folder has them do."""
-        desk = read(write(self.desk.library()))  # through a file, as it goes between PCs
-        laptop = read(write(self.laptop.library()))
+        desk = read(write(self.desk.library(), key=KEY), key=KEY)  # through a file, as it goes between PCs
+        laptop = read(write(self.laptop.library(), key=KEY), key=KEY)
         self.desk.merge_library(laptop)
         self.laptop.merge_library(desk)
 
@@ -140,22 +161,23 @@ class TestMerging(PCs):
 
 class TestLibraryFiles(PCs):
     def file(self, body: dict) -> bytes:
-        return gzip.compress(json.dumps(body).encode())
+        return seal(gzip.compress(json.dumps(body).encode()), key=KEY)
 
     def test_a_file_that_is_not_a_library_is_turned_down(self):
-        for data in (b"", b"not gzip", gzip.compress(b"not json"), self.file([1]), self.file({"format": "other"}),
+        for data in (b"", b"not gzip", gzip.compress(b"not json"), seal(b"not gzip", key=KEY),
+                     seal(gzip.compress(b"not json"), key=KEY), self.file([1]), self.file({"format": "other"}),
                      self.file({"format": "r6-match-library", "version": "1"})):
             with self.subTest(data=data[:20]), self.assertRaises(BadLibrary):
-                read(data)
+                read(data, key=KEY)
 
     def test_a_newer_version_asks_for_an_update(self):
         with self.assertRaisesRegex(BadLibrary, "newer version"):
-            read(self.file({"format": "r6-match-library", "version": 99}))
+            read(self.file({"format": "r6-match-library", "version": 99}), key=KEY)
 
     def test_a_damaged_or_made_up_library_merges_nothing(self):
         self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
         self.desk.save_note("demo-match-0001", "a note")
-        good = json.loads(gzip.decompress(write(self.desk.library())))
+        good = unpacked(write(self.desk.library(), key=KEY))
         breakages = {
             "a row the wrong length": lambda b: b["match"]["demo-match-0001"]["match_players"][0].pop(),
             "a value that's a list": lambda b: b["match"]["demo-match-0001"]["matches"][0].__setitem__(1, [1]),
@@ -170,11 +192,11 @@ class TestLibraryFiles(PCs):
             body = copy.deepcopy(good)
             breakage(body)
             with self.subTest(what), self.assertRaises(BadLibrary):
-                read(self.file(body))
+                read(self.file(body), key=KEY)
 
     def test_only_this_versions_own_columns_reach_the_database(self):
         self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
-        body = json.loads(gzip.decompress(write(self.desk.library())))
+        body = unpacked(write(self.desk.library(), key=KEY))
         # a column this version doesn't have (from a newer one, or made up to reach the SQL) is left out
         evil = "rating) VALUES (1); DROP TABLE matches; --"
         body["columns"]["match_players"].append(evil)
@@ -183,19 +205,19 @@ class TestLibraryFiles(PCs):
         # and the rows' own match id never decides where they go
         at = body["columns"]["round_players"].index("match_id")
         body["match"]["demo-match-0001"]["round_players"][0][at] = "someone-else"
-        self.laptop.merge_library(read(self.file(body)))
+        self.laptop.merge_library(read(self.file(body), key=KEY))
         self.assertEqual(self.ids(self.laptop), {"demo-match-0001"})
         self.assertEqual({r["match_id"] for r in self.laptop.query("SELECT match_id FROM round_players")},
                          {"demo-match-0001"})
 
     def test_an_older_library_without_a_column_still_merges(self):
         self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
-        body = json.loads(gzip.decompress(write(self.desk.library())))
+        body = unpacked(write(self.desk.library(), key=KEY))
         at = body["columns"]["round_players"].index("clutch_attempt")
         body["columns"]["round_players"].pop(at)
         for row in body["match"]["demo-match-0001"]["round_players"]:
             row.pop(at)
-        self.laptop.merge_library(read(self.file(body)))
+        self.laptop.merge_library(read(self.file(body), key=KEY))
         self.assertEqual(self.laptop.query("SELECT COUNT(*) AS n FROM round_players WHERE clutch_attempt IS NULL")[0]["n"],
                          self.desk.query("SELECT COUNT(*) AS n FROM round_players")[0]["n"])
 
@@ -203,7 +225,7 @@ class TestLibraryFiles(PCs):
         import library_sync
         with unittest.mock.patch.object(library_sync, "MAX_BYTES", 1000):
             with self.assertRaisesRegex(BadLibrary, "too big"):
-                read(gzip.compress(b" " * 5000))
+                read(seal(gzip.compress(b" " * 5000), key=KEY), key=KEY)
 
 
 class TestSyncFolder(PCs):
@@ -213,8 +235,8 @@ class TestSyncFolder(PCs):
         self.cloud.mkdir()
         self.desk_sync = LibrarySync(Path(self.temp.name) / "desk.json")
         self.laptop_sync = LibrarySync(Path(self.temp.name) / "laptop.json")
-        for sync in (self.desk_sync, self.laptop_sync):
-            sync.use(self.cloud)
+        for sync in (self.desk_sync, self.laptop_sync):  # the desk sets the folder up, the laptop joins
+            sync.use(self.cloud, PASSPHRASE)
 
     def test_two_pcs_end_up_with_one_library(self):
         self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
@@ -241,7 +263,7 @@ class TestSyncFolder(PCs):
         self.addCleanup(third.close)
         LibrarySync(Path(self.temp.name) / "third.json").sync(third)  # not set up: nothing
         sync = LibrarySync(Path(self.temp.name) / "third.json")
-        sync.use(self.cloud)
+        sync.use(self.cloud, PASSPHRASE)
         sync.sync(third)
         self.assertEqual(self.ids(third), {"demo-match-0001", "match-1"})
 
@@ -274,7 +296,7 @@ class TestSyncFolder(PCs):
                          "Already up to date.")
         with self.assertRaisesRegex(BadLibrary, "no folder"):
             self.desk_sync.use(Path(self.temp.name) / "missing")
-        self.desk_sync.use(self.cloud / FOLDER_NAME)  # the library's own folder picked: the one it's in
+        self.desk_sync.use(self.cloud / FOLDER_NAME, PASSPHRASE)  # the library's own folder: the one it's in
         self.assertEqual(self.desk_sync.folder, self.cloud.resolve())
         (self.cloud / FOLDER_NAME).rename(self.cloud / "moved")
         self.assertIn("isn't there", self.desk_sync.sync(self.desk).problems[0])
@@ -302,6 +324,127 @@ class TestSyncFolder(PCs):
             session.pop("library_sync_result")
             sync_on_open(session)  # once a session
         self.assertNotIn("library_sync_result", session)
+
+
+class TestEncryption(PCs):
+    """Nothing that leaves the PC is readable: not by the cloud drive, someone with a copy, or the developers."""
+
+    def setUp(self):
+        super().setUp()
+        self.cloud = Path(self.temp.name) / "OneDrive"
+        self.cloud.mkdir()
+        self.desk_sync = LibrarySync(Path(self.temp.name) / "desk.json")
+        self.desk_sync.use(self.cloud, PASSPHRASE)
+        self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH, players=["Kanto", "Sens"])
+        self.desk.save_note("demo-match-0001", "Too passive on B", "youtu.be/abc")
+        self.desk.save_roster("Varsity", ["Kanto", "Sens"])
+        self.desk.save_goal("Kanto", "kd", 1.2)
+        self.desk_sync.sync(self.desk)
+
+    def join(self, name: str, passphrase: str = PASSPHRASE) -> LibrarySync:
+        sync = LibrarySync(Path(self.temp.name) / f"{name}.json")
+        sync.use(self.cloud, passphrase)
+        return sync
+
+    def test_nothing_in_the_folder_can_be_read(self):
+        folder = self.cloud / FOLDER_NAME
+        self.assertEqual({p.suffix for p in folder.iterdir()}, {SUFFIX, ".key"})
+        for path in folder.iterdir():
+            data = path.read_bytes()
+            for secret in (b"Kanto", b"Sens", b"Varsity", b"passive", b"youtu", b"demo-match",
+                           PASSPHRASE.encode(), KEY, bytes.fromhex(self.desk_sync._state["key"])):
+                self.assertNotIn(secret, data, path.name)
+            if path.suffix == SUFFIX:
+                with self.assertRaises(OSError):
+                    gzip.decompress(data)  # not a readable library with the encryption taken off by accident
+
+    def test_a_pc_joins_with_the_passphrase_and_only_with_it(self):
+        with self.assertRaisesRegex(BadLibrary, "doesn't open this sync folder"):
+            self.join("thief", "a wrong guess of a passphrase")
+        self.assertIsNone(LibrarySync(Path(self.temp.name) / "thief.json").folder)
+        laptop_sync = self.join("laptop")
+        laptop_sync.sync(self.laptop)
+        self.assertEqual(self.laptop.players_by_match(), {"demo-match-0001": ["Kanto", "Sens"]})
+        self.assertEqual(self.laptop.notes(), self.desk.notes())
+
+    def test_a_new_folder_needs_a_long_enough_passphrase(self):
+        other = Path(self.temp.name) / "Dropbox"
+        other.mkdir()
+        sync = LibrarySync(Path(self.temp.name) / "short.json")
+        self.assertFalse(LibrarySync.set_up(other))
+        for passphrase in (None, "", "short", " " * 20):
+            with self.subTest(passphrase=passphrase), self.assertRaisesRegex(BadLibrary, "at least 12"):
+                sync.use(other, passphrase)
+        self.assertFalse((other / FOLDER_NAME / KEY_NAME).exists())
+        self.assertTrue(LibrarySync.set_up(self.cloud))
+        self.assertTrue(LibrarySync.set_up(self.cloud / FOLDER_NAME))
+
+    def test_a_new_passphrase_keeps_the_other_pcs_syncing(self):
+        laptop_sync = self.join("laptop")
+        self.desk_sync.change_passphrase("a whole new passphrase here")
+        self.desk.save_note("demo-match-0001", "Rotate earlier")
+        self.desk_sync.sync(self.desk)
+        laptop_sync.sync(self.laptop)  # the same key, so the laptop needn't do anything
+        self.assertEqual(self.laptop.notes()["demo-match-0001"]["note"], "Rotate earlier")
+        with self.assertRaises(BadLibrary):
+            self.join("third")  # the old passphrase opens nothing now
+        self.assertEqual(self.join("third", "a whole new passphrase here").needs_passphrase, "")
+
+    def test_a_folder_set_up_again_asks_for_its_new_passphrase(self):
+        laptop_sync = self.join("laptop")
+        (self.cloud / FOLDER_NAME / KEY_NAME).unlink()  # someone starts the folder again with another key
+        self.assertIn("key file is gone", laptop_sync.needs_passphrase)
+        self.join("third", "another passphrase entirely")
+        self.assertIn("new passphrase", laptop_sync.needs_passphrase)
+        result = laptop_sync.sync(self.laptop)
+        self.assertEqual((result.wrote, result.merged), (False, []))  # nothing written with the old key
+        self.assertIn("new passphrase", result.problems[0])
+        laptop_sync.use(self.cloud, "another passphrase entirely")
+        self.assertEqual(laptop_sync.needs_passphrase, "")
+
+    def test_a_folder_picked_before_encryption_asks_for_a_passphrase(self):
+        state = Path(self.temp.name) / "old.json"
+        state.write_text(json.dumps({"folder": str(self.cloud), "device": "OLD-PC-0123abcd"}))
+        old = LibrarySync(state)
+        self.assertIn("encrypted now", old.needs_passphrase)
+        self.assertIn("encrypted now", old.sync(self.laptop).problems[0])
+        old.use(old.folder, PASSPHRASE)
+        old.sync(self.laptop)
+        self.assertEqual(self.ids(self.laptop), {"demo-match-0001"})
+
+    def test_a_changed_file_is_turned_down_whole(self):
+        own = self.desk_sync.own_file()
+        data = bytearray(own.read_bytes())
+        data[len(data) // 2] ^= 1
+        own.write_bytes(bytes(data))
+        result = self.join("laptop").sync(self.laptop)
+        self.assertIn("changed", result.problems[0])
+        self.assertEqual(self.ids(self.laptop), set())
+
+    def test_a_file_saved_by_hand_opens_with_its_own_passphrase_only(self):
+        made = write(self.desk.library(), passphrase="for the laptop only")
+        self.assertNotIn(b"Kanto", made)
+        with self.assertRaisesRegex(BadLibrary, "locked with a passphrase"):
+            read(made)
+        with self.assertRaisesRegex(BadLibrary, "doesn't open"):
+            read(made, passphrase="not the one at all")
+        with self.assertRaisesRegex(BadLibrary, "at least 12"):
+            write(self.desk.library(), passphrase="short")
+        self.assertIn("demo-match-0001", read(made, passphrase=" for the laptop only ")["match"])
+        # a sync folder's file opens only with that folder's key
+        with self.assertRaisesRegex(BadLibrary, "another sync folder"):
+            read(self.desk_sync.own_file().read_bytes(), key=new_key())
+        with self.assertRaisesRegex(BadLibrary, "isn't an encrypted library"):
+            read(gzip.compress(json.dumps({"format": "r6-match-library"}).encode()))
+
+    def test_a_made_up_file_cant_ask_for_a_huge_passphrase_setting(self):
+        good = write(self.desk.library(), passphrase="for the laptop only")
+        made = bytearray(good)
+        made[len(library_crypto.MAGIC) + 2] = 30  # 2^30 rounds of scrypt: gigabytes of memory
+        with self.assertRaisesRegex(BadLibrary, "setting"):
+            read(bytes(made), passphrase="for the laptop only")
+        with self.assertRaisesRegex(BadLibrary, "incomplete"):
+            read(good[:30], passphrase="for the laptop only")
 
 
 class TestSummary(unittest.TestCase):

@@ -21,7 +21,7 @@ APP_FILES = ["app.py", "report.py", "dock.py", "ask.py", "history.py", "operator
              "desktop_settings.py", "team_accounts.py", "team_runtime.py", "team_hub.py", "map_pool.py", "scoreboard_image.py",
              "assistant.py", "assistant_knowledge.py", "assistant_tasks.py", "assistant_ui.py", "question_reports.py",
              "charts.py", "chart_engine.py", "chart_view.py", "players.py", "player_profile.py", "recap.py", "scouting.py", "team_finder.py", "parse_cache.py",
-             "replay.py", "heatmaps.py", "replay_view.py", "replay_header.py", "spreadsheet.py", "table_export.py", "export.py", "season_export.py", "menu.py", "display.py", "privacy.py", "connections.py", "devices.py", "library_sync.py",
+             "replay.py", "heatmaps.py", "replay_view.py", "replay_header.py", "spreadsheet.py", "table_export.py", "export.py", "season_export.py", "menu.py", "display.py", "privacy.py", "connections.py", "devices.py", "library_sync.py", "library_crypto.py",
              "display_settings.py", "icon.png"]
 datas = [(str(ROOT / "scripts" / name), "scripts") for name in APP_FILES]
 # the replay viewer (the Replays pages): its script, and the maps' floor images and callouts
@@ -41,7 +41,8 @@ hiddenimports = (
     # the app window (pywebview ships its own PyInstaller hook for its data files)
     + ["webview.platforms.winforms", "webview.platforms.edgechromium", "clr",
        "PIL.ImageGrab",  # the launcher's smoke test screenshot
-       "PIL.ImageDraw", "PIL.ImageFont"]  # the Dashboard's scoreboard image (scripts/scoreboard_image.py)
+       "PIL.ImageDraw", "PIL.ImageFont",  # the Dashboard's scoreboard image (scripts/scoreboard_image.py)
+       "cryptography.hazmat.primitives.ciphers.aead"]  # library files' encryption (scripts/library_crypto.py)
     # standard library modules the app files use, which PyInstaller can't see in plain files
     # (scripts/test_app.py checks this list against their imports)
     + ["abc", "ast", "base64", "calendar", "collections", "collections.abc", "concurrent.futures", "contextlib", "copy", "csv", "dataclasses", "datetime",

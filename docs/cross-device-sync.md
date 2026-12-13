@@ -20,7 +20,18 @@ other affiliation is needed. Their data stays theirs: the developers can't read 
   - exact ties go to the copy with more players, then the larger value;
   - merges are idempotent and order-free, so every PC that merged the same libraries ends up
     the same.
-- **Library files** (`.r6library`) are compressed JSON.
+- **Library files** (`.r6library`) are compressed JSON, then encrypted (`scripts/library_crypto.py`):
+  - AES-256-GCM, with the header and nonce as associated data, so a changed or truncated file is
+    turned down before any of it is parsed.
+  - A sync folder's files use the folder key: 32 random bytes, kept in `library.key` locked with
+    the sync passphrase (scrypt n=2^17, r=8, p=1, then AES-256-GCM). Each PC asks for the
+    passphrase once and keeps the key in its own settings. Changing the passphrase locks the same
+    key again, so other PCs don't notice; setting the folder up again makes a new key, and PCs
+    with the old one ask for the new passphrase.
+  - A file saved by hand is locked with a passphrase of its own (scrypt with a random salt).
+  - The scrypt settings a file asks for are checked against fixed limits before any work, so a
+    made-up file can't make the app use huge amounts of memory.
+  - Plain library files aren't read any more.
   - Reading one checks everything: its size unpacked, every field's type and length, video
     links, and that each row matches its columns.
   - A damaged or made-up file is turned down whole.
@@ -68,13 +79,13 @@ must follow the same rules:
   could perform.
 - The sign-in name can be any email or a plain username. There's no verification email to send,
   so no email service is needed and no address is ever contacted.
-- It needs a vetted crypto library (such as `cryptography`) bundled in the Windows app, and a
+- The vetted crypto library is already in (`cryptography`, used by `library_crypto.py`). It needs a
   free-tier host with a per-account size limit. Libraries are about 1–2 MB compressed for a busy
   season.
 
 The sync folder already meets the goal without any of that, so it ships first. A hosted account
-can reuse the same library format and merge, uploading the encrypted `.r6library` bytes where the
-folder would hold them.
+can reuse the same library format and merge, uploading the already encrypted `.r6library` bytes and
+the locked `library.key` where the folder would hold them: the server would never see the key.
 
 ## Limits
 

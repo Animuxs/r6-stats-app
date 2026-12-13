@@ -241,9 +241,10 @@ GUIDE: list[Topic] = [
           "**Sync & devices** keeps one collection of matches on every PC you use the app on. Pick a folder they "
           "can all reach (in OneDrive, Google Drive, Dropbox or iCloud, with any email or account you have, a "
           "network folder or a USB stick) and each PC merges the others' matches, notes, match types, teams and "
-          "goals into its own: nothing is counted twice, and nothing you removed comes back. There's no account "
-          "to make with us, and nothing goes to us. No folder? Save your library as a file and merge it on the "
-          "other PC.",
+          "goals into its own: nothing is counted twice, and nothing you removed comes back. Every file it writes is encrypted with "
+          "a sync passphrase only you know, so your cloud drive can't read it, and neither can we. There's no "
+          "account to make with us, and nothing goes to us. No folder? Save your library as a file, locked with a "
+          "passphrase, and merge it on the other PC.",
           "devices", ("Is my data private?",)),
     Topic("about", "About R6 Match Stats",
           ("who made this", "who made the app", "who makes this", "who built this", "who built the app",

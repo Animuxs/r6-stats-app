@@ -25,6 +25,7 @@ import app_info
 import necc_data
 import parser as replay_parser
 import season_stats
+import library_crypto
 from library_sync import FOLDER_NAME, LibrarySync, read
 from menu import MENU
 from sample_data import SAMPLE_MATCH
@@ -606,9 +607,12 @@ class TestSyncPage(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.cloud = Path(tempfile.mkdtemp(dir=_DB_FOLDER))
-        # the laptop: a match of its own, already synced to the folder
+        fast = mock.patch.object(library_crypto, "_SCRYPT", (14, 8, 1))  # scrypt's lightest allowed, for speed
+        fast.start()
+        self.addCleanup(fast.stop)
+        # the laptop: a match of its own, already synced to the folder it set up with a sync passphrase
         laptop_sync = LibrarySync(self.cloud.parent / f"{self.cloud.name}-laptop.json")
-        laptop_sync.use(self.cloud)
+        laptop_sync.use(self.cloud, "purple ladder rains tuesday")
         with StatsDB(":memory:") as laptop:
             laptop.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH, players=["Kanto"])
             laptop_sync.sync(laptop)
@@ -621,16 +625,24 @@ class TestSyncPage(unittest.TestCase):
         at.switch_page("devices.py").run()
         self.assertFalse(at.exception)
         at.text_input(key="devices_typed").set_value(str(self.cloud)).run()
+        self.assertTrue(at.button(key="devices_use").disabled)  # the folder's passphrase first
+        at.text_input(key="devices_pass").set_value("not the right passphrase").run()
+        at.button(key="devices_use").click().run()
+        self.assertTrue(any("doesn't open this sync folder" in e.value for e in at.error))
+        at.text_input(key="devices_pass").set_value("purple ladder rains tuesday").run()
         at.button(key="devices_use").click().run()
         self.assertFalse(at.exception)
         self.assertTrue(any("Synced. 1 match added or updated" in s.value for s in at.success))
         with StatsDB(self.db) as db:
             self.assertEqual(db.players_by_match(), {"demo-match-0001": ["Kanto"]})
-        files = sorted(p.name for p in (self.cloud / FOLDER_NAME).iterdir())
+        files = sorted(p.name for p in (self.cloud / FOLDER_NAME).iterdir() if p.suffix == ".r6library")
         self.assertEqual(len(files), 2)  # the laptop's, and now this PC's
         self.assertIn("(this one)", " ".join(table_index(at)))
-        made = downloads(at)
-        self.assertIn("demo-match-0001", json.dumps(read(made["R6 match library.r6library"])["match"]))
+        self.assertTrue(at.get("download_button")[0].proto.disabled)  # a file by hand needs its own passphrase
+        at.text_input(key="devices_file_pass").set_value("for the laptop only").run()
+        made = downloads(at)["R6 match library.r6library"]
+        self.assertNotIn(b"demo-match-0001", made)
+        self.assertIn("demo-match-0001", json.dumps(read(made, passphrase="for the laptop only")["match"]))
         # the next time the app opens, it syncs on its own: nothing new, nothing written again
         at = run_app()
         at.switch_page("devices.py").run()
@@ -638,6 +650,21 @@ class TestSyncPage(unittest.TestCase):
         at.button(key="devices_stop").click().run()
         self.assertFalse(at.exception)
         self.assertIsNotNone(at.text_input(key="devices_typed"))
+
+    def test_a_new_folder_takes_a_passphrase_typed_twice(self):
+        other = Path(tempfile.mkdtemp(dir=_DB_FOLDER))
+        at = run_app()
+        at.switch_page("devices.py").run()
+        at.text_input(key="devices_typed").set_value(str(other)).run()
+        at.text_input(key="devices_pass").set_value("a new sync passphrase").run()
+        at.text_input(key="devices_pass_again").set_value("a new sync passphrase?").run()
+        self.assertTrue(any("don't match" in c.value for c in at.caption))
+        self.assertTrue(at.button(key="devices_use").disabled)
+        at.text_input(key="devices_pass_again").set_value("a new sync passphrase").run()
+        at.button(key="devices_use").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue((other / FOLDER_NAME / library_crypto.KEY_NAME).is_file())
+        self.assertTrue(any("encrypted with its sync passphrase" in s.value for s in at.success))
 
     def test_not_on_the_website_or_in_the_demo(self):
         at = run_app(local_visitor=False)
