@@ -254,8 +254,7 @@ class BoardTab(Tab):
         """A panel's team and its players: the one it names, else yours (the one picked on Team Analytics or League
         & Team, or the first you saved)."""
         teams = vocab.rosters
-        names = [about] if about else [self.session.team_choice, self.session.competition["team"], *teams]
-        name = next((n for n in names if n in teams), "")
+        name = (about if about in teams else "") if about else self.session.your_team(teams)
         return name or about, [vocab.players.get(p, p) for p in teams.get(name, [])]
 
     def draw_maps(self, panel: dict, vocab: Vocab, db) -> None:

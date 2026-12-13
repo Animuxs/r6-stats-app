@@ -429,6 +429,11 @@ class TestDemoSeason(unittest.TestCase):
         self.assertIn("Excel workbook (.xlsx)", [b.proto.label for b in at.get("download_button")])
         message = next(c.value for c in at.code if c.value.startswith("**Scouting Metro Tech**\n2 meetings"))
         self.assertIn("**Maps**\n```", message)
+        # ...and the map veto, from the demo team's map pool
+        self.assertIn("**Map veto**", [m.value for m in at.markdown])
+        advice = next(m.value for m in at.markdown if m.value.startswith("Pick "))
+        self.assertIn(advice, message)
+        self.assertIn("**Map veto**\n```", message)
 
     def test_a_link_opens_the_demo(self):
         with mock.patch.object(app_info, "is_loopback", return_value=True):

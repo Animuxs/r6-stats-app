@@ -98,11 +98,16 @@ class MatchdayTab(Tab):
                 self.session.set("scout_opponent", choices[0])
             picked = st.selectbox("Opponent", choices, key="scout_opponent",
                                   help="Your next opponents first, then every team you've played, from your replays.")
-            report = scout(db, picked)
+            rosters = db.rosters()
+            team = self.session.your_team(rosters)
+            players = rosters.get(team) or ([db.me()] if db.me() else [])
+            report = scout(db, picked, team=players)
         st.markdown(md(report.headline))
+        if report.sheets():
+            self.share(report)
+        self.veto(report, team, len(players))
         if not report.meetings:
             return
-        self.share(report)
         games, maps = st.columns([3, 2])
         games.caption("Every meeting, newest first")
         games.dataframe(report.meetings, hide_index=True)
@@ -119,6 +124,23 @@ class MatchdayTab(Tab):
             theirs.info("None yet: track their players too when you add a match against them.", icon=":material/info:")
 
     @staticmethod
+    def veto(report: Scout, team: str, players: int) -> None:
+        """The map veto plan: the map to pick and the one to ban, and every map of your pool, best first."""
+        if not report.veto:
+            return
+        st.markdown("**Map veto**")
+        if report.veto_advice:
+            st.markdown(md(report.veto_advice))
+        percent = {c: st.column_config.ProgressColumn(c, format="%d%%", min_value=0, max_value=100)
+                   for c in ("Rounds won %", "Attack %", "Defense %")}
+        st.dataframe(report.veto, hide_index=True, column_config=percent)
+        need = min(3, players)  # as scouting.scout counts a team's matches
+        whose = (f"{md(team)}'s matches" + (f", with {need} or more of them on one side" if need > 1 else "")
+                 if team else "your matches")
+        st.caption(f"From {whose}. **Vs them** is your record against {md(report.opponent)} on that map. A map "
+                   "played once or twice says little, so check **Maps** before you ban.")
+
+    @staticmethod
     def share(report: Scout) -> None:
         """The report out to the team: every table in one workbook, or the gist pasted into Discord."""
         menu = st.popover("Share this report", icon=":material/ios_share:", help="Excel, Google Sheets or Discord")
@@ -128,7 +150,8 @@ class MatchdayTab(Tab):
                              width="stretch", key="scout_xlsx", on_click="ignore",
                              help="A sheet for each table, for Excel, Google Sheets (File > Import), LibreOffice and Numbers")
         menu.caption("**Paste into Discord** or a team chat: copy this (the icon at its corner).")
-        menu.code(chat_message(f"**Scouting {report.opponent}**\n{report.headline}", sheets), language=None, height=160)
+        words = "\n".join(filter(None, [f"**Scouting {report.opponent}**", report.headline, report.veto_advice]))
+        menu.code(chat_message(words, sheets), language=None, height=160)
 
 
 MatchdayTab().run()

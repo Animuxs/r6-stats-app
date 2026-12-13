@@ -202,6 +202,8 @@ class TestMoreAnswers(unittest.TestCase):
     def test_ban_or_pick_a_map(self):
         self.assertTrue(self.text("which map should we ban").startswith("Ban **Kafe Dostoyevsky**"))
         self.assertTrue(self.text("which map should we pick").startswith("Pick **Bank**"))
+        self.assertIn("matchday", [page for page, _ in answer_anything("which map should we ban", self.db).links])
+        self.assertTrue(answer_anything("how does the map veto work", self.db).text.startswith("**Match day**"))
 
     def test_when_i_play_best(self):
         self.assertIn("Evening", self.text("do I play better in the evening"))

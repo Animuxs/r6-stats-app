@@ -765,7 +765,8 @@ def _ban(question: str, db: StatsDB, vocab: Vocab) -> Reply:
                  f"there. Strongest map for {who}: {best['map']} ({fmt(best['round_win'], 'pct')}); weakest: "
                  f"{worst['map']} ({fmt(worst['round_win'], 'pct')}). Only maps played at least twice count.",
                  "stats", rows=rows, columns=list(rows[0]) if rows else [],
-                 links=[("teams", "Map pool on Team Analytics")], suggestions=["Heatmap of win rate by map and side"])
+                 links=[("teams", "Map pool on Team Analytics"), ("matchday", "Map veto for your next opponent")],
+                 suggestions=["Heatmap of win rate by map and side"])
 
 
 _PARTS_OF_DAY = [("Morning", 5, 12), ("Afternoon", 12, 17), ("Evening", 17, 22), ("Late night", 22, 29)]

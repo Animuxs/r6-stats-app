@@ -4,6 +4,10 @@ scouting.py
 A scouting report on a team you've played, for Match day: every meeting, the maps you played them on, who on
 your side does best against them and the players of theirs your stats have. Opponents are found by the name
 the replays give them (ask_engine.OPPONENT_SQL: trimmed, never Ranked's "ENEMY TEAM"), from your side.
+
+Given your team, it plans the map veto too: every map of your pool (map_pool.py), best first, with your record
+against them on it, and the map to pick and the one to ban (map_pool.veto_hint). That needs no meeting, so a team
+you've never played gets one.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ask_engine import METRICS, OPPONENT_SQL, rate
+from map_pool import UNKNOWN_MAP, map_pool, veto_hint
 from stats_db import StatsDB, nice_day
 
 
@@ -23,6 +28,8 @@ class Scout:
     maps: list[dict[str, Any]] = field(default_factory=list)      # most played first
     ours: list[dict[str, Any]] = field(default_factory=list)      # your side's players against them, best EPS first
     theirs: list[dict[str, Any]] = field(default_factory=list)    # their players your stats have, best EPS first
+    veto: list[dict[str, Any]] = field(default_factory=list)      # your map pool, best share of rounds won first
+    pick_ban: tuple[dict[str, Any], dict[str, Any]] | None = None  # map_pool.veto_hint: (your best, your worst)
 
     @property
     def headline(self) -> str:
@@ -36,10 +43,19 @@ class Scout:
         return (f"{played} meeting{'s' if played != 1 else ''} with {self.opponent}: {result}. "
                 f"Last{when}: {last['Result'].lower()} {last['Score']} on {last['Map']}.")
 
+    @property
+    def veto_advice(self) -> str:
+        """The map to pick and the one to ban, from your share of rounds won on each ("" with too little to go on)."""
+        if not self.pick_ban:
+            return ""
+        best, worst = self.pick_ban
+        return (f"Pick {best['map']}: {best['round_win']:.0f}% of rounds won over {best['maps']} maps. "
+                f"Ban {worst['map']}: {worst['round_win']:.0f}% over {worst['maps']} maps.")
+
     def sheets(self) -> dict[str, list[dict[str, Any]]]:
-        """The report's tables, by name, to send to the team: the maps first, then the players, then every
-        meeting; a table with nothing in it is left out."""
-        tables = {"Maps": self.maps, "Their players": self.theirs, "Your players": self.ours,
+        """The report's tables, by name, to send to the team: the maps first (the veto plan, then the meetings'
+        maps), then the players, then every meeting; a table with nothing in it is left out."""
+        tables = {"Map veto": self.veto, "Maps": self.maps, "Their players": self.theirs, "Your players": self.ours,
                   "Meetings": self.meetings}
         return {name: rows for name, rows in tables.items() if rows}
 
@@ -84,8 +100,24 @@ def meetings(db: StatsDB, opponent: str, before: str | None = None, leave_out: s
     return [r for r in rows if same_team(r["name"], opponent)]
 
 
-def scout(db: StatsDB, opponent: str, before: str | None = None, leave_out: str | None = None) -> Scout:
-    """The scouting report on `opponent` (any spelling), from the matches you played against them (see meetings)."""
+def _veto(pool: list[dict[str, Any]], maps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each map of your pool, the best share of rounds won first: your record and rounds won on it, on each side,
+    and your record against this opponent there."""
+    against = {m["Map"]: m for m in maps}
+    whole = lambda value: None if value is None else round(value)  # noqa: E731
+    rows = [{"Map": p["map"], "Maps": p["maps"], "W–L": f"{p['maps_won']}–{p['maps_lost']}",
+             "Rounds won %": whole(p["round_win"]), "Attack %": whole(p["attack_win"]),
+             "Defense %": whole(p["defense_win"]),
+             "Vs them": f"{m['Won']}–{m['Lost']}" if (m := against.get(p["map"])) else "—"}
+            for p in sorted(pool, key=lambda p: (p["round_win"] is None, -(p["round_win"] or 0), -p["maps"], p["map"]))
+            if p["map"] != UNKNOWN_MAP]
+    return rows
+
+
+def scout(db: StatsDB, opponent: str, before: str | None = None, leave_out: str | None = None,
+          team: list[str] | None = None) -> Scout:
+    """The scouting report on `opponent` (any spelling), from the matches you played against them (see meetings);
+    with `team` (its players, or just you), the map veto plan from its map pool as well."""
     report = Scout(opponent.strip())
     games = meetings(db, opponent, before, leave_out)
     me = (db.me() or "").casefold()
@@ -106,4 +138,7 @@ def scout(db: StatsDB, opponent: str, before: str | None = None, leave_out: str 
     ids = [g["match_id"] for g in games]
     report.ours = _players(db, ids, me, same_side=True)
     report.theirs = _players(db, ids, me, same_side=False)
+    if team:
+        pool = map_pool(db, team, min(3, len(team)))  # 3 of a roster on one side make it the team's match (as Team board)
+        report.veto, report.pick_ban = _veto(pool, report.maps), veto_hint(pool)
     return report

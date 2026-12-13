@@ -129,10 +129,12 @@ GUIDE: list[Topic] = [
           "operators", ("Which operators do I play most?", "My best operators")),
     Topic("matchday", "Match day",
           ("match day", "matchday", "upcoming match", "upcoming matches", "schedule", "availability", "plan a match",
-           "fixture", "next match", "next opponent", "scout", "scouting", "scouting report"),
+           "fixture", "next match", "next opponent", "scout", "scouting", "scouting report", "map veto",
+           "veto plan", "plan the veto", "pick and ban", "picks and bans"),
           "**Match day** is for planning: add upcoming matches, track who's available and keep preparation "
           "notes. **Scout an opponent** there shows every meeting with a team you've played, the maps, who on your "
-          "side does best against them and their players your stats have; **Share this report** sends it to the "
+          "side does best against them and their players your stats have, and a **Map veto**: the map to pick and "
+          "the one to ban, from your team's map pool. **Share this report** sends it to the "
           "team as a workbook or one Discord message. The panel on the right of every page shows what's next, "
           "with your record against each opponent.",
           "matchday"),

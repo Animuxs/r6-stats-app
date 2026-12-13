@@ -44,6 +44,26 @@ class TestDemoSeason(unittest.TestCase):
         self.assertEqual(list(sheets), ["Maps", "Your players", "Meetings"])  # no players of theirs: left out
         self.assertIs(sheets["Meetings"], report.meetings)
 
+    def test_the_map_veto(self):
+        team = self.db.rosters()[demo_season.TEAM]
+        report = scouting.scout(self.db, "Metro Tech", team=team)
+        self.assertEqual(list(report.sheets())[:2], ["Map veto", "Maps"])  # the plan first
+        won = [m["Rounds won %"] for m in report.veto]
+        self.assertEqual(won, sorted(won, reverse=True))  # your best map first
+        best, worst = report.pick_ban
+        self.assertEqual((report.veto[0]["Map"], report.veto[-1]["Map"]), (best["map"], worst["map"]))
+        self.assertTrue(report.veto_advice.startswith(f"Pick {best['map']}: "))
+        self.assertIn(f"Ban {worst['map']}: ", report.veto_advice)
+        against = {m["Map"]: f"{m['Won']}–{m['Lost']}" for m in report.maps}
+        for row in report.veto:  # your record against them, on the maps you've met them on
+            self.assertEqual(row["Vs them"], against.get(row["Map"], "—"))
+        self.assertEqual(scouting.scout(self.db, "Metro Tech").veto, [])  # only when it's asked for
+        never = scouting.scout(self.db, "Nobody FC", team=team)  # no meetings needed
+        self.assertEqual(never.meetings, [])
+        self.assertEqual([r["Map"] for r in never.veto], [r["Map"] for r in report.veto])
+        self.assertTrue(all(r["Vs them"] == "—" for r in never.veto))
+        self.assertEqual(list(never.sheets()), ["Map veto"])
+
     def test_a_team_never_played(self):
         report = scouting.scout(self.db, "Nobody FC")
         self.assertEqual((report.meetings, report.maps, report.ours, report.theirs), ([], [], [], []))
