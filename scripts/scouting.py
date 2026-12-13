@@ -105,13 +105,12 @@ def _veto(pool: list[dict[str, Any]], maps: list[dict[str, Any]]) -> list[dict[s
     and your record against this opponent there."""
     against = {m["Map"]: m for m in maps}
     whole = lambda value: None if value is None else round(value)  # noqa: E731
-    rows = [{"Map": p["map"], "Maps": p["maps"], "W–L": f"{p['maps_won']}–{p['maps_lost']}",
+    return [{"Map": p["map"], "Maps": p["maps"], "W–L": f"{p['maps_won']}–{p['maps_lost']}",
              "Rounds won %": whole(p["round_win"]), "Attack %": whole(p["attack_win"]),
              "Defense %": whole(p["defense_win"]),
              "Vs them": f"{m['Won']}–{m['Lost']}" if (m := against.get(p["map"])) else "—"}
             for p in sorted(pool, key=lambda p: (p["round_win"] is None, -(p["round_win"] or 0), -p["maps"], p["map"]))
             if p["map"] != UNKNOWN_MAP]
-    return rows
 
 
 def scout(db: StatsDB, opponent: str, before: str | None = None, leave_out: str | None = None,
