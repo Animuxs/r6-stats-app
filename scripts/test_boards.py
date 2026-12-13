@@ -136,6 +136,13 @@ class TestTheTeamBoardPage(unittest.TestCase):
         self.assertEqual([p["kind"] for p in self.saved()[0]["panels"]], list(boards.KINDS))
         self.assertIn(r"Hold \*B\* \<b\>first\</b\>", [m.value for m in at.markdown])  # shown as typed
 
+    def test_the_demo_match_prep_board_plans_the_veto(self):
+        at = self.open(SITUATIONS[2])  # the demo season: Match prep opens first, on its next opponent
+        self.assertFalse(problems(at))
+        veto = [m.value for m in at.markdown if m.value.startswith("**Map veto:** Pick ")]
+        self.assertEqual(len(veto), 1)
+        self.assertIn(" Ban ", veto[0])
+
     def test_panels_about_what_this_season_does_not_have(self):
         """A teammate's board names their team, players and opponents: each panel says so."""
         theirs = boards.from_template("Empty board")

@@ -286,8 +286,11 @@ class BoardTab(Tab):
             st.caption("No match is planned yet. Add your next one and its opponent shows up here.")
             st.page_link("matchday.py", label="Plan a match", icon=":material/event:")
             return
-        report = scout(db, opponent)
+        _, players = self.team("", vocab)
+        report = scout(db, opponent, team=players or ([db.me()] if db.me() else []))
         st.markdown(md(report.headline))
+        if report.veto_advice:
+            st.markdown(f"**Map veto:** {md(report.veto_advice)}")
         if report.meetings:
             maps, players = st.columns(2)
             maps.caption("Maps you've played them on")
