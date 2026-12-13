@@ -43,7 +43,7 @@ class TeamHubTests(unittest.TestCase):
 
     def test_sign_in_and_sign_out_clear_the_old_identity(self):
         app = self.app().switch_page('team_hub.py').run()
-        next(i for i in app.text_input if i.label == 'School email').set_value('coach@school.edu')
+        next(i for i in app.text_input if i.label == 'Team email' and i.key == 'team_login_email').set_value('coach@school.edu')
         next(i for i in app.text_input if i.label == 'Team password').set_value('shared long password')
         next(b for b in app.button if b.label == 'Sign in to team').click().run()
         self.assertFalse(app.exception)
@@ -121,7 +121,7 @@ class TeamHubTests(unittest.TestCase):
 
     def test_account_creation_and_recovery_code_dismissal(self):
         app = self.app().switch_page('team_hub.py').run()
-        values = {'Team name': 'New School Team', 'School email ending in .edu': 'new@school.edu',
+        values = {'Team name': 'New School Team', 'Team email (any address)': 'captain@gmail.com',
                   'Choose a shared password': 'new shared password', 'Repeat shared password': 'new shared password'}
         for item in app.text_input:
             if item.label in values:
@@ -134,13 +134,13 @@ class TeamHubTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertNotIn('team_new_recovery', app.session_state)
         self.assertEqual(next(i for i in app.text_input if i.label == 'Choose a shared password').value, '')
-        self.assertTrue(self.store.login('new@school.edu', 'new shared password'))
+        self.assertTrue(self.store.login('captain@gmail.com', 'new shared password'))
 
     def test_password_recovery_form_rotates_code_and_revokes_previous_login(self):
         original = self.store.create('recover@school.edu', 'old shared password', 'Recover Team')
         token = self.store.login('recover@school.edu', 'old shared password')
         app = self.app().switch_page('team_hub.py').run()
-        values = {'Account school email': 'recover@school.edu', 'Saved recovery code': original,
+        values = {'Team email': 'recover@school.edu', 'Saved recovery code': original,
                   'New shared password': 'new shared password', 'Repeat new password': 'new shared password'}
         for item in app.text_input:
             if item.label in values:

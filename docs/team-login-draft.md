@@ -5,8 +5,10 @@ No Supabase, external identity provider, email codes or email sender.
 
 ## User decisions
 
-- One shared team login using an address ending in .edu. This is a format check,
-  NOT ownership verification or proof of school affiliation.
+- One shared team login using any email address. It was first limited to .edu
+  addresses; that limit is gone, so teams in any scene (collegiate, amateur, pro,
+  high school or none) can sign up with a personal or work address. Format check
+  only, NOT ownership verification or proof of any affiliation.
 - Each person selects a profile. Multiple descriptive roles: Player, Captain,
   Coach, Analyst, Staff, Other/custom. Everyone sharing the login has equal access.
 - Preserve desktop, hosted and standalone features; keep team/personal/demo data apart.

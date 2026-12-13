@@ -299,12 +299,12 @@
     const people = real.directory || [];
     if (!people.some(p => p.id === viewingAs)) viewingAs = "";
     const downloadBase = R6.teamServerUrl?.startsWith("https://") ? profiles.serverUrl(R6.teamServerUrl).replace(/\/$/, "") : null;
-    box.innerHTML = `<p class="notice">${online?`School workspace: ${esc(online.name)}. Everyone with an email at this school and the team PIN sees the same saved data. Refresh to load teammates' changes.`:"Personal workspace on this device. Sign in below to open shared school data. Personal and demo data stay separate."}</p>
-      <p class="dim">School-PIN browser pilot: shared workspaces currently support up to 1.5 MB of data. Keep exported backups. Desktop password-login workspaces are separate.</p>
+    box.innerHTML = `<p class="notice">${online?`Team workspace: ${esc(online.name)}. Everyone signed in with its team email and PIN sees the same saved data. Refresh to load teammates' changes.`:"Personal workspace on this device. Sign in below to open your team's shared data. Personal and demo data stay separate."}</p>
+      <p class="dim">Team-PIN browser pilot: shared workspaces currently support up to 1.5 MB of data. Keep exported backups. Desktop password-login workspaces are separate.</p>
       ${downloadBase?`<p><a href="${esc(downloadBase)}/R6MatchStats-School-PIN-Pilot.html">Download the portable browser pilot</a> · <a href="${esc(downloadBase)}/SHA256SUMS.txt" target="_blank" rel="noopener">SHA-256 checksum</a></p>`:""}
-      <p class="dim">Any address at the same school domain (for example @csp.edu) opens the same school workspace with its PIN. Email format is checked, not ownership or school affiliation. The captain creates the workspace and shares its PIN privately. Knowing an email address alone does not reveal the PIN.</p>
-      ${online?'<button class="btn" id="team-refresh">Refresh shared workspace</button><button class="btn" id="team-logout">Sign out and return to personal</button>':`<form id="team-server-form"><label>Free team server URL<input id="team-server-url" type="url" required value="${esc(ui.store.get("r6web.teamServer",R6.teamServerUrl||""))}" placeholder="https://your-team-worker.workers.dev"></label><label>Your school email<input id="team-email" type="email" required placeholder="team@csp.edu" maxlength="254"></label><label>Team PIN<input id="team-code" type="password" autocomplete="off" maxlength="256"></label><label><input id="team-remember" type="checkbox"> Remember this login on this device for up to 12 hours</label><button class="btn primary">Sign in to school workspace</button><label>Team name (for a new workspace)<input id="team-new-name" maxlength="100"></label><button class="btn" type="button" id="team-create">Create school workspace and PIN</button><label>Saved recovery code<input id="team-recovery" type="password" autocomplete="off" maxlength="256"></label><button class="btn" type="button" id="team-recover">Reset PIN with recovery code</button></form><div id="team-credentials"></div><p class="dim">Use the same server URL on every computer. This connects to the free team-code service, separate from the desktop's password login. No data uploads until you sign in and save or explicitly import a backup.</p>`}
-      <h3>${online?"Shared school profiles":"Profiles on this device"}</h3><p class="dim">Roles describe responsibilities and give everyone equal access. Choosing a profile changes Ask and all-match Operators, never the replay recorder or scoreboard. With no linked player, analytics use the replay recorder.</p>
+      <p class="dim">Any email address works: school, personal or work, for any league or none. The captain creates the workspace with the team email and shares the email and PIN privately; teammates sign in with both. Only the email's format is checked, and nothing is sent to it. Knowing the email alone does not reveal the PIN. Workspaces made earlier for a whole school domain still open with any address there.</p>
+      ${online?'<button class="btn" id="team-refresh">Refresh shared workspace</button><button class="btn" id="team-logout">Sign out and return to personal</button>':`<form id="team-server-form"><label>Free team server URL<input id="team-server-url" type="url" required value="${esc(ui.store.get("r6web.teamServer",R6.teamServerUrl||""))}" placeholder="https://your-team-worker.workers.dev"></label><label>Team email<input id="team-email" type="email" required placeholder="captain@example.com" maxlength="254"></label><label>Team PIN<input id="team-code" type="password" autocomplete="off" maxlength="256"></label><label><input id="team-remember" type="checkbox"> Remember this login on this device for up to 12 hours</label><button class="btn primary">Sign in to team workspace</button><label>Team name (for a new workspace)<input id="team-new-name" maxlength="100"></label><button class="btn" type="button" id="team-create">Create school workspace and PIN</button><label>Saved recovery code<input id="team-recovery" type="password" autocomplete="off" maxlength="256"></label><button class="btn" type="button" id="team-recover">Reset PIN with recovery code</button></form><div id="team-credentials"></div><p class="dim">Use the same server URL on every computer. This connects to the free team-code service, separate from the desktop's password login. No data uploads until you sign in and save or explicitly import a backup.</p>`}
+      <h3>${online?"Shared team profiles":"Profiles on this device"}</h3><p class="dim">Roles describe responsibilities and give everyone equal access. Choosing a profile changes Ask and all-match Operators, never the replay recorder or scoreboard. With no linked player, analytics use the replay recorder.</p>
       <label>Who are you viewing as?<select id="profile-view"><option value="">Team overview / replay recorder perspective</option>${people.map(p=>`<option value="${p.id}" ${p.id===viewingAs?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label>
       ${table(people.map(p=>({Name:p.name,Player:p.player||"—",Roles:p.roles.map(r=>r==="Other"?p.custom_role:r).join(", ")})))}
       <label>Member to edit<select id="profile-edit"><option value="">Add a member</option>${people.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></label><div id="profile-editor"></div>`;
@@ -312,7 +312,7 @@
       $("team-refresh").onclick=()=>safely(async()=>{
         if(pendingShared)throw Error("Wait for the shared save to finish.");
         if(!confirm("Load the server's latest workspace? Export a backup first if you have pending changes. Unsaved changes will be discarded."))return;
-        await connect(online.server,online.token,!!ui.store.get("r6web.teamSession",null));notify("Shared school workspace refreshed.");
+        await connect(online.server,online.token,!!ui.store.get("r6web.teamSession",null));notify("Shared team workspace refreshed.");
       });
       $("team-logout").onclick=()=>safely(async()=>{
         if(pendingShared)throw Error("Wait for the shared save to finish.");
@@ -326,7 +326,7 @@
       $("team-server-form").onsubmit=e=>{e.preventDefault();safely(async()=>{
         const {server,email}=input(),remember=$("team-remember").checked;
         const result=await teamRequest(server,"/login","POST",{email,code:$("team-code").value.trim()});
-        await connect(server,result.token,remember);notify("Signed in to shared school workspace.");
+        await connect(server,result.token,remember);notify("Signed in to shared team workspace.");
       });};
       const credentials=result=>{
         const box=$("team-credentials");box.replaceChildren();
@@ -347,7 +347,7 @@
       $("profile-form").onsubmit=e=>{e.preventDefault();safely(async()=>{
         const bytes=crypto.getRandomValues(new Uint8Array(16));
         const person={id:id||Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(""),name:$("profile-name").value,player:$("profile-player").value,custom_role:$("profile-custom").value,roles:[...box.querySelectorAll('[name="profile-role"]:checked')].map(n=>n.value)};
-        real.directory=profiles.directory([...people.filter(p=>p.id!==id),person]);await save();teamHubPage();notify(online?"Member profile saved to the school workspace.":"Member profile saved on this device.");
+        real.directory=profiles.directory([...people.filter(p=>p.id!==id),person]);await save();teamHubPage();notify(online?"Member profile saved to the team workspace.":"Member profile saved on this device.");
       });};
       if(id)$("profile-delete").onclick=()=>safely(async()=>{
         if(!confirm("Remove this profile? Match stats are kept."))return;
@@ -376,7 +376,7 @@
     const file=$("workspace-file").files[0];if(!file)return;if(file.size>150*1024*1024)throw Error("Choose a workspace backup under 150 MB.");
     const raw=JSON.parse(await file.text()),incoming=validate(raw);
     JSON.parse((await ui.bridge()).workspace(JSON.stringify(incoming)));
-    if((real.matches.length||online)&&!confirm(online?"Replace the shared school workspace with this backup? Every teammate will see the replacement. Export the current workspace first if needed.":"Replace this browser's saved workspace with the backup? Export the current workspace first if you need it."))return;
+    if((real.matches.length||online)&&!confirm(online?"Replace the shared team workspace with this backup? Every teammate will see the replacement. Export the current workspace first if needed.":"Replace this browser's saved workspace with the backup? Export the current workspace first if you need it."))return;
     real=incoming;viewingAs="";sample=null;if(raw.theme)applyTheme(raw.theme);if(raw.league)ui.saveLeague(raw.league);await save();notify("Workspace restored.");if(pages[activeTab])await pages[activeTab]();$("workspace-file").value="";
   });
   window.R6Workspace={state,isShared:()=>!!online,isDemo:()=>!!sample,save,engine,notify,download};

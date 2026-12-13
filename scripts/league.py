@@ -147,7 +147,7 @@ def pick_necc(saved: dict) -> dict | None:
 def pick_custom(saved: dict) -> dict | None:
     mine = saved if saved["source"] == "custom" else DEFAULT_COMPETITION
     name = st.text_input("League or tournament", value=mine["name"], max_chars=180, key="league_custom_name",
-                         placeholder="e.g. Midwest High School Esports League, Spring 2027").strip()
+                         placeholder="e.g. Spring Open Cup 2027, your Discord league or a school league").strip()
     url = st.text_input("Its website (optional)", value=mine["url"], key="league_custom_url",
                         placeholder="https://…").strip()
     if url and not url.startswith("https://"):

@@ -7,12 +7,19 @@ const now = () => Math.floor(Date.now()/1000);
 const random = (bytes=24) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), b=>b.toString(16).padStart(2,'0')).join('');
 const digest = async value => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 class Problem extends Error { constructor(message,status=400){super(message);this.status=status;} }
+// Any address: school, personal or work, at any top-level domain. Only its format is checked; nothing is sent to it.
+const ADDRESS='Enter an email address, like captain@example.com. Any address works; only its format is checked.';
+const EMAIL=/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
 export function email(value) {
-  if(typeof value!=='string')throw new Problem('Enter a school email ending in .edu.');
+  if(typeof value!=='string')throw new Problem(ADDRESS);
   value=value.trim().toLowerCase();
-  if(value.length>254||! /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+edu$/.test(value))throw new Problem('Enter a school email ending in .edu. Format only; ownership is not verified.');
-  return "@"+value.split("@")[1];
+  if(value.length>254||!EMAIL.test(value))throw new Problem(ADDRESS);
+  return value;
 }
+// A workspace belongs to the exact address that made it; teammates sign in with that team email and its PIN.
+// The pilot first grouped .edu addresses by domain (stored as "@csp.edu"): those still open for every address
+// there. A stored address never starts with "@" now, so only a workspace made that way can match it.
+const legacy=address=>'@'+address.split('@')[1];
 export function workspace(value) {
   if(!value||value.version!==1||!Array.isArray(value.matches)||value.matches.length>3000||!value.teams||Array.isArray(value.teams)||typeof value.teams!=='object')throw new Problem('Invalid portable browser workspace.');
   for(const m of value.matches)if(!m||typeof m.key!=='string'||!m.data||!Array.isArray(m.data.players)||!Array.isArray(m.data.rounds)||!Array.isArray(m.players)||m.players.some(p=>typeof p!=='string'))throw new Problem('Invalid confirmed match.');
@@ -71,7 +78,7 @@ export default {
       if((path==='/login'||path==='/recover')&&request.method==='POST'){
         const input=await body(request),address=email(input.email);
         await limit(db,'ip:'+client);await limit(db,'email:'+await digest(address));
-        const row=await db.prepare('SELECT id,code_hash,recovery_hash FROM teams WHERE email=?').bind(address).first();
+        const row=await db.prepare('SELECT id,code_hash,recovery_hash FROM teams WHERE email IN (?,?) ORDER BY email=? DESC LIMIT 1').bind(address,legacy(address),address).first();
         const secret=path==='/login'?input.code:input.recovery;
         const hashed=await digest((row?.id||'missing')+':'+(typeof secret==='string'&&secret.length<=256?secret:''));
         const valid=timingSafeEqual(encoder.encode(hashed),encoder.encode(row?(path==='/login'?row.code_hash:row.recovery_hash):'0'.repeat(64)));

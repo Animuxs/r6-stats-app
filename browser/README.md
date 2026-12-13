@@ -61,12 +61,13 @@ plans, and other maps on a 5 m grid (see [viewer/README.md](../viewer/README.md)
 
 The full-width layout includes a responsive companion rail and a **Match day** page. Fixtures and their time-zone labels, availability and prep notes are entered manually; the demo season displays labeled examples. Turn off the companion panels for a statistics-only view. Planning data is saved on this device in the same IndexedDB workspace, included in workspace backups, and can also be exported/restored as match-day JSON compatible with the desktop app.
 
-## Shared school PIN pilot
+## Shared team PIN pilot
 
 Team hub now supports portable member profiles and the optional free Cloudflare team-code
-service in `team-server/`. Any email at the same exact school domain plus that school's PIN
-opens the same shared browser workspace. The school address is a format check only. The
-captain creates the PIN and distributes it privately; email alone never reveals it.
+service in `team-server/`. A captain creates a workspace with any email address (school,
+personal or work) and privately shares that team email and the PIN; both open the same
+shared browser workspace. The email is a format check only, and email alone never reveals
+the PIN. Workspaces made earlier for a whole .edu domain still open with any address there.
 
 Personal, shared and demo workspaces are separate. Shared saves use optimistic revisions;
 refresh explicitly to see teammates' changes. A remembered login stores a revocable 12-hour

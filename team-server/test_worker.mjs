@@ -1,5 +1,6 @@
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import worker from './worker.mjs';
 const sql=new DatabaseSync(':memory:');sql.exec(readFileSync(new URL('./migrations/0001_team.sql',import.meta.url),'utf8'));
@@ -12,7 +13,8 @@ async function call(path,method='GET',data=null,token=null){
 const first=await call('/create','POST',{email:'coach@csp.edu',name:'CSP'});assert.equal(first.status,201);assert.match(first.code,/^[a-f0-9]{24}$/);
 const second=await call('/create','POST',{email:'coach@other.edu',name:'Other'});assert.equal(second.status,201);
 const a=await call('/login','POST',{email:'coach@csp.edu',code:first.code});assert.equal(a.status,200);
-const b=await call('/login','POST',{email:'player@csp.edu',code:first.code});assert.equal(b.status,200);
+assert.equal((await call('/login','POST',{email:'player@csp.edu',code:first.code})).status,401);// an address, not a school, owns it
+const b=await call('/login','POST',{email:'Coach@CSP.edu',code:first.code});assert.equal(b.status,200);
 const other=await call('/login','POST',{email:'coach@other.edu',code:second.code});assert.equal(other.status,200);
 assert.equal((await call('/workspace')).status,401);
 const value={version:1,matches:[],teams:{Varsity:['Kanto']},directory:[],token:a.token,password:'exclude-me',recovery:first.recovery};
@@ -30,9 +32,17 @@ assert.equal((await call('/recover','POST',{email:'coach@csp.edu',recovery:first
 const fresh=await call('/login','POST',{email:'coach@csp.edu',code:reset.code});assert.equal(fresh.status,200);
 assert.deepEqual((await call('/workspace','GET',null,fresh.token)).workspace.teams,value.teams);
 assert.equal((await call('/workspace','PUT',{revision:1,workspace:{...value,matches:'bad'}},fresh.token)).status,400);
-sql.prepare('UPDATE sessions SET expires=0 WHERE team=(SELECT id FROM teams WHERE email=?)').run('@csp.edu');assert.equal((await call('/workspace','GET',null,fresh.token)).status,401);
+sql.prepare('UPDATE sessions SET expires=0 WHERE team=(SELECT id FROM teams WHERE email=?)').run('coach@csp.edu');assert.equal((await call('/workspace','GET',null,fresh.token)).status,401);
 const dump=JSON.stringify({teams:sql.prepare('SELECT * FROM teams').all(),sessions:sql.prepare('SELECT * FROM sessions').all()});
 for(const secret of [first.code,first.recovery,reset.code,reset.recovery,other.token,fresh.token])assert.ok(!dump.includes(secret));
 for(let i=0;i<12;i++){const result=await call('/login','POST',{email:'missing@school.edu',code:'bad'});assert.equal(result.status,i<10?401:429);}
-assert.equal((await call('/create','POST',{email:'coach@csp.edu.evil.com',name:'No'})).status,400);
-console.log('Shared school service: lifecycle, two sessions, isolation, stale saves, recovery, expiry, credential exclusion and rate limits passed.');
+for(const bad of ['coach@.edu','coach school.edu','a@-school.edu','a@localhost','a@b.c',42])assert.equal((await call('/create','POST',{email:bad,name:'No'})).status,400);
+// personal, work and country addresses all make a workspace: no school, league or education tie
+for(const [i,address] of ['captain@gmail.com','igl@team.gg','coach@outlook.co.uk','player@csp.edu.evil.com'].entries())assert.equal((await call('/create','POST',{email:address,name:'Team '+i})).status,201);
+const gmail=await call('/create','POST',{email:'other.captain@gmail.com',name:'Different team'});assert.equal(gmail.status,201);
+assert.equal((await call('/login','POST',{email:'captain@gmail.com',code:gmail.code})).status,401);// one provider is many teams
+// a workspace the pilot made per school domain still opens for every address at that school
+sql.prepare("INSERT INTO teams(id,email,name,code_hash,recovery_hash) VALUES('legacy','@old.edu','Old',?,'x')").run(createHash('sha256').update('legacy:pin').digest('hex'));
+assert.equal((await call('/login','POST',{email:'anyone@old.edu',code:'pin'})).status,200);
+assert.equal((await call('/login','POST',{email:'anyone@new.edu',code:'pin'})).status,401);
+console.log('Shared team service: any email, legacy school workspaces, lifecycle, two sessions, isolation, stale saves, recovery, expiry, credential exclusion and rate limits passed.');

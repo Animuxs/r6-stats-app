@@ -1,14 +1,20 @@
-# Free shared school workspace (draft)
+# Free shared team workspace (draft)
 
 This service uses Cloudflare Workers Free and D1, without Supabase, an identity provider,
 or an email sender. It is a separate backend for the portable browser edition; the existing
 Streamlit/desktop password-login databases do not synchronize with it yet.
 
-Every address with the same exact school domain (captain@csp.edu, player@csp.edu) resolves
-to one @csp.edu workspace. Subdomains are separate. Email format is checked only; affiliation
-and ownership are not verified. The first creator gets a random 24-character hexadecimal
-team PIN (96 bits) and a separate private recovery code. The creator shares the PIN privately.
-Entering a school email alone cannot retrieve it. Roles describe responsibilities, not access.
+Any email address can make a workspace: school, personal or work, at any top-level domain
+(captain@gmail.com, igl@team.gg, coach@csp.edu). The workspace belongs to that exact address,
+so many teams can use one email provider. Email format is checked only; ownership and any
+school or league affiliation are never asked for or verified, and nothing is sent to the
+address. The creator gets a random 24-character hexadecimal team PIN (96 bits) and a separate
+private recovery code, and shares the team email and PIN privately. Entering the email alone
+cannot retrieve the PIN. Roles describe responsibilities, not access.
+
+Before any address could sign up, the pilot grouped .edu addresses by domain (stored as
+`@csp.edu`). Those workspaces keep opening for every address at that domain with their PIN;
+an address never starts with `@`, so no new workspace can match one.
 
 The browser stores only an optional 12-hour bearer session, never the PIN, in localStorage.
 Profiles, confirmed-player choices, rosters, seasons and match-day planning are shared through
@@ -40,8 +46,8 @@ Put the returned database ID into wrangler.jsonc, then:
 The returned HTTPS workers.dev URL also serves the browser app. Set R6_TEAM_SERVER_URL
 to that URL and rebuild browser/build.py before a follow-up deploy to prefill the connection.
 Use that same URL in a downloaded browser edition's Team hub. Everyone uses
-that same server. Create a school workspace, privately save the PIN/recovery download, then
-sign in. On another computer use another email at the same school plus that PIN. No real team
+that same server. Create a team workspace, privately save the PIN/recovery download, then
+sign in. On another computer sign in with the same team email plus that PIN. No real team
 or credentials are preloaded. Do not upload local .wrangler state, account DBs or preview data.
 
 ## Local verification
@@ -51,8 +57,8 @@ or credentials are preloaded. Do not upload local .wrangler state, account DBs o
     npx wrangler dev --ip 127.0.0.1 --port 8787
 
 The Node test uses SQLite with a D1-compatible adapter. Also tested the real local Wrangler
-runtime from two browser tabs: a profile saved by one school email appeared for another
-school email with the same PIN. Service tests cover isolation, stale revisions, expiry,
+runtime from two browser tabs: a profile saved in one tab appeared in another
+signed in with the same team email and PIN. Service tests cover isolation, stale revisions, expiry,
 logout, rotating recovery, rate limits and exclusion of credentials from workspace exports.
 
 ## Pilot limits and remaining work

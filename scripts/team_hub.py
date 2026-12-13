@@ -13,8 +13,9 @@ class TeamHubTab(Tab):
 
     def render(self):
         st.caption('One team workspace • shared login • player identities and staff roles')
-        st.info('School emails are checked for a .edu ending only. Email ownership and school affiliation are not verified. '
-                'Everyone using the shared login has the same access; member roles describe responsibilities.')
+        st.info('Any email address works: school, personal or work, for any league or none. Only its format is checked; '
+                'nothing is sent to it. Everyone using the shared login has the same access; member roles describe '
+                'responsibilities.')
         if self.session.demo:
             st.warning('Leave the demo season from the sidebar before signing in or changing team members.')
             return
@@ -39,7 +40,7 @@ class TeamHubTab(Tab):
             self.sign_in()
             return
         st.subheader(account['name'])
-        st.caption(f"Shared school address: {account['email']} · format checked, not verified")
+        st.caption(f"Team email: {account['email']} · format checked, not verified")
         left, right = st.columns(2)
         if left.button('Refresh shared workspace', width='stretch'):
             token, person = self.session.team_token, self.session.team_person
@@ -58,7 +59,7 @@ class TeamHubTab(Tab):
         login, create, recover = st.tabs(['Sign in', 'Create team login', 'Recover login'])
         client = st.context.ip_address or 'local'
         with login, st.form('team_login'):
-            email = st.text_input('School email', key='team_login_email', max_chars=254)
+            email = st.text_input('Team email', key='team_login_email', max_chars=254)
             password = st.text_input('Team password', type='password', key='team_login_password', max_chars=256)
             if st.form_submit_button('Sign in to team', type='primary'):
                 token = store().login(email, password, client=client)
@@ -66,7 +67,7 @@ class TeamHubTab(Tab):
                 st.rerun()
         with create, st.form('team_signup'):
             name = st.text_input('Team name', max_chars=100, key='team_signup_name')
-            email = st.text_input('School email ending in .edu', max_chars=254, key='team_signup_email')
+            email = st.text_input('Team email (any address)', max_chars=254, key='team_signup_email')
             password = st.text_input('Choose a shared password', type='password', max_chars=256, key='team_signup_password')
             repeat = st.text_input('Repeat shared password', type='password', max_chars=256, key='team_signup_repeat')
             st.caption('Use at least 12 characters. Share credentials privately with your team. A recovery code will be generated.')
@@ -76,7 +77,7 @@ class TeamHubTab(Tab):
                 self.session.set('team_new_recovery', store().create(email, password, name, client=client))
                 st.rerun()
         with recover, st.form('team_reset'):
-            email = st.text_input('Account school email', max_chars=254, key='team_reset_email')
+            email = st.text_input('Team email', max_chars=254, key='team_reset_email')
             code = st.text_input('Saved recovery code', type='password', max_chars=256, key='team_reset_code')
             password = st.text_input('New shared password', type='password', max_chars=256, key='team_reset_password')
             repeat = st.text_input('Repeat new password', type='password', max_chars=256, key='team_reset_repeat')
