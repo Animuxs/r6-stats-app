@@ -2,11 +2,11 @@
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from matchday_data import MatchdayWorkspace, demo_workspace, head_to_head, panel_html
+from matchday_data import MatchdayWorkspace, calendar_file, demo_workspace, fixture_zone, head_to_head, panel_html
 from session import Session
 
 
@@ -31,6 +31,41 @@ class TestMatchday(unittest.TestCase):
         value["fixtures"].append(value["fixtures"][0])
         with self.assertRaises(ValueError):
             MatchdayWorkspace.from_dict(value)
+
+    def test_the_fixtures_as_a_calendar_file(self):
+        fixtures = demo_workspace(date(2026, 12, 13)).upcoming(date(2026, 12, 13))
+        ics = calendar_file(fixtures, datetime(2026, 12, 13, 7, tzinfo=timezone.utc))
+        lines = ics.split("\r\n")
+        self.assertEqual((lines[0], lines[-2], lines[-1]), ("BEGIN:VCALENDAR", "END:VCALENDAR", ""))
+        self.assertEqual(ics.count("BEGIN:VEVENT"), 3)
+        # 19:00 Central Time on Dec 15 (CST, UTC-6) is 01:00 UTC on the 16th, for two hours
+        self.assertIn("DTSTART:20261216T010000Z\r\nDTEND:20261216T030000Z", ics)
+        self.assertIn("SUMMARY:Lakeside Varsity vs Metro Tech", ics)
+        self.assertIn("DESCRIPTION:League · BO3\\n19:00 Central Time\\nPlanned in R6 Match Stats", ics)
+        summer = dict(fixtures[0], when="2026-07-01T19:00:00", timezone="pacific")  # PDT, UTC-7
+        self.assertIn("DTSTART:20260702T020000Z", calendar_file([summer]))
+
+    def test_a_calendar_file_holds_any_name(self):
+        odd = {"id": "x", "opponent": "Comma, Semi; Back\\slash\nNew line\x00" + "é" * 80, "team": "",
+               "when": "2026-12-15T19:00:00", "timezone": "somewhere", "kind": "Other"}
+        ics = calendar_file([odd])
+        self.assertIn("DTSTART:20261215T190000\r\n", ics)  # no zone it knows: that clock time anywhere
+        self.assertIn("SUMMARY:vs Comma\\, Semi\\; Back\\\\slash\\nNew line", ics)
+        self.assertNotIn("\x00", ics)
+        for line in ics.split("\r\n"):
+            self.assertLessEqual(len(line.encode("utf-8")), 75)  # folded, never inside a character
+        unfolded = ics.replace("\r\n ", "")
+        self.assertIn("é" * 80, unfolded)
+
+    def test_time_zone_labels(self):
+        for label, zone in (("Central Time", "America/Chicago"), ("  EST ", "America/New_York"), ("PDT", "America/Los_Angeles"),
+                            ("UK time", "Europe/London"), ("CET", "Europe/Berlin"), ("utc", "UTC"),
+                            ("Asia/Tokyo", "Asia/Tokyo")):
+            with self.subTest(label=label):
+                self.assertEqual(str(fixture_zone(label)), zone)
+        for label in ("", "   ", "somewhere", "America", "../../etc/passwd", "/etc/passwd", "a" * 180):
+            with self.subTest(label=label):
+                self.assertIsNone(fixture_zone(label))
 
     def test_panel_escapes_names_and_notes_and_does_not_guess_availability(self):
         workspace = MatchdayWorkspace(notes='<script>alert("bad")</script>')

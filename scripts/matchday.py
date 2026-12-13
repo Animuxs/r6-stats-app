@@ -6,7 +6,7 @@ from uuid import uuid4
 import streamlit as st
 
 from ask_engine import opponent_names
-from matchday_data import AVAILABILITY, MatchdayWorkspace, fixture_when
+from matchday_data import AVAILABILITY, KINDS, MatchdayWorkspace, calendar_file, fixture_when, fixture_zone
 from scouting import Scout, scout
 from spreadsheet import MIME, workbook
 from tab import Tab
@@ -31,8 +31,11 @@ class MatchdayTab(Tab):
             left, right = st.columns(2)
             day = left.date_input("Match date", value=date.today())
             start = right.time_input("Start time", value=time(19, 0))
-            timezone = st.text_input("Time zone label", value="Central Time", max_chars=180)
-            kind = st.selectbox("Match type", ["League · BO3", "League · BO1", "Practice · BO3", "Tournament", "Other"])
+            timezone = st.text_input("Time zone label", value="Central Time", max_chars=180,
+                                     help="Eastern, Central, Mountain or Pacific Time, UK time, CET, UTC, or a zone "
+                                          "like Europe/Berlin: a calendar then shows the match at the right time "
+                                          "for each teammate.")
+            kind = st.selectbox("Match type", KINDS)
             add = st.form_submit_button("Save fixture", type="primary")
         if add:
             if not opponent.strip():
@@ -47,10 +50,12 @@ class MatchdayTab(Tab):
             choices = {f["id"]: f for f in workspace.fixtures}
             selected = st.selectbox("Saved fixture", list(choices),
                                     format_func=lambda key: f'{fixture_when(choices[key])} · {choices[key]["opponent"]}')
-            if st.button("Remove fixture"):
+            row = st.container(horizontal=True)
+            if row.button("Remove fixture"):
                 workspace.fixtures = [f for f in workspace.fixtures if f["id"] != selected]
                 self.session.save_matchday(workspace)
                 st.rerun()
+            self.calendar(workspace.upcoming(), row)
         self.scouting(workspace)
         with self.stats() as db:
             teams = db.rosters()
@@ -122,6 +127,20 @@ class MatchdayTab(Tab):
                              column_config={"K/D": st.column_config.NumberColumn(format="%.2f")})
         else:
             theirs.info("None yet: track their players too when you add a match against them.", icon=":material/info:")
+
+    @staticmethod
+    def calendar(upcoming: list[dict], where) -> None:
+        """The upcoming fixtures as one calendar file, to add to your calendar or send to the team."""
+        if not upcoming:
+            return
+        unknown = sorted({f["timezone"] for f in upcoming if not fixture_zone(f["timezone"])})
+        where.download_button(
+            "Add to calendar (.ics)", lambda: calendar_file(upcoming), file_name="R6MatchStats-Matches.ics",
+            mime="text/calendar", icon=":material/calendar_add_on:", on_click="ignore",
+            help="Every upcoming match, for Google Calendar, Outlook or Apple Calendar. Send the file to your "
+                 "team so everyone has them." + (f" Not a time zone this app knows: {', '.join(unknown)}, so those "
+                                                  "matches show at that clock time wherever they're opened."
+                                                  if unknown else ""))
 
     @staticmethod
     def veto(report: Scout, team: str, players: int) -> None:

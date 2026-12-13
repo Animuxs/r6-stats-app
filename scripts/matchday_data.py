@@ -2,12 +2,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from html import escape
+from zoneinfo import ZoneInfo
 
 from scouting import scout
 
 AVAILABILITY = ("Unconfirmed", "Confirmed", "Unavailable")
+KINDS = ("League · BO3", "League · BO5", "League · BO1", "Practice · BO3", "Tournament", "Other")
+MATCH_HOURS = 2  # a fixture's length in a calendar, without a better guess: about a BO3
+# the time zone labels people type, as the zones they mean (any IANA name, like "Europe/Berlin", works too)
+ZONES = {**dict.fromkeys(("eastern", "eastern time", "et", "est", "edt", "us eastern"), "America/New_York"),
+         **dict.fromkeys(("central", "central time", "ct", "cst", "cdt", "us central"), "America/Chicago"),
+         **dict.fromkeys(("mountain", "mountain time", "mt", "mst", "mdt", "us mountain"), "America/Denver"),
+         **dict.fromkeys(("pacific", "pacific time", "pt", "pst", "pdt", "us pacific"), "America/Los_Angeles"),
+         **dict.fromkeys(("uk", "uk time", "london", "bst", "british time"), "Europe/London"),
+         **dict.fromkeys(("cet", "cest", "central european time", "central europe"), "Europe/Berlin"),
+         **dict.fromkeys(("utc", "gmt", "z"), "UTC")}
 
 
 @dataclass
@@ -88,6 +99,57 @@ def fixture_when(fixture: dict, zone: bool = True) -> str:
     """When a fixture is, the same everywhere: "Mon, Oct 19 · 19:00 · Central Time"."""
     when = f"{datetime.fromisoformat(fixture['when']):%a, %b %d · %H:%M}"
     return when + (f" · {fixture['timezone']}" if zone and fixture.get("timezone") else "")
+
+
+def fixture_zone(label: str) -> ZoneInfo | None:
+    """The time zone a fixture's label means ("Central Time", "CST", "Europe/Berlin"), None if it names none this
+    computer knows (Windows has no time zone database of its own: the app brings one)."""
+    name = " ".join(str(label).split())
+    try:
+        return ZoneInfo(ZONES.get(name.casefold(), name)) if name else None
+    except (KeyError, ValueError, OSError):  # not a zone (ZoneInfoNotFoundError is a KeyError), or a path
+        return None
+
+
+def _ics_text(value: str) -> str:
+    """Text as a calendar file holds it (RFC 5545): backslashes, commas, semicolons and line breaks escaped, and
+    other control characters left out."""
+    escaped = value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+    return "\\n".join("".join(c for c in line if c >= " " or c == "\t") for line in escaped.splitlines())
+
+
+def _ics_line(line: str) -> list[str]:
+    """One content line, folded to at most 75 bytes a line as RFC 5545 asks: each line after the first starts with a
+    space, and no character is split."""
+    parts, current = [], ""
+    for char in line:
+        if len((current + char).encode("utf-8")) > 75:
+            parts.append(current)
+            current = " "
+        current += char
+    return [*parts, current]
+
+
+def calendar_file(fixtures: list[dict], now: datetime | None = None) -> str:
+    """The fixtures as an iCalendar file, for Google Calendar, Outlook or Apple Calendar: one event each, at the time
+    its zone gives (in UTC), or at that clock time wherever it's opened when its label names no zone."""
+    stamp = f"{(now or datetime.now(timezone.utc)).astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//R6 Match Stats//Match day//EN", "CALSCALE:GREGORIAN"]
+    for f in fixtures:
+        start = datetime.fromisoformat(f["when"]).replace(tzinfo=None)
+        zone = fixture_zone(f.get("timezone", ""))
+        if zone:
+            begins = start.replace(tzinfo=zone).astimezone(timezone.utc)
+            when = [f"DTSTART:{begins:%Y%m%dT%H%M%SZ}", f"DTEND:{begins + timedelta(hours=MATCH_HOURS):%Y%m%dT%H%M%SZ}"]
+        else:  # "floating": the same clock time in every zone
+            when = [f"DTSTART:{start:%Y%m%dT%H%M%S}", f"DTEND:{start + timedelta(hours=MATCH_HOURS):%Y%m%dT%H%M%S}"]
+        team = f.get("team", "").strip()
+        about = [f.get("kind", ""), f"{start:%H:%M} {f.get('timezone', '')}".strip(), "Planned in R6 Match Stats"]
+        lines += ["BEGIN:VEVENT", f"UID:{_ics_text(f['id'])}@r6-match-stats", f"DTSTAMP:{stamp}", *when,
+                  f"SUMMARY:{_ics_text((team + ' vs ' if team else 'vs ') + f['opponent'])}",
+                  f"DESCRIPTION:{_ics_text(chr(10).join(a for a in about if a))}", "END:VEVENT"]
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(part for line in lines for part in _ics_line(line)) + "\r\n"
 
 
 def panel_html(workspace: MatchdayWorkspace, recent: list[dict], roster: list[str], demo: bool = False,

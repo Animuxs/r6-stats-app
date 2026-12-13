@@ -48,7 +48,7 @@ hiddenimports = (
     + ["abc", "ast", "base64", "calendar", "collections", "collections.abc", "concurrent.futures", "contextlib", "copy", "csv", "dataclasses", "datetime",
        "difflib", "functools", "gzip", "html", "http.client", "io", "ipaddress", "itertools", "json", "logging", "math", "numbers", "operator", "os", "pathlib", "platform",
        "random", "re", "shutil", "sqlite3", "subprocess", "sys", "tempfile", "threading", "time", "typing", "unicodedata",
-       "urllib.parse", "urllib.request", "uuid", "zipfile", "hashlib", "hmac", "secrets"]
+       "urllib.parse", "urllib.request", "uuid", "zipfile", "zoneinfo", "hashlib", "hmac", "secrets"]
 )
 
 # the Details tab of the exe's Properties, and the name Task Manager shows (Windows only)

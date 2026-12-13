@@ -427,6 +427,7 @@ class TestDemoSeason(unittest.TestCase):
         self.assertTrue(any(m.value.startswith("2 meetings with Metro Tech: ") for m in at.markdown))
         # ...to send to the team: a workbook, and the gist for Discord
         self.assertIn("Excel workbook (.xlsx)", [b.proto.label for b in at.get("download_button")])
+        self.assertIn("Add to calendar (.ics)", [b.proto.label for b in at.get("download_button")])
         message = next(c.value for c in at.code if c.value.startswith("**Scouting Metro Tech**\n2 meetings"))
         self.assertIn("**Maps**\n```", message)
         # ...and the map veto, from the demo team's map pool
