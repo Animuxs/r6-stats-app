@@ -4,6 +4,7 @@ numbers the Windows app shows. browser/build.py also runs it once to bake in the
 
 from __future__ import annotations
 
+import base64
 import json
 from dataclasses import asdict
 from pathlib import Path
@@ -59,6 +60,15 @@ def match_operators(match_json: str) -> str:
     return json.dumps({"operators": rows, "sites": sites}, ensure_ascii=False)
 
 
+def match_workbook(match_json: str) -> str:
+    """A match as an Excel workbook (the scoreboard, the rounds and each player's rounds), in base64 for the page
+    to save: the same sheets as the Windows app's."""
+    from spreadsheet import workbook
+
+    match = json.loads(match_json)
+    return base64.b64encode(workbook(me.match_sheets(match, me.compute_match_metrics(match)))).decode("ascii")
+
+
 def normalized(match_json: str) -> str:
     """Reopen a confirmed match without parsing its replay a second time."""
     return json.dumps(report(json.loads(match_json)), ensure_ascii=False)
@@ -93,7 +103,14 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                 db.save_roster(name, players)
             if not state.get("demo") and isinstance(state.get("viewer"), str):
                 db.viewer = state["viewer"][:100]
-            if action == "ask":
+            if action == "export":  # the season as an Excel workbook, the sheets asked for (all the usual ones)
+                from season_export import SHEETS, SeasonExport
+                from spreadsheet import workbook
+
+                names = args.get("sheets") or [s.name for s in SHEETS if s.usual]
+                sheets = SeasonExport(db, None, db.me()).sheets([str(n) for n in names][:len(SHEETS)])
+                result = {"xlsx": base64.b64encode(workbook(sheets)).decode("ascii")}
+            elif action == "ask":
                 answer = asdict(ask(str(args.get("question", "")), db))
                 answer.pop("query", None)
                 result = answer

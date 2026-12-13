@@ -80,13 +80,18 @@
     $("workspace-status").textContent = sample ? "Demo season · separate from your saved stats" : online ? `${online.name} · ${real.matches.length} confirmed matches · ${online.blocked?"pending changes — export before refresh":"shared server workspace"}` : `${real.matches.length} confirmed matches · saved on this device`;
     $("workspace-demo").textContent = sample ? "Leave the demo season" : "Try the demo season";
   }
+  const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const base64Bytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   function download(name, data, type = "application/json") {
     const url = URL.createObjectURL(new Blob([data], {type})), a = document.createElement("a");
     a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  /** A cell a spreadsheet opens as text: a name like "=HYPERLINK(...)" would run as a formula, so it gets a
+   * leading ' (which spreadsheets don't show), as metrics_engine.sheet_safe does. "-3" and "+6" stay numbers. */
+  const sheetSafe = v => typeof v === "string" && /^[=+\-@\t\r]/.test(v) && /\p{L}/u.test(v) ? "'" + v : v;
   function csv(rows) {
     if (!rows.length) return "";
-    const columns = Object.keys(rows[0]), cell = v => '"' + String(v ?? "").replaceAll('"', '""') + '"';
+    const columns = Object.keys(rows[0]), cell = v => '"' + String(sheetSafe(v) ?? "").replaceAll('"', '""') + '"';
     return [columns, ...rows.map(r => columns.map(c => r[c]))].map(r => r.map(cell).join(",")).join("\r\n");
   }
   function table(rows, columns = null) {
@@ -163,8 +168,9 @@
     const box = $("history-content");
     if (!state().matches.length) { box.innerHTML = '<p class="notice">Confirm a match on Dashboard, or try the demo season.</p>'; return; }
     const info = await engine("overview");
-    box.innerHTML = `<p class="dim">${info.summary.matches} confirmed matches. Only the players you picked count.</p>` + [...state().matches].reverse().map((m,i) => `<article class="saved-match"><div><b>${esc(m.data.map)} · ${esc(m.data.final_score.join("–"))}</b><small>${esc(m.key)} · ${esc(m.players.join(", "))}</small></div><button class="btn small" data-open="${i}">Open match</button>${sample ? "" : `<button class="btn small" data-remove="${i}">Remove from stats</button>`}</article>`).join("");
+    box.innerHTML = `<p class="dim">${info.summary.matches} confirmed matches. Only the players you picked count.</p><button class="btn small" id="history-xlsx">Download the season as Excel</button>` + [...state().matches].reverse().map((m,i) => `<article class="saved-match"><div><b>${esc(m.data.map)} · ${esc(m.data.final_score.join("–"))}</b><small>${esc(m.key)} · ${esc(m.players.join(", "))}</small></div><button class="btn small" data-open="${i}">Open match</button>${sample ? "" : `<button class="btn small" data-remove="${i}">Remove from stats</button>`}</article>`).join("");
     const entries = [...state().matches].reverse();
+    $("history-xlsx").onclick = () => safely(async () => download("r6-season.xlsx", base64Bytes((await engine("export")).xlsx), XLSX));
     box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSaved(entries[Number(b.dataset.open)]));
     box.querySelectorAll("[data-remove]").forEach(b => b.onclick = () => safely(async () => {
       const entry = entries[Number(b.dataset.remove)];

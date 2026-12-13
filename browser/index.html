@@ -627,7 +627,7 @@ body.matchday-off #matchday-panel {display:none;}
         <button class="btn small" type="button" data-copy="scoreboard_text">Scoreboard (text)</button>
         <button class="btn small" type="button" data-copy="csv">Scoreboard (CSV)</button>
         <button class="btn small" type="button" data-copy="rounds_text">Rounds (text)</button>
-        ${R6.share ? "" : '<button class="btn small" type="button" id="download-json">Download JSON</button>'}
+        ${R6.share ? "" : '<button class="btn small" type="button" id="download-xlsx">Download Excel</button><button class="btn small" type="button" id="download-json">Download JSON</button>'}
         <span class="copied" id="copied" aria-live="polite"></span>
       </div>`;
     for (const b of $("result").querySelectorAll("[data-copy]")) b.addEventListener("click", () => copy(current[b.dataset.copy]));
@@ -635,6 +635,14 @@ body.matchday-off #matchday-panel {display:none;}
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([JSON.stringify(current, null, 2)], { type: "application/json" }));
       a.download = `${(m.match_id || "match").replace(/[^\w-]+/g, "_")}.json`; a.click();
+    });
+    $("download-xlsx")?.addEventListener("click", async () => {
+      try {
+        const bytes = base64Bytes((await loadPython()).match_workbook(JSON.stringify(current.data)));
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+        a.download = `${(m.match_id || "match").replace(/[^\w-]+/g, "_")}_stats.xlsx`; a.click();
+      } catch (e) { $("copied").textContent = e.message || String(e); }
     });
     document.dispatchEvent(new CustomEvent("r6report", {detail: {report:current, meta:window.R6ReportMeta}}));
   }

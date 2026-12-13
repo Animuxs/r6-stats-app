@@ -43,6 +43,7 @@ NECC's divisions, since the page carries a copy of both.
 - A browser tab holds a few hundred MB, plenty for one match; open one match folder at a time.
 - Zip files need JSZip from cdnjs, so they need an internet connection the first time.
 - Confirmed matches and selected players are saved in IndexedDB on this device. Export/import a workspace JSON backup to move them between browsers. Demo matches never enter your saved workspace.
+- **Download Excel** under a match's report saves its scoreboard, rounds and each player's rounds as a workbook, and **Download the season as Excel** on Match History saves every confirmed match's tables, the same sheets as the Windows app's Export & share. They're made in the page: nothing is uploaded. A gamertag that starts like a formula stays text in the workbook and in every CSV.
 - Native window docking and automatic replay-folder discovery remain desktop integrations; browser uploads provide the same analysis.
 - Seasons can include the same confirmed match independently without double counting.
 

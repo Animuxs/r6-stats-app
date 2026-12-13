@@ -24,9 +24,9 @@ import rosters
 from app_info import APP_NAME, APP_VERSION, NOTICE, is_windows_app
 from matchday_data import head_to_head
 from metrics_engine import (
-    PRO_LEAGUE_COLUMNS, SIDE_ICONS, SIDE_NAMES, compute_match_metrics, kills_between, leaderboard_rows,
-    pro_league_rows, opening_duel_label, opening_duels, round_player_rows, round_rows, round_summary_rows,
-    rounds_text, rows_csv,
+    PRO_LEAGUE_COLUMNS, SIDE_ICONS, SIDE_NAMES, compute_match_metrics, kills_between, match_sheets,
+    pro_league_rows, opening_duel_label, opening_duels, round_player_rows, round_rows, rounds_text, rows_csv,
+    scoreboard_rows,
     running_scores, scoreboard_text, side_split, team_side, win_condition_label,
 )
 from ask_engine import named_team
@@ -602,13 +602,12 @@ class DashboardTab(Tab):
     def exports(self, match: dict, stats: dict, rows: list[dict]) -> None:
         team_names, score, name = match["team_names"], match["final_score"], match["match_id"]
         rounds = round_rows(match, stats)
-        scoreboard = [{"Player": r["Player"], "Team Name": team_names[r["Team"]], **r} for r in leaderboard_rows(stats)]
+        scoreboard = scoreboard_rows(match, stats)
         # the data files in one menu, each made only when it's clicked; the picture, the one people share, beside it
         files, picture, _ = st.columns([1, 1.2, 2.5])
         menu = files.popover("⬇ Download", width="stretch",
                              help="The scoreboard and every round: Excel, CSV, JSON or plain text.")
-        menu.download_button("⬇ Excel workbook", lambda: workbook({
-            "Scoreboard": scoreboard, "Rounds": round_summary_rows(rounds), "Round by round": round_player_rows(rounds)}),
+        menu.download_button("⬇ Excel workbook", lambda: workbook(match_sheets(match, stats, rounds)),
             file_name=f"{name}_stats.xlsx", mime=MIME, width="stretch", on_click="ignore",
             help="The scoreboard, the rounds and each player's rounds as three sheets, for Excel or Google Sheets "
                  "(File > Import).")

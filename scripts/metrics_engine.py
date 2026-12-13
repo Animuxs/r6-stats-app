@@ -571,6 +571,20 @@ def round_summary_rows(rounds: list[dict]) -> list[dict]:
     } for r in rounds]
 
 
+def scoreboard_rows(match: dict, stats: dict[str, PlayerStats]) -> list[dict]:
+    """leaderboard_rows with each player's team named, for the scoreboard CSV and sheet."""
+    names = match["team_names"]
+    return [{"Player": r["Player"], "Team Name": names[r["Team"]], **r} for r in leaderboard_rows(stats)]
+
+
+def match_sheets(match: dict, stats: dict[str, PlayerStats], rounds: list[dict] | None = None) -> dict[str, list[dict]]:
+    """A match as the sheets of its workbook (spreadsheet.workbook): the scoreboard, the rounds and each player's
+    rounds. `rounds` is round_rows(match, stats), when it's already made."""
+    rounds = round_rows(match, stats) if rounds is None else rounds
+    return {"Scoreboard": scoreboard_rows(match, stats), "Rounds": round_summary_rows(rounds),
+            "Round by round": round_player_rows(rounds)}
+
+
 def round_player_rows(rounds: list[dict]) -> list[dict]:
     """round_rows flattened to one row per player per round, for the rounds CSV."""
     return [{

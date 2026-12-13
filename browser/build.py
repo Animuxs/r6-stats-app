@@ -48,7 +48,7 @@ PYODIDE_FILES = ("pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "pyodide-lo
 # the app's own Python the page runs: the parser's normalizer and the stats engine, unchanged
 PYTHON = {name: SCRIPTS / name for name in ("parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py",
                                            "stats_db.py", "operator_stats.py", "team_tables.py", "season_stats.py", "ask_engine.py", "demo_season.py", "matchday_data.py",
-                                           "scouting.py")}
+                                           "scouting.py", "spreadsheet.py", "season_export.py")}
 PYTHON["bridge.py"] = HERE / "bridge.py"
 LIGHT_EVENT_KEYS = ("id", "name", "source", "tier", "kind", "organizer", "location", "region", "mode", "start", "end",
                     "prize_usd", "team_count", "teams", "url", "website")

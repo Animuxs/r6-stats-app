@@ -91,6 +91,24 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertEqual(self.run_engine("operators", player=self.entry["players"][0]), [])
         self.assertEqual(self.run_engine("season", season="Fall")["rounds_logged"], 0)
 
+    def test_the_season_and_a_match_download_as_excel(self):
+        import base64
+        import io
+        import zipfile
+
+        def sheets(b64: str) -> str:
+            with zipfile.ZipFile(io.BytesIO(base64.b64decode(b64))) as book:
+                return book.read("xl/workbook.xml").decode()
+
+        season = sheets(self.run_engine("export")["xlsx"])
+        for name in ("Matches", "Player totals", "Player lines", "Maps", "Operators"):
+            self.assertIn(f'name="{name}"', season)
+        self.assertNotIn("Round by round", season)  # the biggest sheet, only when asked for
+        self.assertIn('name="Round by round"', sheets(self.run_engine("export", sheets=["Round by round"])["xlsx"]))
+        match = sheets(bridge.match_workbook(json.dumps(self.entry["data"])))
+        for name in ("Scoreboard", "Rounds", "Round by round"):
+            self.assertIn(f'name="{name}"', match)
+
     def test_reports_reopen_with_round_deaths(self):
         result = json.loads(bridge.normalized(json.dumps(self.entry["data"])))
         for player in result["player_details"].values():
