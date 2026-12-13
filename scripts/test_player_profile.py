@@ -70,6 +70,53 @@ class TestDemoSeason(unittest.TestCase):
         self.assertIn("no matches", pp.verdict(p, pp.profile(self.db, self.me), rows))
 
 
+class TestShownTheSameEverywhere(unittest.TestCase):
+    """What the Players page and the browser edition's both show, worked out once."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.db = StatsDB(":memory:")
+        demo_season.load(cls.db)
+        cls.me = cls.db.me()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_the_picker_has_you_then_your_teammates(self):
+        choices = pp.player_choices(self.db)
+        self.assertEqual(choices[0], (self.me.casefold(), f"{self.me} (you)"))
+        mates = [name.casefold() for name, _ in self.db.teammates(self.me, limit=50)]
+        self.assertEqual([k for k, _ in choices[1:len(mates) + 1]], mates)
+        self.assertEqual({k for k, _ in choices}, set(self.db.players()))
+        self.assertTrue(all(label.endswith(" (opponent)") for k, label in choices[len(mates) + 1:]))
+
+    def test_the_lines(self):
+        self.assertEqual(pp.side_line({"rounds": 48, "win_rate": 54.2, "kd": 1.123, "kost": 70.6}),
+                         "48 rounds · round win 54% · K/D 1.12 · KOST 71%")
+        run = pp.Streaks(current=3, current_won=1, best_win=4, best_loss=2, matches=9)
+        self.assertEqual(pp.streak_line("Ana", run),
+                         "Ana is on a 3-match win streak. Longest win streak: 4 · longest losing streak: 2.")
+        self.assertIn("on a **3-match win streak**.", pp.streak_line("Ana", run, bold=lambda s: f"**{s}**"))
+        self.assertIn("Ana is coming off a draw.", pp.streak_line("Ana", replace(run, current_won=None)))
+
+    def test_the_sheets_leave_out_empty_tables(self):
+        p = pp.profile(self.db, self.me)
+        sheets = pp.profile_sheets(p)
+        self.assertEqual(list(sheets), ["Profile", "Recent form", "Maps", "Operators", "Opponents"])
+        self.assertEqual([r["Stat"] for r in sheets["Profile"]], [pp.METRICS[k].label for k in pp.HEADLINE])
+        self.assertNotIn("match_id", sheets["Recent form"][0])
+        self.assertEqual(list(pp.profile_sheets(replace(p, maps=[], opponents=[]))),
+                         ["Profile", "Recent form", "Operators"])
+
+    def test_a_player_called_stat_keeps_their_column(self):
+        a, b = pp.profile(self.db, self.me), pp.profile(self.db, self.db.teammates(self.me, 1)[0][0])
+        rows = pp.comparison(a, b)
+        table = pp.comparison_table(replace(a, name="Stat"), b, rows)
+        self.assertEqual(list(table[0]), ["Stat", "Stat (1)", f"{b.name} (2)"])
+        self.assertTrue(all(r["Stat (1)"].startswith("✅ ") == (row["leader"] == 0) for r, row in zip(table, rows)))
+
+
 class TestSomeMatches(unittest.TestCase):
     """A profile over only some matches (the buttons on the Players tab: scrims, a tournament, the playoffs):
     every part of it over those matches alone, the same numbers as Ask's for them."""

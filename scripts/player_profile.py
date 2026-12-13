@@ -15,7 +15,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ask_engine import DIMS, METRICS, fmt, named_team, rate
+from collections.abc import Callable
+
+from ask_engine import DIMS, METRICS, fmt, named_team, rate, table_value
 from stats_db import StatsDB, nice_day
 
 # the profile's headline numbers, in the order they're shown
@@ -25,6 +27,9 @@ COMPARE = HEADLINE + ["dpr", "clutches", "multikills", "trade_kills", "objective
 FORM_MATCHES = 10   # recent form: this many of the newest matches
 MIN_MAP_MATCHES = 2  # a map counts as a "best map" with at least this many matches on it
 MIN_OP_ROUNDS = 5    # an operator counts in "best operators" with at least this many rounds on it
+TREND = {"up": "📈 Trending up: the last few matches beat the ones before.",
+         "down": "📉 Trending down: the last few matches are below the ones before.",
+         "steady": "➡️ Steady: about the same as the matches before."}  # form_trend's, in words
 
 
 @dataclass
@@ -299,6 +304,39 @@ def profile(db: StatsDB, key: str, match_ids: list[str] | None = None) -> Profil
                    streak=streaks(won) if won else None, opponents=against(db, key, match_ids), match_ids=match_ids)
 
 
+def player_choices(db: StatsDB) -> list[tuple[str, str]]:
+    """The Players picker: (key, label) for you, then the teammates you've played with most, then everyone else (the
+    teams you've played), labelled "Ana (you)" and "Bo (opponent)"."""
+    names = db.players()
+    me = db.me()
+    mates = {name.casefold(): i for i, (name, _) in enumerate(db.teammates(me, limit=len(names)))} if me else {}
+    keys = sorted(names, key=lambda k: (k != (me or "").casefold(), k not in mates, mates.get(k, 0), names[k].casefold()))
+    opponent = set(names) - set(mates) - {(me or "").casefold()} if me else set()
+    return [(k, names[k] + (" (you)" if names[k] == me else " (opponent)" if k in opponent else "")) for k in keys]
+
+
+def side_line(numbers: dict[str, Any]) -> str:
+    """One side of a profile (sides()) in a line: "48 rounds · round win 54% · K/D 1.12 · KOST 71%"."""
+    return (f"{numbers['rounds']} rounds · round win {fmt(numbers['win_rate'], 'pct')} · "
+            f"K/D {fmt(numbers['kd'], 'ratio')} · KOST {fmt(numbers['kost'], 'pct')}")
+
+
+def streak_line(name: str, run: Streaks, bold: Callable[[str], str] = str) -> str:
+    """Where a player's streaks stand, in a sentence; `bold` marks the current streak (as markdown, say)."""
+    now = {1: f"on a {bold(f'{run.current}-match win streak')}",
+           0: f"on a {bold(f'{run.current}-match losing streak')}"}.get(run.current_won, "coming off a draw")
+    return f"{name} is {now}. Longest win streak: {run.best_win} · longest losing streak: {run.best_loss}."
+
+
+def profile_sheets(p: Profile) -> dict[str, list[dict[str, Any]]]:
+    """The profile as tables, to keep or send: its numbers ("Profile"), then form, maps, operators and opponents,
+    each only when it has rows."""
+    numbers = [{"Stat": METRICS[k].label, "Value": table_value(p.stats.get(k), METRICS[k].kind)} for k in HEADLINE]
+    more = {"Recent form": [{k: v for k, v in r.items() if k != "match_id"} for r in p.form],
+            "Maps": p.maps, "Operators": p.operators, "Opponents": p.opponents}
+    return {"Profile": numbers, **{name: rows for name, rows in more.items() if rows}}
+
+
 def _round(value: float | None, digits: int) -> float | int | None:
     if value is None:
         return None
@@ -320,6 +358,14 @@ def comparison(a: Profile, b: Profile, keys: list[str] = COMPARE) -> list[dict[s
     return [{"key": k, "label": METRICS[k].label, "a": a.show(k), "b": b.show(k),
              "leader": None if k in ("matches", "rounds") else leader(k, a.stats.get(k), b.stats.get(k))}
             for k in keys]
+
+
+def comparison_table(a: Profile, b: Profile, rows: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """comparison()'s rows as a table: the stat, then a column named after each player, ✅ on whoever's ahead. A
+    player named "Stat" doesn't take the first column's place."""
+    first, second = (a.name, b.name) if "Stat" not in (a.name, b.name) else (f"{a.name} (1)", f"{b.name} (2)")
+    mark = lambda r, i: "✅ " if r["leader"] == i else ""  # noqa: E731
+    return [{"Stat": r["label"], first: mark(r, 0) + r["a"], second: mark(r, 1) + r["b"]} for r in rows]
 
 
 def score(rows: list[dict[str, Any]]) -> tuple[int, int]:

@@ -71,6 +71,95 @@ class TestMatchday(unittest.TestCase):
         self.assertIn("zones:loadZones", (BROWSER / "index.html").read_text(encoding="utf-8"))
 
 
+class TestPlayers(unittest.TestCase):
+    """The page's Players: the Windows app's profile and comparison, from the same matches (player_profile)."""
+
+    def setUp(self):
+        self.season = demo_season.season()
+        self.state = {"matches": [{"key": key, "data": match, "players": demo_season.ROSTER, "season": ""}
+                                  for key, match in self.season.items()],
+                      "teams": {demo_season.TEAM: demo_season.ROSTER}, "viewer": demo_season.ROSTER[1]}
+
+    def player(self, **args):
+        return json.loads(bridge.workspace(json.dumps(self.state), "player", json.dumps(args)))
+
+    def desktop(self):
+        """The stats database the Windows app would have for the same matches."""
+        from tempfile import TemporaryDirectory
+
+        from stats_db import StatsDB
+
+        db = self.enterContext(StatsDB(Path(self.enterContext(TemporaryDirectory())) / "stats.db"))
+        for key, match in self.season.items():
+            db.import_match(key, match, players=demo_season.ROSTER, files=len(match.get("rounds", [])))
+        db.viewer = demo_season.ROSTER[1]
+        return db
+
+    def test_a_profile_is_the_windows_apps(self):
+        from ask_engine import METRICS
+        from player_profile import HEADLINE, player_choices, profile, profile_sheets
+
+        shown = self.player()
+        db = self.desktop()
+        self.assertEqual(shown["choices"], [list(c) for c in player_choices(db)])
+        me = demo_season.ROSTER[1]
+        self.assertEqual(shown["player"], me.casefold())  # you first
+        self.assertEqual(shown["choices"][0][1], f"{me} (you)")
+        desktop = profile(db, me)
+        self.assertEqual(shown["headline"], [{"label": METRICS[k].label, "value": desktop.show(k)} for k in HEADLINE])
+        self.assertEqual(shown["sheets"], json.loads(json.dumps(profile_sheets(desktop))))
+        self.assertEqual(shown["about"], f"{me} over 12 matches and {desktop.stats['rounds']} rounds")
+        self.assertEqual(shown["file"], f"{me}_profile")
+        self.assertTrue(shown["discord"].startswith(f"**{shown['about']}**\n**Profile**"))
+        self.assertLessEqual(len(shown["discord"]), 2000)
+        self.assertEqual(set(shown["sides"]), {"attack", "defense"})
+        self.assertTrue(shown["streak"].startswith(f"{me} is "))
+        self.assertNotIn("xlsx", shown)  # only made when it's downloaded
+
+    def test_the_workbook_has_a_sheet_a_table(self):
+        shown = self.player(player=demo_season.ROSTER[0], xlsx=True)
+        self.assertEqual(shown["player"], demo_season.ROSTER[0].casefold())
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(shown["xlsx"]))) as book:
+            names = book.read("xl/workbook.xml").decode()
+        for sheet in shown["sheets"]:
+            self.assertIn(f'name="{sheet}"', names)
+
+    def test_two_players_side_by_side(self):
+        from player_profile import comparison, comparison_table, profile, verdict
+
+        a, b = demo_season.ROSTER[0], demo_season.ROSTER[2]
+        shown = self.player(player=a.upper(), vs=b)
+        db = self.desktop()
+        one, two = profile(db, a), profile(db, b)
+        rows = comparison(one, two)
+        self.assertEqual((shown["player"], shown["vs"], shown["vsName"]), (a.casefold(), b.casefold(), b))
+        self.assertEqual(shown["table"], comparison_table(one, two, rows))
+        self.assertEqual(shown["verdict"], verdict(one, two, rows))
+        self.assertEqual(shown["record"][:2], ["Matches as teammates: 12", "Record together: 6-6 (50% won)"])
+        self.assertEqual(list(shown["maps"]), [a, b])
+        self.assertNotIn("sheets", shown)
+
+    def test_picks_that_arent_players(self):
+        me = demo_season.ROSTER[1].casefold()
+        for args in ({"player": "nobody"}, {"player": 5}, {"player": None, "vs": "nobody"}, {"player": me, "vs": me},
+                     {"player": ["x"], "vs": {"y": 1}}, {"vs": me}):
+            shown = self.player(**args)
+            self.assertEqual(shown["player"], me, args)
+            self.assertNotIn("vs", shown, args)
+        self.state["matches"] = []
+        self.assertEqual(self.player(), {"choices": []})
+
+    def test_the_page_offers_it(self):
+        page, script = (BROWSER / "index.html").read_text(encoding="utf-8"), (BROWSER / "players.js").read_text(encoding="utf-8")
+        self.assertIn('id="tab-players"', page)
+        self.assertIn('id="players-content"', page)
+        self.assertIn('"players"', re.search(r"const tabs = \[(.*?)\]", page).group(1))
+        self.assertIn('HERE / "players.js"', (BROWSER / "build.py").read_text(encoding="utf-8"))
+        self.assertIn('ctx.engine("player",picked)', script)
+        self.assertIn("xlsx:true", script)
+        self.assertNotIn("innerHTML=p.", script)  # every name goes through esc()
+
+
 class TestScout(unittest.TestCase):
     """Match day's Scout an opponent in the page: the Windows app's report, from the same matches."""
 

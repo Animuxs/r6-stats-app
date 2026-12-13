@@ -135,6 +135,54 @@ def normalized(match_json: str) -> str:
     return json.dumps(report(json.loads(match_json)), ensure_ascii=False)
 
 
+def _player(db, args: dict) -> dict:
+    """Players, as the Windows app's page: one player's profile, or two side by side, from the same Python
+    (player_profile). A pick that isn't a player is the first one (you, once you've said who you are)."""
+    from ask_engine import METRICS, fmt
+    from player_profile import (HEADLINE, TREND, comparison, comparison_table, form_trend, player_choices, profile,
+                                profile_sheets, shared, side_line, streak_line, verdict)
+    from spreadsheet import workbook
+    from table_text import chat_message, file_name
+
+    choices = player_choices(db)
+    if not choices:
+        return {"choices": []}
+    keys = [k for k, _ in choices]
+    first, vs = (str(args.get(name) or "").casefold() for name in ("player", "vs"))
+    first = first if first in keys else keys[0]
+    p = profile(db, first)
+    rounds = p.stats.get("rounds") or 0
+    result = {"choices": [list(c) for c in choices], "player": first, "name": p.name, "matches": p.matches,
+              "about": f"{p.name} over {p.matches} match{'es' if p.matches != 1 else ''} and "
+                       f"{rounds} round{'s' if rounds != 1 else ''}"}
+    if vs in keys and vs != first:
+        b, both = profile(db, vs), shared(db, first, vs)
+        rows = comparison(p, b)
+        (won, lost), (a_won, b_won) = both.together_record, both.against_record
+        together = [f"Matches as teammates: {len(both.together)}"] + (
+            [f"Record together: {won}-{lost}" + (f" ({fmt(both.together_win_rate, 'pct')} won)" if won + lost else "")]
+            if both.together else [])
+        against = [f"Matches against each other: {len(both.against)}"] + (
+            [f"{p.name} won {a_won}, {b.name} won {b_won}"] if both.against else [])
+        result.update(vs=vs, vsName=b.name, verdict=verdict(p, b, rows), table=comparison_table(p, b, rows),
+                      record=together + against if both.together or both.against else
+                      [f"{p.name} and {b.name} haven't been in a match together yet."],
+                      maps={p.name: p.maps[:3], b.name: b.maps[:3]})
+        return result
+    sheets = profile_sheets(p)
+    result.update(headline=[{"label": METRICS[k].label, "value": p.show(k)} for k in HEADLINE],
+                  trend=TREND.get(form_trend(p.form) or "", ""), sides={s: side_line(n) for s, n in p.sides.items()},
+                  bests=[{"label": x["label"], "value": x["value"],
+                          "where": " · ".join(w for w in (x["when"], x["map"]) if w)} for x in p.bests],
+                  streak=streak_line(p.name, p.streak) if p.streak else "", sheets=sheets,
+                  file=file_name(f"{p.name} profile"),
+                  discord=chat_message(f"**{result['about']}**",
+                                       {"Profile": sheets["Profile"], "Maps": sheets.get("Maps", [])}))
+    if args.get("xlsx"):
+        result["xlsx"] = base64.b64encode(workbook(sheets)).decode("ascii")
+    return result
+
+
 _BUILT: dict[str, Any] = {}  # the last stats database made: {"digest", "folder", "path"}
 
 
@@ -207,6 +255,8 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                 result = {"xlsx": base64.b64encode(workbook(sheets)).decode("ascii")}
             elif action == "scout":  # Match day's Scout an opponent, as the Windows app's (scouting.scout)
                 result = _scout(db, planned, teams, args)
+            elif action == "player":  # Players: a profile, or two players compared (player_profile)
+                result = _player(db, args)
             elif action == "ask":
                 answer = asdict(ask(str(args.get("question", "")), db))
                 answer.pop("query", None)

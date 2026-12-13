@@ -39,8 +39,9 @@ WHATS_NEW: dict[str, tuple[str, list[str]]] = {
         "team's map pool, even for a team you've never played, and a picture of it to post. **Add to calendar** "
         "puts your upcoming matches in Google Calendar, Outlook or Apple Calendar, at the right time for each "
         "teammate, and **Post the plan** tells the team chat the next match, the map veto, who's in and your notes.",
-        "**Teammates on a Mac or a phone**: the browser edition (on **Get the Windows app**) has the same Match day "
-        "scouting report, map veto, calendar file and team plan, and downloads a match or the season as Excel.",
+        "**Teammates on a Mac or a phone**: the browser edition (on **Get the Windows app**) has the same Players "
+        "profiles and comparisons, Match day scouting report, map veto, calendar file and team plan, and downloads a "
+        "match, a profile or the season as Excel.",
         "**Display & accessibility**: bigger text, high contrast, blue and orange for a win and a loss (for "
         "red-green colour blindness), plain headings, roomier lines, no animations, a centered page, the menu in "
         "the sidebar, the page the app opens on, and pages you don't use taken out of the menu.",
