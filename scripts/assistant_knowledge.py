@@ -51,7 +51,7 @@ GUIDE: list[Topic] = [
           "None there? Turn on **Match Replay** in the game's options and play a match.",
           "download", ("How do I add my matches?",)),
     Topic("dashboard", "The Dashboard",
-          ("dashboard", "scoreboard", "match report", "round by round", "export", "csv", "json",
+          ("dashboard", "scoreboard", "match report", "round by round", "json", "export this match",
            "scoreboard image", "share a scoreboard", "download the scoreboard"),
           "The **Dashboard** shows one match: a pro-league style scoreboard for every player, the "
           "round-by-round breakdown, and CSV, JSON and image exports. It's also where you **confirm** a match "
@@ -79,12 +79,14 @@ GUIDE: list[Topic] = [
           "charts", ("My K/D over time", "Pie of the operators I play")),
     Topic("players", "Players",
           ("players page", "players tab", "player profile", "profile", "head to head", "head-to-head",
-           "side by side", "compare two players", "recent form", "my form", "set a goal", "goal", "goals"),
+           "side by side", "compare two players", "recent form", "my form", "set a goal", "goal", "goals",
+           "player card", "profile card", "export my profile", "share my profile"),
           "**Players** (in the **Stats** menu) shows one player's profile: their headline numbers, recent form "
           "(and whether it's trending up or down), best maps, top operators and attack vs defense. Pick a second "
           "player under **Compare with** to put them side by side: who's ahead on each stat, and their record as "
           "teammates and against each other. **Goals** on a profile: pick a stat and a target, and see how the "
-          "last 10 matches measure up.",
+          "last 10 matches measure up. **Player card** downloads the profile as a picture for a team chat, and "
+          "**Export stats** gives its tables as an Excel workbook or a copy for a sheet or Discord.",
           "players", ("Compare me and my teammate", "My goals")),
     Topic("history", "Match History",
           ("match history", "history", "past matches", "old matches", "notes", "note",
@@ -128,8 +130,9 @@ GUIDE: list[Topic] = [
            "fixture", "next match", "next opponent", "scout", "scouting", "scouting report"),
           "**Match day** is for planning: add upcoming matches, track who's available and keep preparation "
           "notes. **Scout an opponent** there shows every meeting with a team you've played, the maps, who on your "
-          "side does best against them and their players your stats have. The panel on the right of every page "
-          "shows what's next, with your record against each opponent.",
+          "side does best against them and their players your stats have; **Share this report** sends it to the "
+          "team as a workbook or one Discord message. The panel on the right of every page shows what's next, "
+          "with your record against each opponent.",
           "matchday"),
     Topic("board", "Team board",
           ("team board", "team boards", "board", "boards", "custom page", "custom dashboard", "my own page", "panels",
@@ -154,7 +157,10 @@ GUIDE: list[Topic] = [
           "league"),
     Topic("export", "Export & share",
           ("export", "excel", "google sheets", "google sheet", "spreadsheet", "spreadsheets", "sheets", "csv", "xlsx",
-           "share my stats", "share stats", "send my stats", "copy to discord", "paste into discord"),
+           "share my stats", "share stats", "send my stats", "copy to discord", "paste into discord", "workbook",
+           "excel workbook", "the season as excel", "download the season", "download my stats", "export my stats",
+           "share with my team", "share with the team", "send to my team", "send to the team", "my coach",
+           "the coach", "with my team", "with the team", "to my team", "to the team", "discord"),
           "**Export & share** puts your season, or the matches you pick (type, league, stage, map, dates), in one "
           "**Excel workbook** with a sheet for each table: matches, player totals, every player's line in each match, "
           "maps, operators and, if you want it, every round. It opens in Excel and Google Sheets (*File > Import*). "
@@ -225,7 +231,8 @@ GUIDE: list[Topic] = [
           ("privacy", "my data", "data", "online", "offline", "internet", "ubisoft account", "ban", "banned",
            "cheat", "cheating", "anti cheat", "battleye", "safe to use", "uploaded", "upload my data", "stored",
            "who can see", "private", "shared", "offline mode", "telemetry", "analytics", "tracking", "tracked",
-           "privacy and offline"),
+           "privacy and offline", "see my stats", "see my data", "see my matches", "read my stats",
+           "access my stats", "access my data", "can the developers", "can developers", "can the devs"),
           "R6 Match Stats only reads the replay files Siege has already saved. It never connects to the game, "
           "Ubisoft's servers or your account, never touches the game while it runs, and gives no advantage in a "
           "match. The Windows app keeps your stats on your PC, for nobody else, the developers included: there's "
@@ -356,7 +363,20 @@ _HOW_TO = re.compile(r"\b(how (do|can|to|should)|where (do|can|is|are)|can i|hel
                      r"tutorial|what does .* page|what is the .* (page|tab|hub)|whats the .* (page|tab|hub)|"
                      r"how (does|do) .{1,40} work|"
                      r"turn (on|off)|is it|does it|will i|whats new|what s new|who (made|makes|built|created|wrote|developed) (this|the|r6)\b(?! best| most| top)|"
-                     r"(uploaded|uploads|sent|shared|stored) (anywhere|online|to|somewhere))\b")
+                     r"(uploaded|uploads|sent|shared|stored) (anywhere|online|to|somewhere)|"
+                     r"(is|are) (my|our) (data|stats|replays|matches|info|information|files)|"
+                     r"can (anyone|anybody|someone|somebody|the developers|developers|the devs|devs|you|ubisoft) "
+                     r"(see|read|access|get))\b")
+# a question that opens by asking to take the stats somewhere is about the app, even when it names a stat
+# ("export my operators", "share my K/D with the team"); "my share of the kills" isn't one
+_TAKE_AWAY = re.compile(r"^(please )?(export|share|send|sync|download|back up|backup|transfer|print) "
+                        r"(my|our|the|a|an|this|these|that|it|them|all|every|stats|everything|players|operators|"
+                        r"maps|matches|rounds|history|scoreboards?|tables?|reports?|season)\b")
+
+
+def takes_it_away(question: str) -> bool:
+    """Whether a question asks to take the stats out of the app: export, share, send or sync them."""
+    return bool(_TAKE_AWAY.search(_norm(question).strip()))
 
 
 def define(question: str) -> Topic | None:
@@ -372,7 +392,7 @@ def guide(question: str, any_wording: bool = False) -> Topic | None:
     """The part of the app a "how do I...?" question asks about. With any_wording, a question that just
     names a part of the app ("match history") counts too."""
     text = _norm(question)
-    if not (any_wording or _HOW_TO.search(text.strip())):
+    if not (any_wording or _HOW_TO.search(text.strip()) or _TAKE_AWAY.search(text.strip())):
         return None
     best = max(GUIDE, key=lambda t: _score(t, text))
     return best if _score(best, text) >= 4 else None

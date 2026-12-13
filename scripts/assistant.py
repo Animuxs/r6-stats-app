@@ -1129,7 +1129,7 @@ def _on_recap(a: Asked) -> Reply | None:
 
 def _on_app_guide(a: Asked) -> Reply | None:
     """The app: "how do I add my matches?" (but "how many kills do I have" is a stat)."""
-    if (topic := kb.guide(a.question)) and (topic.key in ("about", "privacy") or not (
+    if (topic := kb.guide(a.question)) and (topic.key in ("about", "privacy") or kb.takes_it_away(a.question) or not (
             a.stats_kind and (a.clean_metrics or a.q.kind in ("rank", "compare", "count")))):
         return _topic_reply(topic, a.question)
 
