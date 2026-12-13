@@ -1,4 +1,5 @@
 """The portable browser workspace must use the desktop's confirmed-player semantics."""
+import ast
 import base64
 import copy
 import io
@@ -136,6 +137,19 @@ class TestScout(unittest.TestCase):
         plan = json.dumps(self.state["matchday"])
         files = json.loads(bridge.matchday_files(plan, "[]", self.today.isoformat(), "Pick Bank: 60% ..."))
         self.assertIn("\nMap veto: Pick Bank: 60% ...\n", files["post"])
+
+    def test_the_veto_picture_is_drawn_as_the_windows_app_draws_it(self):
+        import scoreboard_image as si
+
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        found = dict(re.findall(r'(\w+):("[^"]*"|\d+)', re.search(r"const PICTURE=\{(.*?)\};", script, re.S).group(1)))
+        self.assertEqual(found, {
+            "background": f'"{si.BACKGROUND}"', "panel": f'"{si.PANEL}"', "stripe": f'"{si.STRIPE}"', "text": f'"{si.TEXT}"',
+            "dim": f'"{si.DIM}"', "pad": str(si.PAD), "row": str(si.ROW), "cell": str(si.CELL_PAD), "name": str(si.MAX_NAME),
+            "min": str(si.TABLE_MIN_WIDTH), "most": str(si.TABLE_MAX_ROWS), "bar": str(si.BAR), "footer": f'"{si.FOOTER}"'})
+        desktop = re.search(r"VETO_PERCENTS = (\(.*?\))", (BROWSER.parent / "scripts" / "matchday.py").read_text()).group(1)
+        self.assertIn(json.dumps(list(ast.literal_eval(desktop)), separators=(",", ":")), script)  # its percent columns
+        self.assertEqual(self.scout()["vetoFile"], "map_veto_Metro_Tech")
 
     def test_the_page_offers_it(self):
         script = (BROWSER / "matchday.js").read_text(encoding="utf-8")

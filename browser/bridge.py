@@ -101,7 +101,7 @@ def matchday_files(matchday_json: str, roster_json: str = "[]", today: str = "",
 def _scout(db, planned, teams: dict, args: dict) -> dict:
     """The scouting report on the opponent asked for (else the next fixture's, else the first team you've played),
     for the team asked for (else just you): {"choices", "opponent", "headline", "vetoAdvice", "sheets": its tables,
-    "discord": the gist as one Discord message, "file": the workbook's name, "xlsx": the tables as a workbook (base64), only when asked}."""
+    "discord": the gist as one Discord message, "file" and "vetoFile": the names the workbook and the veto picture get, "xlsx": the tables as a workbook (base64), only when asked}."""
     from datetime import date
 
     from scouting import opponent_choices, scout
@@ -122,7 +122,8 @@ def _scout(db, planned, teams: dict, args: dict) -> dict:
     sheets = report.sheets()
     words = "\n".join(filter(None, [f"**Scouting {report.opponent}**", report.headline, report.veto_advice]))
     result = {"choices": choices, "opponent": picked, "headline": report.headline, "vetoAdvice": report.veto_advice,
-              "sheets": sheets, "discord": chat_message(words, sheets), "file": file_name(f"scouting {report.opponent}")}
+              "sheets": sheets, "discord": chat_message(words, sheets), "file": file_name(f"scouting {report.opponent}"),
+              "vetoFile": file_name(f"map veto {report.opponent}")}
     if args.get("xlsx"):
         result["xlsx"] = base64.b64encode(workbook(sheets)).decode("ascii")
     return result
