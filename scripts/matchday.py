@@ -61,7 +61,7 @@ class MatchdayTab(Tab):
                 self.session.save_matchday(workspace)
                 st.rerun()
             self.calendar(workspace.upcoming(), row)
-        self.scouting(workspace)
+        report = self.scouting(workspace)
         with self.stats() as db:
             teams = db.rosters()
         st.subheader("Roster availability & preparation")
@@ -78,9 +78,11 @@ class MatchdayTab(Tab):
             self.note("success", "Match-day notes and availability saved.")
             st.rerun()
         post = st.popover("Post the plan", icon=":material/forum:",
-                          help="The next match, who's in and your notes, as one message for Discord or a team chat")
+                          help="The next match, the map veto, who's in and your notes, as one message for Discord or a "
+                               "team chat")
         post.caption("Copy this (the icon at its corner) and paste it into your team's chat.")
-        post.code(team_post(workspace, roster, DISCORD_LIMIT), language=None, wrap_lines=True, height=220)
+        post.code(team_post(workspace, roster, DISCORD_LIMIT, veto=report.veto_advice if report else ""), language=None,
+                  wrap_lines=True, height=220)
         st.download_button("Export match-day JSON", json.dumps(workspace.to_dict(), indent=2),
                            file_name="R6MatchStats-Matchday.json", mime="application/json")
         uploaded = st.file_uploader("Restore match-day JSON", type=["json"], max_upload_size=1)
@@ -97,8 +99,9 @@ class MatchdayTab(Tab):
         st.caption("The Windows app saves planning data on this computer. The hosted app keeps it in your private browser session; export a backup before leaving.")
 
 
-    def scouting(self, workspace) -> None:
-        """A report on a team you've played: the next fixture's opponent first, then everyone else you've met."""
+    def scouting(self, workspace) -> Scout | None:
+        """A report on a team you've played: the next fixture's opponent first, then everyone else you've met.
+        Returns the report shown (None with no team to scout), for the plan posted to the team."""
         with self.stats() as db:
             met = opponent_names(db, db.me())
             spelled = {" ".join(n.casefold().split()): n for n in met}  # a fixture's "metro tech" is Metro Tech
@@ -106,7 +109,7 @@ class MatchdayTab(Tab):
                         for f in workspace.upcoming()]
             choices = list(dict.fromkeys(upcoming + met))
             if not choices:
-                return
+                return None
             st.subheader("Scout an opponent")
             if self.session.get("scout_opponent") not in choices:  # one from the demo season, or a fixture gone
                 self.session.set("scout_opponent", choices[0])
@@ -121,7 +124,7 @@ class MatchdayTab(Tab):
             self.share(report)
         self.veto(report, team, len(players))
         if not report.meetings:
-            return
+            return report
         games, maps = st.columns([3, 2])
         games.caption("Every meeting, newest first")
         games.dataframe(report.meetings, hide_index=True)
@@ -136,6 +139,7 @@ class MatchdayTab(Tab):
                              column_config={"K/D": st.column_config.NumberColumn(format="%.2f")})
         else:
             theirs.info("None yet: track their players too when you add a match against them.", icon=":material/info:")
+        return report
 
     @staticmethod
     def calendar(upcoming: list[dict], where) -> None:

@@ -429,7 +429,7 @@ class TestDemoSeason(unittest.TestCase):
         downloads = [b.proto.label for b in at.get("download_button")]
         for label in ("Excel workbook (.xlsx)", "Map veto picture (.png)", "Add to calendar (.ics)"):
             self.assertIn(label, downloads)
-        self.assertTrue(any(c.value.startswith("**Lakeside Varsity vs Metro Tech**: ") for c in at.code))  # the plan
+        plan = next(c.value for c in at.code if c.value.startswith("**Lakeside Varsity vs Metro Tech**: "))
         message = next(c.value for c in at.code if c.value.startswith("**Scouting Metro Tech**\n2 meetings"))
         self.assertIn("**Maps**\n```", message)
         # ...and the map veto, from the demo team's map pool
@@ -437,6 +437,7 @@ class TestDemoSeason(unittest.TestCase):
         advice = next(m.value for m in at.markdown if m.value.startswith("Pick "))
         self.assertIn(advice, message)
         self.assertIn("**Map veto**\n```", message)
+        self.assertIn(f"\nMap veto: {advice}\n", plan)  # in the plan posted to the team too
 
     def test_a_link_opens_the_demo(self):
         with mock.patch.object(app_info, "is_loopback", return_value=True):

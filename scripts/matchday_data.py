@@ -105,9 +105,11 @@ def fixture_when(fixture: dict, zone: bool = True) -> str:
 _STATUS_WORDS = {"Confirmed": "In", "Unconfirmed": "Not confirmed yet", "Unavailable": "Out"}
 
 
-def team_post(workspace: MatchdayWorkspace, roster: list[str], limit: int, today: date | None = None) -> str:
+def team_post(workspace: MatchdayWorkspace, roster: list[str], limit: int, today: date | None = None,
+              veto: str = "") -> str:
     """The plan as one message for Discord or a team chat, at most `limit` characters: the next match and the two
-    after it, who's in, who's out and who hasn't said, then the preparation notes (cut short to fit)."""
+    after it, the map veto plan (`veto`, scouting.Scout.veto_advice), who's in, who's out and who hasn't said, then
+    the preparation notes (cut short to fit)."""
     lines = []
     upcoming = workspace.upcoming(today)
     if upcoming:
@@ -115,6 +117,8 @@ def team_post(workspace: MatchdayWorkspace, roster: list[str], limit: int, today
         team = f"{first['team'].strip()} " if first["team"].strip() else ""
         lines.append(f"**{team}vs {first['opponent']}**: {fixture_when(first)}" + (f" · {first['kind']}" if first["kind"] else ""))
         lines += [f"Then vs {f['opponent']}: {fixture_when(f)}" for f in upcoming[1:3]]
+        if veto:
+            lines.append(f"Map veto: {veto}")
     else:
         lines.append("**No upcoming matches planned yet.**")
     said = {status: [p for p in roster if workspace.availability.get(p, "Unconfirmed") == status] for status in AVAILABILITY}

@@ -135,7 +135,7 @@ GUIDE: list[Topic] = [
            "post the plan", "who's playing", "who is available", "tell the team"),
           "**Match day** is for planning: add upcoming matches, track who's available and keep preparation "
           "notes; **Add to calendar** saves the matches for Google Calendar, Outlook or Apple Calendar, and **Post "
-          "the plan** gives the team chat the next match, who's in and your notes. **Scout an "
+          "the plan** gives the team chat the next match, the map veto, who's in and your notes. **Scout an "
           "opponent** there shows every meeting with a team you've played, the maps, who on your "
           "side does best against them and their players your stats have, and a **Map veto**: the map to pick and "
           "the one to ban, from your team's map pool. **Share this report** sends it to the "

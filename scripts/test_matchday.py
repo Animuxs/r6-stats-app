@@ -79,6 +79,9 @@ class TestMatchday(unittest.TestCase):
         self.assertEqual(len(long), 2000)  # one Discord message
         self.assertTrue(long.endswith("x…"))
         self.assertEqual(team_post(MatchdayWorkspace(), [], 2000, today), "**No upcoming matches planned yet.**")
+        veto = "Pick Bank: 64% of rounds won over 2 maps. Ban Border: 18% over 2 maps."
+        self.assertEqual(team_post(workspace, [], 2000, today, veto).split("\n")[3], f"Map veto: {veto}")
+        self.assertNotIn("Map veto", team_post(MatchdayWorkspace(), [], 2000, today, veto))  # no match to plan for
 
     def test_time_zone_labels(self):
         for label, zone in (("Central Time", "America/Chicago"), ("  EST ", "America/New_York"), ("PDT", "America/Los_Angeles"),
