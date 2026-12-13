@@ -33,6 +33,8 @@ WHATS_NEW: dict[str, tuple[str, list[str]]] = {
         "**Export & share**: the season as one Excel workbook (a sheet each for matches, players, maps, operators "
         "and rounds), CSV files or JSON. Every table has an **Export** button too: Excel, CSV, or copied to paste "
         "into Google Sheets or lined up in Discord.",
+        "**Share with your team**: a scouting report on **Match day** goes out as a workbook or one Discord "
+        "message, and **Players** exports a whole profile next to its Player card.",
         "**Display & accessibility**: bigger text, high contrast, blue and orange for a win and a loss (for "
         "red-green colour blindness), plain headings, roomier lines, no animations, a centered page, the menu in "
         "the sidebar, the page the app opens on, and pages you don't use taken out of the menu.",
