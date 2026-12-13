@@ -88,6 +88,23 @@ class TestAnswers(unittest.TestCase):
             with self.subTest(question):
                 self.assertEqual(self.answer(question).kind, "stats")
 
+    def test_more_of_the_app_found(self):
+        """Pages with no guide before, how-tos that read as a stat, and a page's name on its own."""
+        cases = {"how do i use the replay viewer": "replay", "how do i watch a round": "replay",
+                 "heat maps": "heatmaps", "how do I make a team board": "board", "how do I add my teammates": "dashboard",
+                 "how do i back up my stats": "privacy", "where are my stats saved": "privacy",
+                 "delete all my data": "privacy", "how do i mark a match as a scrim": "history",
+                 "can i use this on my phone": "download", "does it work on mac": "download",
+                 "match history": "history", "operator analytics": "operators", "players": "players",
+                 "team hub": "team", "dashboard": "dashboard"}
+        for question, page in cases.items():
+            with self.subTest(question):
+                reply = self.answer(question)
+                self.assertEqual((reply.kind, reply.links[0][0]), ("guide", page))
+        for question in ("how do i do on bank", "players with the most kills", "how many kills do i have"):
+            with self.subTest(question):
+                self.assertEqual(self.answer(question).kind, "stats")
+
     def test_a_ranking_isnt_mistaken_for_the_league_page(self):
         self.assertEqual(self.answer("where do I rank in my league").kind, "stats")
 

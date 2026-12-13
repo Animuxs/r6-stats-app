@@ -30,7 +30,8 @@ GUIDE: list[Topic] = [
     Topic("load", "Adding your matches",
           ("load replays", "load a replay", "load my replays", "add matches", "add a match", "add my matches",
            "import", "upload", "get started", "getting started", "start", "first time", "set up", "setup",
-           "no matches", "where do i begin", "how do i begin", "open a match", "open a replay", "confirm"),
+           "no matches", "where do i begin", "how do i begin", "open a match", "open a replay", "confirm",
+           "add my teammates", "add teammates", "add a player", "add players", "add my team"),
           "Matches get into your stats from the **Dashboard**:\n"
           "1. Open a match: the Windows app finds Siege's replay folder by itself; on the website, upload a "
           "match's replay folder (zipped) or its `.rec` files.\n"
@@ -102,7 +103,8 @@ GUIDE: list[Topic] = [
     Topic("types", "match types",
           ("match type", "match types", "tag a match", "tags", "scrim tag", "game day", "game days", "practice matches",
            "stage", "stages", "playoffs", "league or tournament", "tournament", "set match type", "filter matches",
-           "match category"),
+           "match category", "mark a match", "mark my match", "mark matches", "as a scrim", "as scrims",
+           "label a match"),
           "Every match can be a type (Game day, Scrim, Practice, Ranked, Casual or your own), a stage of the season "
           "(Regular season, Swiss stage, Play-ins, Playoffs: Finals...) and part of a **league or tournament**. Tick "
           "matches on **Match History** and pick **Set match type**, or set it when you add a match on the Dashboard. "
@@ -136,7 +138,8 @@ GUIDE: list[Topic] = [
           "matchday"),
     Topic("board", "Team board",
           ("team board", "team boards", "board", "boards", "custom page", "custom dashboard", "my own page", "panels",
-           "pin a chart", "pin an answer", "pin to a board", "arrange panels"),
+           "pin a chart", "pin an answer", "pin to a board", "arrange panels", "make a team board", "make a board",
+           "new board", "create a board", "a team board"),
           "**Team board** (in the **Team** menu) is a page you put together yourself: any question or chart, a "
           "player, the map pool, a scouting report, upcoming matches, who's available and notes, in any order. "
           "Make a board per job, like match prep and review. Everything on it stays up to date with your newest "
@@ -186,10 +189,28 @@ GUIDE: list[Topic] = [
           "theme"),
     Topic("download", "The Windows app",
           ("windows app", "download", "install", "installer", "update", "updates", "new version",
-           "browser edition", "portable", "uninstall", "is it safe", "virus", "signed"),
+           "browser edition", "portable", "uninstall", "is it safe", "virus", "signed", "on mac", "on a mac", "on my mac", "for mac", "macos", "macbook",
+           "linux", "chromebook", "phone", "my phone", "mobile", "iphone", "ipad", "android", "not on windows"),
           "**Get the Windows app** has the installer, a portable zip and a browser edition, plus checksums to "
-          "check the download. The Windows app checks GitHub for a newer version and offers it.",
+          "check the download. The Windows app checks GitHub for a newer version and offers it. Not on Windows? "
+          "The **browser edition** is the app as one web page that opens in any browser and reads a match's "
+          "replay files right there, never uploading them: the scoreboards, the round-by-round breakdown and "
+          "League & Team.",
           "download"),
+    Topic("replay", "Round replay",
+          ("round replay", "replay viewer", "replays page", "watch a round", "watch the round", "watch rounds",
+           "rewatch", "play back", "playback", "2d replay", "minimap", "kill feed", "trails", "see the round"),
+          "**Round replay** (in the **Replays** menu) plays a match's rounds back on the map from above: every "
+          "player a dot leaving a trail, with the kill feed, each floor's callouts, and heat maps of that match. "
+          "Pick the match, then the round, and play, pause or drag through it.",
+          "replay", ("Heat maps of a map",)),
+    Topic("heatmaps", "Heat maps",
+          ("heat maps page", "heat maps", "heat map", "positions", "player positions", "where players stand",
+           "where they play", "where do they play", "where we play", "setups", "callout", "callouts", "rotations"),
+          "**Heat maps** (in the **Replays** menu) shows where players spent their time over several matches, by "
+          "map, side, phase of the round, round and player, with the time at each callout. Pick the matches against "
+          "one opponent to scout their setups, or your own to check yours.",
+          "heatmaps", ("Scout Metro Tech",)),
     Topic("dock", "Docking the window",
           ("dock", "docked", "side of the screen", "next to the game", "overlay", "second monitor"),
           "In the Windows app, open the sidebar and press **Dock left** or **Dock right**: the app shrinks to a "
@@ -231,13 +252,16 @@ GUIDE: list[Topic] = [
           ("privacy", "my data", "data", "online", "offline", "internet", "ubisoft account", "ban", "banned",
            "cheat", "cheating", "anti cheat", "battleye", "safe to use", "uploaded", "upload my data", "stored",
            "who can see", "private", "shared", "offline mode", "telemetry", "analytics", "tracking", "tracked",
-           "privacy and offline", "see my stats", "see my data", "see my matches", "read my stats",
+           "privacy and offline", "back up", "backup", "back up my stats", "where are my stats",
+           "stats saved", "stats stored", "where is my data", "where are my matches", "delete my data",
+           "delete all my data", "forget my data", "see my stats", "see my data", "see my matches", "read my stats",
            "access my stats", "access my data", "can the developers", "can developers", "can the devs"),
           "R6 Match Stats only reads the replay files Siege has already saved. It never connects to the game, "
           "Ubisoft's servers or your account, never touches the game while it runs, and gives no advantage in a "
           "match. The Windows app keeps your stats on your PC, for nobody else, the developers included: there's "
           "no account, no server and no analytics. What it fetches is public, like a newer version or the team "
-          "rosters, and **offline mode** stops even that. **Privacy & offline** shows it all. It's an unofficial "
+          "rosters, and **offline mode** stops even that. **Privacy & offline** shows it all, and the one folder "
+          "your stats are in: copy it to back them up, delete it to forget them. It's an unofficial "
           "fan project, not made or endorsed by Ubisoft.",
           "privacy"),
     Topic("sync", "Your stats on more than one PC",
@@ -364,6 +388,7 @@ _HOW_TO = re.compile(r"\b(how (do|can|to|should)|where (do|can|is|are)|can i|hel
                      r"how (does|do) .{1,40} work|"
                      r"turn (on|off)|is it|does it|will i|whats new|what s new|who (made|makes|built|created|wrote|developed) (this|the|r6)\b(?! best| most| top)|"
                      r"(uploaded|uploads|sent|shared|stored) (anywhere|online|to|somewhere)|"
+                     r"^(please )?(delete|erase|wipe) (all )?(of )?(my|our) (data|stats)|"
                      r"(is|are) (my|our) (data|stats|replays|matches|info|information|files)|"
                      r"can (anyone|anybody|someone|somebody|the developers|developers|the devs|devs|you|ubisoft) "
                      r"(see|read|access|get))\b")
