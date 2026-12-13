@@ -31,7 +31,8 @@ That writes `browser/dist/`:
 - `share/`: the same page for hosts that only serve a page's own files. Pass
   `--pyodide <folder>` with Pyodide 0.27.7's core files (`pyodide.js`, `pyodide.asm.js`,
   `pyodide.asm.wasm`, `python_stdlib.zip`, `pyodide-lock.json`, and the SQLite wheel listed in `build.py`, from
-  `https://cdn.jsdelivr.net/pyodide/v0.27.7/full/`) to put them next to it.
+  `https://cdn.jsdelivr.net/pyodide/v0.27.7/full/`) to put them next to it. Add the `tzdata` wheel it also lists
+  so Match day's calendar file knows time zones; without it, match times stay at their clock time.
 
 The build compiles the parser (`browser/r6-dissect.wasm`) the first time, and again whenever
 `dissect/` has changed. Rebuild after updating the Liquipedia snapshot or
@@ -60,7 +61,7 @@ plans, and other maps on a 5 m grid (see [viewer/README.md](../viewer/README.md)
 
 ## Match-day planning
 
-The full-width layout includes a responsive companion rail and a **Match day** page. Fixtures and their time-zone labels, availability and prep notes are entered manually; the demo season displays labeled examples. Turn off the companion panels for a statistics-only view. Planning data is saved on this device in the same IndexedDB workspace, included in workspace backups, and can also be exported/restored as match-day JSON compatible with the desktop app.
+The full-width layout includes a responsive companion rail and a **Match day** page. Fixtures and their time-zone labels, availability and prep notes are entered manually; the demo season displays labeled examples. Turn off the companion panels for a statistics-only view. Planning data is saved on this device in the same IndexedDB workspace, included in workspace backups, and can also be exported/restored as match-day JSON compatible with the desktop app. **Add to calendar (.ics)** and **Post the plan** make the same calendar file and team-chat message as the desktop app.
 
 ## Shared team workspace (your team's own server)
 

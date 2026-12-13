@@ -24,6 +24,48 @@ class TestMatchday(unittest.TestCase):
         self.assertIn(f'min="{YEARS[0]}-01-01" max="{YEARS[-1]}-12-31"', script)
         self.assertIn(f">={YEARS[0]}&&Number(year[1])<={YEARS[-1]}", script)
 
+    def test_the_calendar_and_plan_are_the_desktops(self):
+        """The page's Add to calendar file and Post the plan message are the Windows app's, for its upcoming matches."""
+        from datetime import date
+
+        from matchday_data import MatchdayWorkspace, calendar_file, team_post
+        from metrics_engine import DISCORD_LIMIT
+
+        plan = {"fixtures": [
+            {"id": "a", "opponent": "Owls", "when": "2030-03-02T19:00:00", "timezone": "Central Time",
+             "kind": "League · BO5", "team": "Varsity"},
+            {"id": "b", "opponent": "Foxes", "when": "2030-03-09T18:30:00", "timezone": "Moon Time",
+             "kind": "League · BO3", "team": "Varsity"},
+            {"id": "c", "opponent": "Past", "when": "2020-01-01T19:00:00", "timezone": "Central Time",
+             "kind": "Other", "team": ""}],
+            "availability": {"Ana": "Confirmed"}, "notes": "Smokes on B"}
+        workspace, day = MatchdayWorkspace.from_dict(plan), date(2030, 1, 1)
+        files = json.loads(bridge.matchday_files(json.dumps(plan), json.dumps(["Ana", "Ben", 7]), "2030-01-01"))
+        not_a_roster = json.loads(bridge.matchday_files(json.dumps(plan), '{"Ana": 1}', "2030-01-01"))
+        self.assertEqual(not_a_roster["post"], team_post(workspace, [], DISCORD_LIMIT, day))
+        self.assertEqual(files["post"], team_post(workspace, ["Ana", "Ben"], DISCORD_LIMIT, day))
+        self.assertIn("Owls", files["post"])
+        self.assertEqual(files["unknownZones"], ["Moon Time"])
+        self.assertTrue(files["zones"])
+        calendar = files["calendar"].split("\r\n")
+        stamps = [line for line in calendar if line.startswith("DTSTAMP")]
+        self.assertEqual(files["calendar"].count("BEGIN:VEVENT"), 2)  # the one already played is left out
+        self.assertEqual([line for line in calendar if not line.startswith("DTSTAMP")],
+                         [line for line in calendar_file(workspace.upcoming(day)).split("\r\n")
+                          if not line.startswith("DTSTAMP")])
+        self.assertEqual(len(stamps), 2)
+
+        nothing = json.loads(bridge.matchday_files(json.dumps(plan), "[]", "2031-01-01"))
+        self.assertEqual(nothing["calendar"], "")  # nothing left to add: the page says so
+        self.assertEqual(nothing["unknownZones"], [])
+        self.assertTrue(json.loads(bridge.matchday_files(json.dumps(plan), "[]", "not a day"))["post"])
+
+    def test_the_page_offers_them(self):
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        for control in ("Add to calendar (.ics)", "Post the plan", "matchday_files", "ui.zones()"):
+            self.assertIn(control, script)
+        self.assertIn("zones:loadZones", (BROWSER / "index.html").read_text(encoding="utf-8"))
+
 
 class TestReport(unittest.TestCase):
     def test_matchups(self):

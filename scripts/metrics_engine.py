@@ -627,6 +627,7 @@ def sheet_safe(value: Any) -> Any:
     return value
 
 
+DISCORD_LIMIT = 2000  # characters in one Discord message
 _MASS_MENTION = re.compile(r"@(everyone|here)\b", re.IGNORECASE)
 
 

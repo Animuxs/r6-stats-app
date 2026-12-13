@@ -19,11 +19,10 @@ from typing import Any
 
 import streamlit as st
 
-from metrics_engine import chat_safe, rows_csv, sheet_safe
+from metrics_engine import DISCORD_LIMIT, chat_safe, rows_csv, sheet_safe
 from spreadsheet import MIME, workbook
 
 Rows = Sequence[Mapping[str, Any]]
-DISCORD_LIMIT = 2000  # characters in one Discord message
 PASTE_LIMIT = 500  # rows in the copy for a sheet; the files have every row
 
 

@@ -192,6 +192,8 @@ button:disabled {cursor:not-allowed;}
 .md-form label {display:grid;gap:5px;}
 .md-form textarea {min-height:110px;}
 .md-form .md-span {grid-column:1/-1;}
+#md-post label {display:grid;gap:5px;margin:12px 0;}
+#md-post textarea {width:100%;min-height:150px;box-sizing:border-box;}
 body.matchday-off .workspace-layout {grid-template-columns:minmax(0,1fr);}
 body.matchday-off #matchday-panel {display:none;}
 @media(max-width:1100px){.workspace-layout{grid-template-columns:minmax(0,1fr);}#matchday-panel .matchday-panel{display:grid;grid-template-columns:1fr 1fr;gap:16px;}}
@@ -374,14 +376,14 @@ body.matchday-off #matchday-panel {display:none;}
     return out;
   }
   // Python and the parser load once each; if one fails, only that one is tried again next time
-  let python = null, parser = null;
+  let python = null, parser = null, pyodideRef = null;
   function loadPython() {
     python ||= (async () => {
       step("python", "doing");
       if (!window.loadPyodide) await loadScript(R6.pyodideScript).catch(() => loadScript(R6.pyodideScriptFallback));
       const options = { indexURL: R6.pyodideBase };
       if (R6.stdlibBase64) options.stdLibURL = URL.createObjectURL(new Blob([base64Bytes(R6.stdlibBase64)]));
-      const pyodide = await window.loadPyodide(options);
+      const pyodide = pyodideRef = await window.loadPyodide(options);
       await pyodide.loadPackage("sqlite3");
       pyodide.runPython("import sqlite3");
       for (const [name, code] of Object.entries(R6.python)) pyodide.FS.writeFile(`/home/pyodide/${name}`, code);
@@ -390,6 +392,13 @@ body.matchday-off #matchday-panel {display:none;}
       return pyodide.pyimport("bridge");
     })().catch((e) => { python = null; throw new Error(`Python couldn't load (${e.message || e}). Check your connection and try again.`); });
     return python;
+  }
+  // the time zone database, only when something asks for a zone (a calendar file): it isn't in Pyodide's core.
+  // A copy without it (a share/ folder built from fewer files) keeps working, with times left floating
+  let zones = null;
+  function loadZones() {
+    zones ||= loadPython().then(() => pyodideRef.loadPackage("tzdata")).catch(() => { zones = null; });
+    return zones;
   }
   function loadParser() {
     parser ||= (async () => {
@@ -767,7 +776,7 @@ body.matchday-off #matchday-panel {display:none;}
   $("attribution").innerHTML = `${esc(R6.attribution)} <a href="https://liquipedia.net/rainbowsix/Liquipedia:Copyrights" target="_blank" rel="noopener">License</a>. Your pick is saved in this browser only.`;
   renderChip();
   renderEvents();
-  window.R6UI = {bridge:loadPython, renderReport, showTab, current:()=>current, saveLeague:save, currentLeague:()=>saved, store, esc};
+  window.R6UI = {bridge:loadPython, zones:loadZones, renderReport, showTab, current:()=>current, saveLeague:save, currentLeague:()=>saved, store, esc};
 })();
 </script>
 

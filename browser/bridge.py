@@ -69,6 +69,31 @@ def match_workbook(match_json: str) -> str:
     return base64.b64encode(workbook(me.match_sheets(match, me.compute_match_metrics(match)))).decode("ascii")
 
 
+def matchday_files(matchday_json: str, roster_json: str = "[]", today: str = "") -> str:
+    """Match day's Add to calendar file and Post the plan message, from the page's planning data, as the Windows
+    app makes them (matchday_data): {"calendar": iCalendar text ("" with no match coming up), "post": the message,
+    "unknownZones": the time zone labels it can't place, "zones": whether any time zone loaded (Pyodide's time zone
+    database is a separate package the page loads for a calendar, and a copy of the page can lack it)}. `today` is the page's own "YYYY-MM-DD" (Python's clock
+    here is UTC, a day ahead of America each evening)."""
+    from datetime import date
+
+    from matchday_data import MatchdayWorkspace, calendar_file, fixture_zone, team_post
+
+    workspace = MatchdayWorkspace.from_dict(json.loads(matchday_json))
+    names = json.loads(roster_json)
+    roster = [name for name in names if isinstance(name, str)][:200] if isinstance(names, list) else []
+    try:
+        day = date.fromisoformat(today)
+    except ValueError:
+        day = date.today()
+    upcoming = workspace.upcoming(day)
+    return json.dumps({"calendar": calendar_file(upcoming) if upcoming else "",
+                       "post": team_post(workspace, roster, me.DISCORD_LIMIT, day),
+                       "unknownZones": sorted({f["timezone"] for f in upcoming if not fixture_zone(f["timezone"])}),
+                       "zones": fixture_zone("UTC") is not None},
+                      ensure_ascii=False)
+
+
 def normalized(match_json: str) -> str:
     """Reopen a confirmed match without parsing its replay a second time."""
     return json.dumps(report(json.loads(match_json)), ensure_ascii=False)
