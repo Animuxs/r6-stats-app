@@ -200,8 +200,9 @@ GUIDE: list[Topic] = [
           "**Get the Windows app** has the installer, a portable zip and a browser edition, plus checksums to "
           "check the download. The Windows app checks GitHub for a newer version and offers it. Not on Windows? "
           "The **browser edition** is the app as one web page that opens in any browser and reads a match's "
-          "replay files right there, never uploading them: the scoreboards, the round-by-round breakdown and "
-          "League & Team.",
+          "replay files right there, never uploading them: the scoreboards and round-by-round breakdown, your "
+          "saved matches' stats, teams, operators and seasons, Ask, round replays, League & Team, and Match day "
+          "with the scouting report, map veto, calendar file and team plan. Teammates on a Mac or a phone use it.",
           "download"),
     Topic("replay", "Round replay",
           ("round replay", "replay viewer", "replays page", "watch a round", "watch the round", "watch rounds",
