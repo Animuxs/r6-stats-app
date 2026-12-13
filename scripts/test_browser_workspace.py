@@ -325,6 +325,31 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertIsNot(bridge._BUILT["path"], path)
         self.assertFalse(path.exists())  # the old one is gone
 
+    def test_the_pages_key_says_when_the_database_changed(self):
+        """The page sends a hash of its matches and teams: a new player picked or a match-day note saved keeps the
+        database, and a key that isn't a hash is ignored (the whole payload is hashed)."""
+        import hashlib
+
+        self.state["databaseKey"] = "a" * 64
+        self.run_engine()
+        path = bridge._BUILT["path"]
+        self.state.update(viewer=self.entry["players"][1], matchday={"fixtures": [], "availability": {}, "notes": "x"})
+        self.assertEqual(self.run_engine()["me"], self.entry["players"][1])
+        self.assertIs(bridge._BUILT["path"], path)
+        self.state["databaseKey"] = "b" * 64  # the matches changed
+        self.run_engine()
+        self.assertIsNot(bridge._BUILT["path"], path)
+        for key in ("A" * 64, "a" * 63, 5, None, "../x"):
+            self.state["databaseKey"] = key
+            self.run_engine()
+            self.assertEqual(bridge._BUILT["digest"], hashlib.sha256(json.dumps(self.state).encode()).hexdigest(), key)
+
+    def test_the_page_hashes_only_what_the_database_holds(self):
+        page = (BROWSER / "workspace.js").read_text()
+        self.assertIn("JSON.stringify([current.matches, current.teams])", page)
+        self.assertIn('crypto.subtle.digest("SHA-256"', page)
+        self.assertIn('`${payload.slice(0, -1)},"databaseKey":"${key}"}`', page)  # last, so it's the one read
+
     def test_a_match_that_cant_be_read_leaves_nothing_behind(self):
         self.run_engine()
         self.state["matches"].append({"key": "bad", "data": {"rounds": "not rounds"}, "players": ["Ana"]})

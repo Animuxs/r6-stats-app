@@ -115,10 +115,26 @@
     const points=data.map((r,i)=>[40+dx*(i+.5),position(r[y])]);
     return `<svg class="workspace-chart" viewBox="0 0 ${width} 235" role="img" aria-label="${esc(y)} by ${esc(x)}"><line x1="30" y1="${baseline}" x2="790" y2="${baseline}"/>${kind === "line" ? `<polyline points="${points.map(p => p.join(",")).join(" ")}"/>` : ""}${data.map((r,i) => `${kind === "line" ? `<circle cx="${points[i][0]}" cy="${points[i][1]}" r="4"/>` : `<rect x="${40+dx*i}" y="${Math.min(baseline,points[i][1])}" width="${Math.max(2,dx-6)}" height="${Math.max(1,Math.abs(baseline-points[i][1]))}"/>`}<text x="${points[i][0]}" y="205" text-anchor="middle">${esc(String(r[x]).slice(0,12))}</text><title>${esc(r[x])}: ${esc(r[y])}</title>`).join("")}</svg>`;
   }
-  let pythonQueue = Promise.resolve();
+  let pythonQueue = Promise.resolve(), hashed = {stats: null, key: null};
+  // The bridge makes its stats database again only when this changes: a hash of the matches and teams, all it holds.
+  // Picking a player or saving a match-day note then doesn't import every match again.
+  async function databaseKey(stats) {
+    if (hashed.stats !== stats) {
+      let key = null;
+      try { key = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stats)))].map(b => b.toString(16).padStart(2, "0")).join(""); }
+      catch { /* no Web Crypto here: the bridge hashes the whole payload instead */ }
+      hashed = {stats, key};
+    }
+    return hashed.key;
+  }
   function engine(action, args = {}) {
-    const payload = JSON.stringify({...state(), viewer: selectedPlayer(), demo:!!sample});
-    const run = pythonQueue.then(async () => JSON.parse((await ui.bridge()).workspace(payload, action, JSON.stringify(args))));
+    const current = state(), payload = JSON.stringify({...current, viewer: selectedPlayer(), demo:!!sample});
+    const stats = JSON.stringify([current.matches, current.teams]);
+    const run = pythonQueue.then(async () => {
+      // Hex, so it goes into the JSON as it is; last, so it's the one Python reads even if a restored workspace had one.
+      const key = await databaseKey(stats);
+      return JSON.parse((await ui.bridge()).workspace(key ? `${payload.slice(0, -1)},"databaseKey":"${key}"}` : payload, action, JSON.stringify(args)));
+    });
     pythonQueue = run.catch(() => {}); return run;
   }
   async function safely(fn) {

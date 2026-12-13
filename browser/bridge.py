@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import shutil
 from dataclasses import asdict
 from pathlib import Path
@@ -137,13 +138,12 @@ def normalized(match_json: str) -> str:
 _BUILT: dict[str, Any] = {}  # the last stats database made: {"digest", "folder", "path"}
 
 
-def _database(payload: str, entries: list[dict], teams: dict[str, list[str]]) -> Path:
-    """The stats database of the page's confirmed matches and saved teams. It's made again only when the workspace
-    changed since the last call, so asking another question, picking another team or scouting another opponent
-    doesn't import every match again."""
+def _database(digest: str, entries: list[dict], teams: dict[str, list[str]]) -> Path:
+    """The stats database of the page's confirmed matches and saved teams. It's made again only when `digest` (what
+    those hash to) changed since the last call, so asking another question, picking another player or team, scouting
+    another opponent or saving a match-day note doesn't import every match again."""
     from stats_db import StatsDB
 
-    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     if _BUILT.get("digest") == digest:
         return _BUILT["path"]
     if _BUILT:
@@ -184,7 +184,11 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
     planned = MatchdayWorkspace.from_dict(state["matchday"]) if state.get("matchday") is not None else None  # checked
     entries = state.get("matches", [])
     teams = state.get("teams", {})
-    built = _database(payload, entries, teams)
+    # The page hashes the matches and teams (all the database holds) as databaseKey; without one, the whole payload.
+    key = state.get("databaseKey")
+    digest = key if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{64}", key) else \
+        hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    built = _database(digest, entries, teams)
     with TemporaryDirectory(prefix="r6-browser-") as folder:
         path = built
         if action == "season":  # it adds the season's teams and matches: to a copy, so the next call starts clean
