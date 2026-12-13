@@ -364,7 +364,8 @@ def necc_directory() -> None:
                 except (OSError, ValueError) as error:
                     st.error(f"School feed unavailable: {error}")
         with upload_column:
-            uploaded = st.file_uploader("Import school catalog (.json)", type=["json"], key="necc_catalog_upload")
+            uploaded = st.file_uploader("Import school catalog (.json)", type=["json"], key="necc_catalog_upload",
+                                        max_upload_size=2)
             if uploaded:
                 try:
                     raw = uploaded.getvalue()

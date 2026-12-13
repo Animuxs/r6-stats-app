@@ -153,7 +153,7 @@ class BoardTab(Tab):
             column.button(name, key=f"board_start_{name}", on_click=_start, args=(name,), width="stretch")
             column.caption(about)
         with st.expander("Open a board someone sent you", icon=":material/upload_file:"):
-            file = st.file_uploader("Board file", type=["json"], key=f"board_file_{len(saved)}")  # empty again once added
+            file = st.file_uploader("Board file", type=["json"], key=f"board_file_{len(saved)}", max_upload_size=1)  # empty again once added
             if file and st.button("Add it", type="primary", key="board_import"):
                 try:
                     new = boards.from_file(file.getvalue())

@@ -79,7 +79,7 @@ class MatchdayTab(Tab):
         post.code(team_post(workspace, roster, DISCORD_LIMIT), language=None, wrap_lines=True, height=220)
         st.download_button("Export match-day JSON", json.dumps(workspace.to_dict(), indent=2),
                            file_name="R6MatchStats-Matchday.json", mime="application/json")
-        uploaded = st.file_uploader("Restore match-day JSON", type=["json"])
+        uploaded = st.file_uploader("Restore match-day JSON", type=["json"], max_upload_size=1)
         if uploaded and st.button("Restore planning data"):
             try:
                 if uploaded.size > 1000000:

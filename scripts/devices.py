@@ -15,7 +15,7 @@ import pandas as pd
 import streamlit as st
 
 from library_crypto import MIN_PASSPHRASE, PASSPHRASE, check_passphrase, sealed_with
-from library_sync import FOLDER_NAME, SUFFIX, BadLibrary, LibrarySync, Synced, read, suggested_folders, write
+from library_sync import FOLDER_NAME, MAX_BYTES, SUFFIX, BadLibrary, LibrarySync, Synced, read, suggested_folders, write
 from sources import can_read_local_files
 from tab import Tab
 from team_runtime import current_team
@@ -185,6 +185,7 @@ class DevicesTab(Tab):
                            mime="application/octet-stream", icon=":material/download:", key="devices_save",
                            disabled=usable is None)
         upload = st.file_uploader("Merge a library file", type=[SUFFIX.lstrip(".")], key="devices_upload",
+                                  max_upload_size=MAX_BYTES // 2**20,  # it can't hold more than that unpacked
                                   help=f"A {SUFFIX} file saved from the app on another PC.")
         opening = st.text_input("The file's passphrase", type="password", key="devices_upload_pass") \
             if upload is not None and sealed_with(upload.getvalue()) == PASSPHRASE else None
