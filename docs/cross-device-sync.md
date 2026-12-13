@@ -61,16 +61,18 @@ sent to it).
 
 On the team server, a workspace belongs to the exact address that made it, so many teams can use
 one provider. Workspaces made earlier per `.edu` domain keep opening for every address at that
-domain. The hosted pilot picks this up at its next deploy.
+domain. A team's own server picks this up when it deploys this version.
 
-## Why not a hosted account (yet)
+## Why there's no hosted account
 
-A sign-in-anywhere account would need a server holding everyone's matches. Unless it's end to end
-encrypted, its operators could read them, which breaks the promise that nobody, developers
-included, can see a user's data. The browser edition's shared team workspace is now built that way
-(`browser/team_crypto.js`, see `team-server/README.md`): the server holds a hash of the team email,
-proofs it can't reverse, and AES-256-GCM ciphertext. A personal hosted account for the desktop app
-must follow the same rules:
+The developers don't run servers, so there's no sign-in-anywhere account: the sync folder in the
+user's own cloud drive does that job. A hosted account would need a server holding everyone's
+matches, and unless it were end to end encrypted, its operators could read them, which breaks the
+promise that nobody, developers included, can see a user's data. The browser edition's shared team
+workspace, which a team deploys for itself, is built that way (`browser/team_crypto.js`, see
+`team-server/README.md`): the server holds a hash of the team email, proofs it can't reverse, and
+AES-256-GCM ciphertext. Anyone who ever self-hosts a personal account store must follow the same
+rules:
 
 - The library is encrypted on the PC with a key derived from a passphrase only the user knows
   (for example Argon2id or scrypt, then AES-GCM or XChaCha20-Poly1305).
@@ -83,8 +85,7 @@ must follow the same rules:
   free-tier host with a per-account size limit. Libraries are about 1–2 MB compressed for a busy
   season.
 
-The sync folder already meets the goal without any of that, so it ships first. A hosted account
-can reuse the same library format and merge, uploading the already encrypted `.r6library` bytes and
+The sync folder meets the goal without any server. A self-hosted store could reuse the same library format and merge, uploading the already encrypted `.r6library` bytes and
 the locked `library.key` where the folder would hold them: the server would never see the key.
 
 ## Limits

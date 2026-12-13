@@ -136,6 +136,9 @@ Constant-time credential digest comparisons and sampled logs/traces are configur
 
 ### Finalized browser pilot — October 16
 
+No longer current: the developers don't host a team server. A team deploys its own (see
+`team-server/README.md`).
+
 The free school-PIN browser service is now deployed and checked at:
 https://r6-team-workspace.team-server.workers.dev/#team-hub
 The successful deployment supersedes the earlier Cloudflare verification blocker.

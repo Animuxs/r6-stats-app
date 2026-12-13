@@ -283,20 +283,24 @@ is in a cloud drive, the drive's own app carries it to your other PCs, under you
 Everything it writes there is encrypted with a passphrase only you know, so the cloud
 provider, anyone who gets into the folder and the developers see only ciphertext.
 
-The one optional online service, the browser edition's shared team workspace, is end-to-end
-encrypted: the browser encrypts the team's data with a key from its PIN before sending it, so
-the server and its maintainers can't read a team's email, name, players or matches (see
-[Shared team workspace](#shared-team-workspace--browser-pilot)). It keeps no request logs.
+The developers don't run any server, and nothing in the app needs one. The browser edition's
+shared team workspace works only with a server a team deploys for itself, and even then it's
+end-to-end encrypted: the browser encrypts the team's data with a key from its PIN before
+sending it, so the server and whoever runs it can't read a team's email, name, players or
+matches (see [Shared team workspace](#shared-team-workspace-do-it-yourself)). It keeps no
+request logs.
 
 #
 I would like to thank [stnokott](https://github.com/stnokott) for their work on r6-dissect, along with [draguve](https://github.com/draguve) & other contributors at [draguve/R6-Replays](https://github.com/draguve/R6-Replays) for their additional reverse engineering work.
 
 
-## Shared team workspace — browser pilot
+## Shared team workspace (do it yourself)
 
-[Open the team-PIN browser pilot](https://r6-team-workspace.team-server.workers.dev/#team-hub)
-or [download its portable HTML](https://r6-team-workspace.team-server.workers.dev/R6MatchStats-School-PIN-Pilot.html)
-([SHA-256 checksum](https://r6-team-workspace.team-server.workers.dev/SHA256SUMS.txt)).
+The developers don't host a team server. To share a workspace online in the browser edition, a
+team deploys its own copy of `team-server/` on its own free Cloudflare account
+([how](team-server/README.md#deployment)) and everyone types that server's address in Team
+hub. To share with no server at all, use the Windows app's **Sync & devices** with a folder the
+team shares in a cloud drive: it's encrypted with the team's sync passphrase.
 
 A captain creates a team workspace with any email address (school, personal or work: no
 school or league tie is needed) and shares that team email and its PIN privately. Everyone
@@ -305,9 +309,7 @@ is sent to it. The workspace is **end-to-end encrypted** in the browser before i
 the server, whoever runs it and the developers hold only a scrambled copy and a hash of the
 team email, never the address, team name, players, matches, PIN or recovery code, and a team
 can delete its copy from the server at any time. A workspace made before encryption moves
-over once with its old email and PIN, and the server's readable copy is deleted. The hosted
-pilot gets this, and the any-email sign-up, at its next deploy of `team-server/`. The free
-pilot uses persistent Cloudflare D1 storage and limits a shared workspace to 1.9 MB once
-compressed and encrypted. Export backups and refresh to load teammates' changes. Desktop password-login
-workspaces remain separate. This pilot does not change the stable Windows release or claim
-trusted Windows code signing. See [deployment and limits](team-server/README.md).
+over once with its old email and PIN, and the server's readable copy is deleted. The server
+uses persistent Cloudflare D1 storage and limits a shared workspace to 1.9 MB once compressed
+and encrypted. Export backups and refresh to load teammates' changes. Desktop password-login
+workspaces remain separate. See [deployment and limits](team-server/README.md).

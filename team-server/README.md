@@ -1,4 +1,9 @@
-# Free shared team workspace (draft)
+# Shared team workspace server (do it yourself)
+
+The developers don't run this service, and the app never needs it. A team that wants a shared
+online workspace in the browser edition deploys its own copy on its own free Cloudflare account
+(see [Deployment](#deployment)) and shares that address with teammates. Teams that would rather
+run no server share through the Windows app's **Sync & devices** folder instead.
 
 This service uses Cloudflare Workers Free and D1, without Supabase, an identity provider,
 or an email sender. It is a separate backend for the portable browser edition; the existing
@@ -59,13 +64,12 @@ row and its sessions. The team gets a new PIN and recovery code, because the old
 known to the server. A maintainer who wants no readable workspace left at all can, after
 giving teams time to move, run `DELETE FROM sessions; DELETE FROM teams;` on the database.
 
-## Current pilot
+## Updating a server deployed before encryption
 
-https://r6-team-workspace.team-server.workers.dev/#team-hub
-
-Live HTTPS health and two-email shared-workspace behavior were verified on the version before
-encryption. End-to-end encryption takes effect at the next deploy, after applying migration
-0002 (below). It is not a Windows release.
+Apply migration 0002 (`npx wrangler d1 migrations apply r6-team-workspace --remote`), then deploy
+again (below). Until then, that server still holds its workspaces readable. To shut one down
+instead, `npx wrangler delete` removes the Worker and `npx wrangler d1 delete r6-team-workspace`
+erases its database.
 
 ## Deployment
 
@@ -101,10 +105,10 @@ rekeying, deletion, moving older workspaces (and erasing their readable copy), r
 cleanup of expired rows. The browser flow (create, save, a teammate signing in, reload, recovery,
 delete, moving an older workspace) was also run in Chromium against this worker.
 
-## Pilot limits and remaining work
+## Limits and remaining work
 
 A shared workspace is capped at 1.9 MB once compressed and encrypted, to stay below D1's row
-limit. This is a pilot limitation, not the 5 GB account storage quota. Large replay collections
+limit. This is this service's limit, not the 5 GB account storage quota. Large replay collections
 need chunked or per-match storage before broad release. A valid PIN grants equal access to
 that team's data. An address can be used by anyone who types it: ownership is not checked.
 There is no email-based PIN retrieval or reset, and no one, maintainers included, can open a
