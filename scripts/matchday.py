@@ -6,11 +6,12 @@ from uuid import uuid4
 import streamlit as st
 
 from ask_engine import opponent_names
-from matchday_data import AVAILABILITY, KINDS, MatchdayWorkspace, calendar_file, fixture_when, fixture_zone
+from matchday_data import (AVAILABILITY, KINDS, MatchdayWorkspace, calendar_file, fixture_when, fixture_zone,
+                           team_post)
 from scouting import Scout, scout
 from spreadsheet import MIME, workbook
 from tab import Tab
-from table_export import chat_message, file_name
+from table_export import DISCORD_LIMIT, chat_message, file_name
 from ui import md
 
 
@@ -72,6 +73,10 @@ class MatchdayTab(Tab):
             self.session.save_matchday(workspace)
             self.note("success", "Match-day notes and availability saved.")
             st.rerun()
+        post = st.popover("Post the plan", icon=":material/forum:",
+                          help="The next match, who's in and your notes, as one message for Discord or a team chat")
+        post.caption("Copy this (the icon at its corner) and paste it into your team's chat.")
+        post.code(team_post(workspace, roster, DISCORD_LIMIT), language=None, wrap_lines=True, height=220)
         st.download_button("Export match-day JSON", json.dumps(workspace.to_dict(), indent=2),
                            file_name="R6MatchStats-Matchday.json", mime="application/json")
         uploaded = st.file_uploader("Restore match-day JSON", type=["json"])

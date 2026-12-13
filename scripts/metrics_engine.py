@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -624,6 +625,15 @@ def sheet_safe(value: Any) -> Any:
     if isinstance(value, str) and value.startswith(_FORMULA_START) and any(c.isalpha() for c in value):
         return "'" + value
     return value
+
+
+_MASS_MENTION = re.compile(r"@(everyone|here)\b", re.IGNORECASE)
+
+
+def chat_safe(text: str) -> str:
+    """Text to paste into Discord that can't ping a whole server: a name or note with "@everyone" or "@here" in it
+    keeps them, with an invisible space after the @ so they don't notify anyone."""
+    return _MASS_MENTION.sub("@\u200b\\1", text)
 
 
 def rows_csv(rows: list[dict]) -> str:

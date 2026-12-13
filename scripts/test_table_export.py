@@ -46,6 +46,12 @@ class TestCopies(unittest.TestCase):
         self.assertEqual(chat_message("**Scouting**", {"Maps": maps, "None": []}),
                          "**Scouting**\n**Maps**\n" + text_table(maps)[0])
 
+    def test_a_chat_message_pings_nobody(self):
+        message = chat_message("**Scouting @everyone**", {"@here": [{"Player": "@everyone"}]})
+        self.assertNotIn("@everyone**", message)
+        self.assertIn("@\u200beveryone**\n**@\u200bhere**", message)
+        self.assertIn("@everyone", message.split("```")[1])  # in a code block it pings nobody anyway
+
     def test_a_chat_message_fits_one_message(self):
         many = [{"Player": f"Player number {i}", "Kills": i} for i in range(300)]
         tables = {"Few": [{"Map": "Bank"}], "Many": many, "After": [{"Map": "Oregon"}]}

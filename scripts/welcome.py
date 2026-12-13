@@ -37,7 +37,8 @@ WHATS_NEW: dict[str, tuple[str, list[str]]] = {
         "message, and **Players** exports a whole profile next to its Player card.",
         "**Map veto** on **Match day**: the map to pick and the one to ban against your next opponent, from your "
         "team's map pool, even for a team you've never played. **Add to calendar** puts your upcoming matches in "
-        "Google Calendar, Outlook or Apple Calendar, at the right time for each teammate.",
+        "Google Calendar, Outlook or Apple Calendar, at the right time for each teammate, and **Post the plan** "
+        "tells the team chat the next match, who's in and your notes.",
         "**Display & accessibility**: bigger text, high contrast, blue and orange for a win and a loss (for "
         "red-green colour blindness), plain headings, roomier lines, no animations, a centered page, the menu in "
         "the sidebar, the page the app opens on, and pages you don't use taken out of the menu.",

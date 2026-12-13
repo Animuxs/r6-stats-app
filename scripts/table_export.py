@@ -19,7 +19,7 @@ from typing import Any
 
 import streamlit as st
 
-from metrics_engine import rows_csv, sheet_safe
+from metrics_engine import chat_safe, rows_csv, sheet_safe
 from spreadsheet import MIME, workbook
 
 Rows = Sequence[Mapping[str, Any]]
@@ -82,11 +82,11 @@ def chat_message(words: str, tables: Mapping[str, Rows], limit: int = DISCORD_LI
     """`words`, then each table under its name, lined up, in one chat message of at most `limit` characters. A
     table that doesn't fit whole shows the rows that do and says how many are left out; the tables after it are
     left out too, so what's sent is always the start of the full message."""
-    text = words
+    text = chat_safe(words)[:limit]
     for name, rows in tables.items():
         if not rows:
             continue
-        heading, more = f"\n**{name}**\n", f"\n…and {len(rows):,} more rows"  # the most `more` can be
+        heading, more = f"\n**{chat_safe(name)}**\n", f"\n…and {len(rows):,} more rows"  # the most `more` can be
         room = limit - len(text) - len(heading) - len(more)
         table, fits = text_table(rows, room) if room > 0 else ("", 0)
         if not fits:

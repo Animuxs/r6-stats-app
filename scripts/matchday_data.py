@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 from zoneinfo import ZoneInfo
 
+from metrics_engine import chat_safe
 from scouting import scout
 
 AVAILABILITY = ("Unconfirmed", "Confirmed", "Unavailable")
@@ -99,6 +100,32 @@ def fixture_when(fixture: dict, zone: bool = True) -> str:
     """When a fixture is, the same everywhere: "Mon, Oct 19 · 19:00 · Central Time"."""
     when = f"{datetime.fromisoformat(fixture['when']):%a, %b %d · %H:%M}"
     return when + (f" · {fixture['timezone']}" if zone and fixture.get("timezone") else "")
+
+
+_STATUS_WORDS = {"Confirmed": "In", "Unconfirmed": "Not confirmed yet", "Unavailable": "Out"}
+
+
+def team_post(workspace: MatchdayWorkspace, roster: list[str], limit: int, today: date | None = None) -> str:
+    """The plan as one message for Discord or a team chat, at most `limit` characters: the next match and the two
+    after it, who's in, who's out and who hasn't said, then the preparation notes (cut short to fit)."""
+    lines = []
+    upcoming = workspace.upcoming(today)
+    if upcoming:
+        first = upcoming[0]
+        team = f"{first['team'].strip()} " if first["team"].strip() else ""
+        lines.append(f"**{team}vs {first['opponent']}**: {fixture_when(first)}" + (f" · {first['kind']}" if first["kind"] else ""))
+        lines += [f"Then vs {f['opponent']}: {fixture_when(f)}" for f in upcoming[1:3]]
+    else:
+        lines.append("**No upcoming matches planned yet.**")
+    said = {status: [p for p in roster if workspace.availability.get(p, "Unconfirmed") == status] for status in AVAILABILITY}
+    lines += [f"{_STATUS_WORDS[status]}: {', '.join(said[status])}" for status in ("Confirmed", "Unavailable", "Unconfirmed")
+              if said[status]]
+    text = chat_safe("\n".join(lines))[:limit]
+    notes = chat_safe(workspace.notes.strip())
+    room = limit - len(text) - len("\n\n")
+    if notes and room > 1:
+        text += "\n\n" + (notes if len(notes) <= room else notes[:room - 1].rstrip() + "…")
+    return text
 
 
 def fixture_zone(label: str) -> ZoneInfo | None:

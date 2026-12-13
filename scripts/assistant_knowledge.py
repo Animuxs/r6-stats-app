@@ -131,9 +131,11 @@ GUIDE: list[Topic] = [
           ("match day", "matchday", "upcoming match", "upcoming matches", "schedule", "availability", "plan a match",
            "fixture", "next match", "next opponent", "scout", "scouting", "scouting report", "map veto",
            "veto plan", "plan the veto", "pick and ban", "picks and bans", "calendar", "google calendar",
-           "outlook", "ics", "add to calendar", "our matches in my calendar", "time zone", "time zones"),
+           "outlook", "ics", "add to calendar", "our matches in my calendar", "time zone", "time zones",
+           "post the plan", "who's playing", "who is available", "tell the team"),
           "**Match day** is for planning: add upcoming matches, track who's available and keep preparation "
-          "notes, and **Add to calendar** saves them for Google Calendar, Outlook or Apple Calendar. **Scout an "
+          "notes; **Add to calendar** saves the matches for Google Calendar, Outlook or Apple Calendar, and **Post "
+          "the plan** gives the team chat the next match, who's in and your notes. **Scout an "
           "opponent** there shows every meeting with a team you've played, the maps, who on your "
           "side does best against them and their players your stats have, and a **Map veto**: the map to pick and "
           "the one to ban, from your team's map pool. **Share this report** sends it to the "
