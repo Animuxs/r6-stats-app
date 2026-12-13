@@ -31,6 +31,12 @@ See [scripts/README.md](scripts/README.md) for details, including how to
 publish the website (Streamlit Community Cloud) and the Windows app (GitHub
 Releases).
 
+Use it on more than one PC? **Sync & devices** keeps one library of matches on
+all of them through a folder in your own OneDrive, Google Drive, Dropbox or
+iCloud (any email or account works), a network folder or a USB stick: no
+account with us, and nothing sent to us
+([how it works](scripts/README.md#sync--devices-one-library-on-every-pc)).
+
 The matches you confirm go into a local stats database, with only the
 players you pick in each one (a stranger on your team in Ranked never counts as
 your teammate), so the app adds match history, operator and team analytics
@@ -270,7 +276,8 @@ Those sites see the request as any website would (your IP address, and the app's
 Nothing about you is sent. **Offline mode**, on the same page, stops every one of them, and the app
 works the same from your replays. The app's window talks to its own server on your computer
 (`127.0.0.1`), which isn't reachable from other machines, and Streamlit's usage statistics are
-turned off.
+turned off. **Sync & devices** only reads and writes a folder you pick on your own PC; if that folder
+is in a cloud drive, the drive's own app carries it to your other PCs, under your account.
 
 #
 I would like to thank [stnokott](https://github.com/stnokott) for their work on r6-dissect, along with [draguve](https://github.com/draguve) & other contributors at [draguve/R6-Replays](https://github.com/draguve/R6-Replays) for their additional reverse engineering work.

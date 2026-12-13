@@ -29,7 +29,8 @@ import display_settings
 from branding import render_identity
 from menu import navigation
 from session import Session
-from sources import demo_active, start_demo, stop_demo
+import library_sync
+from sources import can_read_local_files, demo_active, start_demo, stop_demo
 
 if __name__ == "__main__":
     from streamlit import runtime
@@ -87,6 +88,8 @@ if can_dock():
             send_window_command("dock", edge="right")
 if is_windows_app() and not connections.offline():
     rosters.update_on_launch()  # newer team rosters, at most once a day, in the background
+if not demo_active() and can_read_local_files():
+    library_sync.sync_on_open(Session())  # once a session: what your other PCs added, from the sync folder
 # the demo season: a made-up season in a stats database of its own, from the sidebar or ?demo in the
 # address (a link to share), so every page has something to show and nobody's real stats are touched
 if "demo" in st.query_params and not Session().get("demo_from_link"):

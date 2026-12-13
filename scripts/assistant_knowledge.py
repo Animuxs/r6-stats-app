@@ -233,6 +233,18 @@ GUIDE: list[Topic] = [
           "rosters, and **offline mode** stops even that. **Privacy & offline** shows it all. It's an unofficial "
           "fan project, not made or endorsed by Ubisoft.",
           "privacy"),
+    Topic("sync", "Your stats on more than one PC",
+          ("sync", "synced", "syncing", "another pc", "another computer", "other pc", "other computer", "second pc",
+           "new pc", "new computer", "laptop", "more than one pc", "more than one computer", "multiple pcs",
+           "multiple computers", "multiple devices", "devices", "move my stats", "transfer my stats",
+           "library file", "onedrive", "google drive", "dropbox", "icloud", "sync and devices"),
+          "**Sync & devices** keeps one collection of matches on every PC you use the app on. Pick a folder they "
+          "can all reach (in OneDrive, Google Drive, Dropbox or iCloud, with any email or account you have, a "
+          "network folder or a USB stick) and each PC merges the others' matches, notes, match types, teams and "
+          "goals into its own: nothing is counted twice, and nothing you removed comes back. There's no account "
+          "to make with us, and nothing goes to us. No folder? Save your library as a file and merge it on the "
+          "other PC.",
+          "devices", ("Is my data private?",)),
     Topic("about", "About R6 Match Stats",
           ("who made this", "who made the app", "who makes this", "who built this", "who built the app",
            "who created this", "who created the app", "who wrote this", "who developed this", "who developed the app",

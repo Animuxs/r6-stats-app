@@ -484,6 +484,39 @@ developers can't be sent. On your PC it's saved in `desktop-settings.json` next
 to your stats; someone using the app from another computer has it for the visit
 only. You can also ask the assistant: *go offline*, *go back online*.
 
+### Sync & devices: one library on every PC
+
+**App > Sync & devices** keeps one collection of matches on every PC you use
+the app on: a desktop, a laptop, the team's PC. Nothing starts from scratch,
+and there's no account to make: pick a folder every PC can reach and pick the
+same one on each.
+
+- **A sync folder**: one in OneDrive, Google Drive, Dropbox or iCloud (with
+  whatever email or account you already have there: school, personal or work),
+  a network folder or a USB stick. The app makes a folder called
+  `R6 Match Stats library` in it, and each PC writes its library there as a file
+  of its own (`<PC name>-<id>.r6library`) and merges everyone else's: when the
+  app opens, and when you click **Sync now**. Share the folder with teammates to
+  pool everyone's matches.
+- **By hand**: **Save my library file** and merge it on the other PC with
+  **Merge a library file** (email it to yourself, a USB stick, a chat).
+
+A library holds the matches you confirmed (with the players you picked), notes
+and video links, match types, stages and leagues, the teams you built and
+everyone's goals: not your replays, settings or team logins. Merging keeps the
+newest of everything: of two copies of a match the one with more rounds wins (a
+match being played gains rounds), then the one changed last; a removed match,
+note or team stays removed unless it's added again after; merging the same file
+twice changes nothing, and every PC ends up with the same library whatever
+order they sync in. A file that's damaged or made up is turned down whole, never
+half merged, and only this version's own columns ever reach the database.
+
+The app only reads and writes the folder: your cloud drive's own app carries it
+between PCs, under your account. Nothing goes to the developers, who can't see
+it. Anyone who can open the folder can read the files in it, so keep it to a
+folder only you, or your team, can open. `library_sync.py` reads and writes the
+files and the folder; `stats_db.py` stamps every change and does the merging.
+
 ### Leagues and tournaments
 
 **League & Team** is where you say where your team competes, from three places:
@@ -735,7 +768,7 @@ metrics_engine.compute_match_metrics  →  PlayerStats per player
    ▼                ▼
 app.py → report.py (Dashboard), ask.py, history.py, teams.py, operators.py,
   (Streamlit)  export.py, replay.py, heatmaps.py, league.py, display.py,     /  match_stats.py (CLI)
-               privacy.py, download.py
+               privacy.py, devices.py, download.py
 ```
 
 `app.py` is the entry point: it sets up the page's styling, header and
@@ -746,7 +779,8 @@ lists everything the app reaches on the internet and keeps offline mode, which
 every fetch, web font and web logo asks first. `sources.py` is where every page gets its replays: the source
 picked on the Dashboard (or, on your PC, the game's `MatchReplay` folder), each
 match parsed at most once per session. `stats_db.py` is the database, which
-only takes a match when it's confirmed on the Dashboard.
+only takes a match when it's confirmed on the Dashboard; `library_sync.py`
+merges it with your other PCs' through a sync folder (Sync & devices).
 
 The tabs are one program on one shared session:
 

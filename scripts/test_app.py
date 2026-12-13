@@ -25,7 +25,10 @@ import app_info
 import necc_data
 import parser as replay_parser
 import season_stats
+from library_sync import FOLDER_NAME, LibrarySync, read
 from menu import MENU
+from sample_data import SAMPLE_MATCH
+from stats_db import StatsDB
 from tab import PAGES
 
 APP = str(Path(__file__).with_name("app.py"))
@@ -592,6 +595,63 @@ class TestPrivacyPage(unittest.TestCase):
         self.assertTrue(any("Kept for this visit" in c.value for c in at.caption))
         self.assertNotIn("fonts.googleapis", TestDisplayPage.css(at))
         self.assertFalse((self.db.parent / "desktop-settings.json").exists())  # nothing written on the owner's PC
+
+
+class TestSyncPage(unittest.TestCase):
+    """Sync & devices: another PC's matches come in through a folder both can reach, and this PC's go out."""
+
+    def setUp(self):
+        self.db = Path(tempfile.mkdtemp(dir=_DB_FOLDER)) / "stats.db"
+        patch = mock.patch.object(season_stats, "DEFAULT_DB_PATH", self.db)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.cloud = Path(tempfile.mkdtemp(dir=_DB_FOLDER))
+        # the laptop: a match of its own, already synced to the folder
+        laptop_sync = LibrarySync(self.cloud.parent / f"{self.cloud.name}-laptop.json")
+        laptop_sync.use(self.cloud)
+        with StatsDB(":memory:") as laptop:
+            laptop.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH, players=["Kanto"])
+            laptop_sync.sync(laptop)
+        found = mock.patch("library_sync.suggested_folders", return_value=[])  # whatever drives this PC has
+        found.start()
+        self.addCleanup(found.stop)
+
+    def test_picking_the_folder_brings_in_the_other_pcs_matches(self):
+        at = run_app()
+        at.switch_page("devices.py").run()
+        self.assertFalse(at.exception)
+        at.text_input(key="devices_typed").set_value(str(self.cloud)).run()
+        at.button(key="devices_use").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("Synced. 1 match added or updated" in s.value for s in at.success))
+        with StatsDB(self.db) as db:
+            self.assertEqual(db.players_by_match(), {"demo-match-0001": ["Kanto"]})
+        files = sorted(p.name for p in (self.cloud / FOLDER_NAME).iterdir())
+        self.assertEqual(len(files), 2)  # the laptop's, and now this PC's
+        self.assertIn("(this one)", " ".join(table_index(at)))
+        made = downloads(at)
+        self.assertIn("demo-match-0001", json.dumps(read(made["R6 match library.r6library"])["match"]))
+        # the next time the app opens, it syncs on its own: nothing new, nothing written again
+        at = run_app()
+        at.switch_page("devices.py").run()
+        self.assertTrue(any("Already up to date" in c.value for c in at.caption))
+        at.button(key="devices_stop").click().run()
+        self.assertFalse(at.exception)
+        self.assertIsNotNone(at.text_input(key="devices_typed"))
+
+    def test_not_on_the_website_or_in_the_demo(self):
+        at = run_app(local_visitor=False)
+        at.switch_page("devices.py").run()
+        self.assertTrue(any("Windows app" in i.value for i in at.info))
+        at = run_app()
+        next(b for b in at.button if b.label == "Try the demo season").click().run()
+        at.switch_page("devices.py").run()
+        self.assertTrue(any("Leave the demo season" in w.value for w in at.warning))
+
+
+def table_index(at: AppTest) -> list[str]:
+    """The first plain table's row names."""
+    return [str(name) for name in at.table[0].value.index]
 
 
 class TestAnalyticsPages(unittest.TestCase):

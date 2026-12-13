@@ -29,6 +29,9 @@ Tables (SQLite, in the same file as the season tracker's tables):
     review_*       copies of the four match tables, for the matches an earlier version added on
                    its own with every player in them. They don't count until you check them on
                    Match History: keep the players you track, or remove the match.
+    sync_stamps    when each match, note, type, team and player's goals last changed or was removed,
+                   so merging another PC's library (library_sync.py) keeps the newest of each and
+                   never brings back what was removed
 
 Every number comes from metrics_engine.compute_match_metrics, exactly what the
 scoreboards show. A player's EPS is still worked out against everyone in the
@@ -42,7 +45,7 @@ import json
 
 import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 from urllib.parse import urlsplit
@@ -163,6 +166,14 @@ CREATE TABLE IF NOT EXISTS stats_meta (
     key   TEXT PRIMARY KEY,
     value TEXT
 );
+
+CREATE TABLE IF NOT EXISTS sync_stamps (
+    kind    TEXT NOT NULL,              -- one of SYNCED
+    key     TEXT NOT NULL,              -- the match id, or the team or player casefolded
+    stamp   TEXT NOT NULL,              -- when it last changed, on whichever PC: UTC, sync_time()
+    removed INTEGER NOT NULL DEFAULT 0, -- 1: it was taken out then, so a merge doesn't bring it back
+    PRIMARY KEY (kind, key)
+);
 """
 
 
@@ -207,6 +218,9 @@ STAGE_SQL = "NULLIF((SELECT stage FROM match_types WHERE match_id = m.match_id),
 EVENT_SQL = "NULLIF((SELECT event FROM match_types WHERE match_id = m.match_id), '')"
 MAX_NOTE = 2000  # characters
 MAX_VOD = 500
+# what a library holds (library() and merge_library()), each with the fields its value has
+SYNCED = {"match": (), "note": ("note", "vod"), "type": ("type", "stage", "event"), "team": ("team", "players"),
+          "goals": ("goals",)}
 
 
 class NotAdded(ValueError):
@@ -233,6 +247,11 @@ def clean_vod(link: str) -> str:
             or any(c.isspace() for c in link) or len(link) > MAX_VOD):
         raise BadNote("The video link must be a web address, like https://youtu.be/... or https://twitch.tv/....")
     return link
+
+
+def sync_time() -> str:
+    """Now, as a sync stamp: UTC to the microsecond, so stamps from any PC sort in the order they were made."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def default_path() -> Path:
@@ -450,6 +469,7 @@ class StatsDB:
                 for mid in old | {match_id}:
                     for table in MATCH_TABLES:
                         self._conn.execute(f"DELETE FROM {prefix}{table} WHERE match_id = ?", (mid,))
+                self._stamp("match", old - {match_id}, removed=True)
             self._conn.execute(_INSERT_MATCH, (
                 match_id, source, files, played_at_from_folder(source) or match.get("played_at"), match.get("map"),
                 match.get("match_type"), team_names[0], team_names[1], score[0], score[1], len(rounds),
@@ -458,6 +478,7 @@ class StatsDB:
             self._conn.executemany(_INSERT_PLAYER, player_rows)
             self._conn.executemany(_INSERT_ROUND, round_rows)
             self._conn.executemany(_INSERT_TEAM_ROUND, [(match_id, *row) for row in team_rounds(match)])
+            self._stamp("match", [match_id])
         return match_id
 
     def to_fill(self) -> list[dict[str, Any]]:
@@ -500,6 +521,8 @@ class StatsDB:
                             " AND round = ? AND player_key = ? AND clutch_attempt IS NULL",
                             (_clutch_attempt(rb), match_id, index, name.casefold())).rowcount:
                         filled.add(index)
+            if filled:
+                self._stamp("match", [match_id])
         return len(filled)
 
     def remove_match(self, *match_ids: str) -> None:
@@ -512,6 +535,7 @@ class StatsDB:
                     self._conn.executemany(f"DELETE FROM {prefix}{table} WHERE match_id = ?", ids)
             for table in ("match_types", "match_notes"):
                 self._conn.executemany(f"DELETE FROM {table} WHERE match_id = ?", ids)
+            self._stamp("match", match_ids, removed=True)
 
     # -------------------------------------------------------------- types ----
 
@@ -520,7 +544,7 @@ class StatsDB:
         """Say what kind of match these are ("" for what their replays say), their stage of the season and
         the league or tournament they were for ("" for none); None leaves one as it is. Raises BadNote for
         a name that's too long."""
-        chosen = []
+        match_ids, chosen = list(match_ids), []
         for name, known in ((kind, (*MATCH_TYPES, *self.types())), (stage, (*STAGES, *self.stages())),
                             (event, self.events())):
             if name is None:
@@ -537,6 +561,7 @@ class StatsDB:
                                    "COALESCE(:event, '')) ON CONFLICT DO UPDATE SET type = COALESCE(:type, type), "
                                    "stage = COALESCE(:stage, stage), event = COALESCE(:event, event)",
                                    [dict(zip(("type", "stage", "event"), chosen), id=match_id) for match_id in match_ids])
+            self._stamp("type", match_ids)
 
     def _in_use(self, sql: str, order: tuple[str, ...]) -> list[str]:
         found = {r[0] for r in self._conn.execute(f"SELECT DISTINCT {sql} FROM matches m") if r[0]}
@@ -578,27 +603,28 @@ class StatsDB:
                                    (match_id, note, vod, datetime.now().isoformat(timespec="seconds")))
             else:
                 self._conn.execute("DELETE FROM match_notes WHERE match_id = ?", (match_id,))
+            self._stamp("note", [match_id], removed=not (note or vod))
 
     # -------------------------------------------------------------- goals ----
 
-    def goals(self, player: str) -> dict[str, float]:
-        """A player's goals: {stat key: target} (Players sets them; kept in stats_meta, like the data version)."""
-        row = self._conn.execute("SELECT value FROM stats_meta WHERE key = 'goals'").fetchone()
-        try:
-            every = json.loads(row["value"]) if row else {}
-        except ValueError:  # never a page down over a damaged setting
-            every = {}
-        mine = every.get(player.casefold(), {}) if isinstance(every, dict) else {}
-        return {k: float(v) for k, v in mine.items() if isinstance(v, (int, float))} if isinstance(mine, dict) else {}
-
-    def save_goal(self, player: str, stat: str, target: float | None) -> None:
-        """Set a player's goal for a stat, or clear it with None."""
+    def _every_goal(self) -> dict[str, Any]:
+        """{casefolded player: {stat key: target}}: every player's goals (kept in stats_meta, like the data
+        version), {} for a damaged setting, never a page down over one."""
         row = self._conn.execute("SELECT value FROM stats_meta WHERE key = 'goals'").fetchone()
         try:
             every = json.loads(row["value"]) if row else {}
         except ValueError:
             every = {}
-        every = every if isinstance(every, dict) else {}
+        return every if isinstance(every, dict) else {}
+
+    def goals(self, player: str) -> dict[str, float]:
+        """A player's goals: {stat key: target} (Players sets them)."""
+        mine = self._every_goal().get(player.casefold(), {})
+        return {k: float(v) for k, v in mine.items() if isinstance(v, (int, float))} if isinstance(mine, dict) else {}
+
+    def save_goal(self, player: str, stat: str, target: float | None) -> None:
+        """Set a player's goal for a stat, or clear it with None."""
+        every = self._every_goal()
         mine = every.setdefault(player.casefold(), {})
         if target is None:
             mine.pop(stat, None)
@@ -608,6 +634,7 @@ class StatsDB:
             every.pop(player.casefold(), None)
         with self._conn:
             self._conn.execute("INSERT OR REPLACE INTO stats_meta VALUES ('goals', ?)", (json.dumps(every),))
+            self._stamp("goals", [player.casefold()], removed=not mine)
 
     def notes(self) -> dict[str, dict[str, str]]:
         """{match_id: {"note", "vod"}} for every match in your stats with a note."""
@@ -712,6 +739,7 @@ class StatsDB:
         keep = self._checked_keep(match_id, players)
         with self._conn:
             self._move(match_id, to_review=False, players=keep)
+            self._stamp("match", [match_id])
 
     def keep_recorders(self) -> tuple[int, int]:
         """Count every match waiting to be checked with just the player who recorded it (you), all
@@ -725,6 +753,7 @@ class StatsDB:
                     left += 1
                     continue
                 self._move(row["match_id"], to_review=False, players=keep)
+                self._stamp("match", [row["match_id"]])
                 kept += 1
         return kept, left
 
@@ -737,10 +766,12 @@ class StatsDB:
             self._conn.execute("DELETE FROM rosters WHERE team = ?", (team,))
             self._conn.executemany("INSERT OR IGNORE INTO rosters VALUES (?, ?, ?)",
                                    [(team, p.strip(), p.strip().casefold()) for p in players if p.strip()])
+            self._stamp("team", [team.casefold()])
 
     def delete_roster(self, team: str) -> None:
         with self._conn:
             self._conn.execute("DELETE FROM rosters WHERE team = ?", (team,))
+            self._stamp("team", [team.strip().casefold()], removed=True)
 
     def rosters(self) -> dict[str, list[str]]:
         """{team: [players]} in the order they were saved."""
@@ -748,6 +779,165 @@ class StatsDB:
         for r in self._conn.execute("SELECT team, player FROM rosters ORDER BY team COLLATE NOCASE, rowid"):
             found.setdefault(r["team"], []).append(r["player"])
         return found
+
+    # ------------------------------------------------------------ syncing ----
+
+    def _stamp(self, kind: str, keys: Iterable[str], removed: bool = False) -> None:
+        """Note that these records of `kind` (one of SYNCED) changed, or were removed, now: what merging a library
+        goes by. Call inside the change's transaction."""
+        stamp = sync_time()
+        self._conn.executemany("INSERT OR REPLACE INTO sync_stamps VALUES (?, ?, ?, ?)",
+                               [(kind, key, stamp, int(removed)) for key in keys])
+
+    def last_change(self) -> str:
+        """The stamp of the latest change to anything a library holds ("" for none since syncing came)."""
+        return self._conn.execute("SELECT COALESCE(MAX(stamp), '') FROM sync_stamps").fetchone()[0]
+
+    def _records(self) -> dict[str, dict[str, dict[str, Any]]]:
+        """{kind: {key: value}} for what's here now: a match's value is {"rounds", "players"} (its casefolded
+        players, sorted), the others' their SYNCED fields."""
+        found: dict[str, dict[str, dict[str, Any]]] = {kind: {} for kind in SYNCED}
+        for r in self._conn.execute("SELECT m.match_id, m.rounds, (SELECT group_concat(player_key, ',') FROM"
+                                    " (SELECT player_key FROM match_players p WHERE p.match_id = m.match_id"
+                                    " ORDER BY player_key)) AS players FROM matches m"):
+            found["match"][r["match_id"]] = {"rounds": r["rounds"], "players": r["players"] or ""}
+        for r in self._conn.execute("SELECT match_id, note, vod FROM match_notes WHERE note != '' OR vod != ''"):
+            found["note"][r["match_id"]] = {"note": r["note"], "vod": r["vod"]}
+        for r in self._conn.execute("SELECT match_id, type, stage, event FROM match_types"):
+            found["type"][r["match_id"]] = {"type": r["type"], "stage": r["stage"], "event": r["event"]}
+        for team, players in self.rosters().items():
+            found["team"][team.casefold()] = {"team": team, "players": players}
+        for player, goals in self._every_goal().items():
+            if isinstance(goals, dict) and goals:
+                found["goals"][player] = {"goals": goals}
+        return found
+
+    def _versions(self) -> dict[str, dict[str, dict[str, Any]]]:
+        """{kind: {key: {"stamp", "removed", **value}}}: what's here (stamped "" if it's from before syncing came),
+        and what was removed and when."""
+        versions = {kind: {key: {"stamp": "", "removed": False, **value} for key, value in records.items()}
+                    for kind, records in self._records().items()}
+        for r in self._conn.execute("SELECT kind, key, stamp, removed FROM sync_stamps"):
+            if r["kind"] not in versions:
+                continue
+            if r["key"] in versions[r["kind"]]:
+                versions[r["kind"]][r["key"]]["stamp"] = r["stamp"]
+            elif r["removed"]:  # a stamp of something no longer here that wasn't removed: its match was
+                versions[r["kind"]][r["key"]] = {"stamp": r["stamp"], "removed": True}
+        return versions
+
+    def library(self) -> dict[str, Any]:
+        """Everything here that's yours to keep, for another PC to merge (library_sync writes it to a file): each
+        kind of SYNCED as {key: {"stamp", "removed", **its fields}}, a match's fields being its rows in each of
+        MATCH_TABLES (as lists, in the order of "columns"). The matches waiting to be checked stay here."""
+        library: dict[str, Any] = self._versions()
+        library["columns"] = {table: self._table_columns(table) for table in MATCH_TABLES}
+        matches = library["match"]
+        for table in MATCH_TABLES:
+            for row in self._conn.execute(f"SELECT * FROM {table}"):
+                if row["match_id"] in matches:
+                    matches[row["match_id"]].setdefault(table, []).append(list(row))
+        for value in matches.values():
+            value.pop("rounds", None)
+            value.pop("players", None)
+        return library
+
+    @staticmethod
+    def _newer(mine: dict[str, Any] | None, theirs: dict[str, Any], rank: tuple, their_rank: tuple) -> bool:
+        """Whether their version of a record wins over mine (None: I've never had it). Two copies here: the one
+        ranked higher; else the one stamped later, removed or not (still here on a tie)."""
+        if mine is None:
+            return True
+        if not mine["removed"] and not theirs["removed"]:
+            return their_rank > rank
+        return (theirs["stamp"], not theirs["removed"]) > (mine["stamp"], not mine["removed"])
+
+    def merge_library(self, library: dict[str, Any]) -> dict[str, int]:
+        """Merge another PC's library (library() there, checked by library_sync.read) into this one, all of it or
+        none; returns how many of each kind of SYNCED changed here, and "removed": the matches taken out. Safe to
+        repeat, in any order: of two copies of a match the one with more rounds wins (a match being played gains
+        them), then the one changed last; of anything else, the one changed last; something removed stays
+        removed unless it was added again after. Exact ties go to the copy with more players, then the larger
+        value, so every PC that merged the same libraries ends up with the same."""
+        mine = self._versions()
+        changed = dict.fromkeys(SYNCED, 0) | {"removed": 0}
+        theirs_columns = library.get("columns") or {}
+        inserts = {}
+        for table in MATCH_TABLES:  # only this version's own column names ever reach the SQL
+            given = list(theirs_columns.get(table) or [])
+            common = [c for c in self._table_columns(table) if c in given and c != "match_id"]
+            inserts[table] = (_insert(table, " ".join(["match_id", *common])), [given.index(c) for c in common])
+
+        def match_rank(version: dict[str, Any] | None) -> tuple:
+            if version is None or version["removed"]:
+                return ()
+            players = version["players"]
+            return version["rounds"], version["stamp"], players.count(",") + bool(players), players
+
+        player_at = theirs_columns["match_players"].index("player_key") if "match_players" in theirs_columns else 0
+        rounds_at = theirs_columns["matches"].index("rounds") if "matches" in theirs_columns else 0
+        with self._conn:
+            for match_id, theirs in library.get("match", {}).items():
+                here = mine["match"].get(match_id)
+                if not theirs["removed"]:  # ranked as mine are: by rounds, then stamp, then players
+                    theirs = {**theirs, "rounds": theirs["matches"][0][rounds_at], "players": ",".join(
+                        sorted(str(r[player_at]) for r in theirs.get("match_players", [])))}
+                if not self._newer(here, theirs, match_rank(here), match_rank(theirs)):
+                    continue
+                for prefix in ("", "review_"):
+                    for table in MATCH_TABLES:
+                        self._conn.execute(f"DELETE FROM {prefix}{table} WHERE match_id = ?", (match_id,))
+                if theirs["removed"]:
+                    for table in ("match_types", "match_notes"):
+                        self._conn.execute(f"DELETE FROM {table} WHERE match_id = ?", (match_id,))
+                    changed["removed"] += bool(here and not here["removed"])
+                else:
+                    for table in MATCH_TABLES:
+                        sql, at = inserts[table]
+                        self._conn.executemany(sql, [(match_id, *(row[i] for i in at)) for row in theirs.get(table, [])])
+                    changed["match"] += 1
+                self._conn.execute("INSERT OR REPLACE INTO sync_stamps VALUES ('match', ?, ?, ?)",
+                                   (match_id, theirs["stamp"], int(theirs["removed"])))
+            present = {r[0] for r in self._conn.execute("SELECT match_id FROM matches")}
+            goals = None
+            for kind in ("note", "type", "team", "goals"):
+
+                def rank(version: dict[str, Any] | None, fields: tuple[str, ...] = SYNCED[kind]) -> tuple:
+                    if version is None or version["removed"]:
+                        return ()
+                    return version["stamp"], json.dumps([version.get(f) for f in fields], sort_keys=True)
+
+                for key, theirs in library.get(kind, {}).items():
+                    here = mine[kind].get(key)
+                    if kind in ("note", "type") and key not in present:
+                        continue  # its match isn't here (removed, or kept out): neither is what was said of it
+                    if not self._newer(here, theirs, rank(here), rank(theirs)):
+                        continue
+                    if kind == "goals":
+                        goals = self._every_goal() if goals is None else goals
+                        goals.pop(key, None)
+                        if not theirs["removed"]:
+                            goals[key] = theirs["goals"]
+                    elif kind == "team":
+                        self._conn.execute("DELETE FROM rosters WHERE team = ?", (key,))
+                        if not theirs["removed"]:
+                            self._conn.executemany("INSERT OR IGNORE INTO rosters VALUES (?, ?, ?)",
+                                                   [(theirs["team"], p, p.casefold()) for p in theirs["players"]])
+                    elif theirs["removed"]:
+                        self._conn.execute(f"DELETE FROM match_{kind}s WHERE match_id = ?", (key,))
+                    elif kind == "note":
+                        self._conn.execute("INSERT OR REPLACE INTO match_notes VALUES (?, '', ?, ?, ?)",
+                                           (key, theirs["note"], theirs["vod"],
+                                            datetime.now().isoformat(timespec="seconds")))
+                    else:
+                        self._conn.execute("INSERT OR REPLACE INTO match_types VALUES (?, ?, ?, ?)",
+                                           (key, theirs["type"], theirs["stage"], theirs["event"]))
+                    self._conn.execute("INSERT OR REPLACE INTO sync_stamps VALUES (?, ?, ?, ?)",
+                                       (kind, key, theirs["stamp"], int(theirs["removed"])))
+                    changed[kind] += 1
+            if goals is not None:
+                self._conn.execute("INSERT OR REPLACE INTO stats_meta VALUES ('goals', ?)", (json.dumps(goals),))
+        return changed
 
     # ------------------------------------------------------------ reading ----
 

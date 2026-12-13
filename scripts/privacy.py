@@ -43,8 +43,11 @@ class PrivacyTab(Tab):
         st.code(str(default_path().parent), language=None)
         st.caption(f"Your stats are in `{default_path().name}`, the replays already read in `{FOLDER_NAME}`, and "
                    "your settings in the `.json` files. Copy the folder to back them up; delete it to forget them. "
-                   "To share stats with your team, use **Export & share**.")
-        st.page_link("export.py", label="Export & share", icon=":material/ios_share:")
+                   "To share stats with your team, use **Export & share**. To keep the same stats on another PC, "
+                   "**Sync & devices** uses a folder in your own cloud drive, never a server of ours.")
+        left, right = st.columns(2)
+        left.page_link("export.py", label="Export & share", icon=":material/ios_share:")
+        right.page_link("devices.py", label="Sync & devices", icon=":material/sync:")
 
     def offline_mode(self, here: bool) -> None:
         st.subheader("Offline mode")

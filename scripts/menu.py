@@ -41,6 +41,7 @@ MENU: dict[str, tuple[MenuPage, ...]] = {
              MenuPage("league", "League & Team", ":material/emoji_events:"),
              MenuPage("theme", "Team Theme", ":material/palette:")),
     "App": (MenuPage("display", "Display & accessibility", ":material/accessibility_new:"),
+            MenuPage("devices", "Sync & devices", ":material/sync:"),
             MenuPage("privacy", "Privacy & offline", ":material/shield_lock:"),
             MenuPage("download", "Get the Windows app", ":material/download:")),
 }
