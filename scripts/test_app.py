@@ -425,6 +425,10 @@ class TestDemoSeason(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertEqual(at.selectbox(key="scout_opponent").value, "Metro Tech")  # the demo schedule's next
         self.assertTrue(any(m.value.startswith("2 meetings with Metro Tech: ") for m in at.markdown))
+        # ...to send to the team: a workbook, and the gist for Discord
+        self.assertIn("Excel workbook (.xlsx)", [b.proto.label for b in at.get("download_button")])
+        message = next(c.value for c in at.code if c.value.startswith("**Scouting Metro Tech**\n2 meetings"))
+        self.assertIn("**Maps**\n```", message)
 
     def test_a_link_opens_the_demo(self):
         with mock.patch.object(app_info, "is_loopback", return_value=True):

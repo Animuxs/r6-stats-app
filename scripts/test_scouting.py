@@ -38,6 +38,12 @@ class TestDemoSeason(unittest.TestCase):
         self.assertIn(self.db.me(), [p["Player"] for p in report.ours])
         self.assertEqual(report.theirs, [])  # the demo season keeps only Lakeside Varsity's players
 
+    def test_the_report_to_send(self):
+        report = scouting.scout(self.db, "Metro Tech")
+        sheets = report.sheets()
+        self.assertEqual(list(sheets), ["Maps", "Your players", "Meetings"])  # no players of theirs: left out
+        self.assertIs(sheets["Meetings"], report.meetings)
+
     def test_a_team_never_played(self):
         report = scouting.scout(self.db, "Nobody FC")
         self.assertEqual((report.meetings, report.maps, report.ours, report.theirs), ([], [], [], []))

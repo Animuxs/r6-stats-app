@@ -36,6 +36,13 @@ class Scout:
         return (f"{played} meeting{'s' if played != 1 else ''} with {self.opponent}: {result}. "
                 f"Last{when}: {last['Result'].lower()} {last['Score']} on {last['Map']}.")
 
+    def sheets(self) -> dict[str, list[dict[str, Any]]]:
+        """The report's tables, by name, to send to the team: the maps first, then the players, then every
+        meeting; a table with nothing in it is left out."""
+        tables = {"Maps": self.maps, "Their players": self.theirs, "Your players": self.ours,
+                  "Meetings": self.meetings}
+        return {name: rows for name, rows in tables.items() if rows}
+
 
 def _players(db: StatsDB, ids: list[str], me: str, same_side: bool) -> list[dict[str, Any]]:
     """Each player on your side (or theirs) over the matches `ids`, best EPS first."""

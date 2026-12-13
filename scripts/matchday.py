@@ -7,8 +7,10 @@ import streamlit as st
 
 from ask_engine import opponent_names
 from matchday_data import AVAILABILITY, MatchdayWorkspace, fixture_when
-from scouting import scout
+from scouting import Scout, scout
+from spreadsheet import MIME, workbook
 from tab import Tab
+from table_export import chat_message, file_name
 from ui import md
 
 
@@ -100,6 +102,7 @@ class MatchdayTab(Tab):
         st.markdown(md(report.headline))
         if not report.meetings:
             return
+        self.share(report)
         games, maps = st.columns([3, 2])
         games.caption("Every meeting, newest first")
         games.dataframe(report.meetings, hide_index=True)
@@ -114,6 +117,18 @@ class MatchdayTab(Tab):
                              column_config={"K/D": st.column_config.NumberColumn(format="%.2f")})
         else:
             theirs.info("None yet: track their players too when you add a match against them.", icon=":material/info:")
+
+    @staticmethod
+    def share(report: Scout) -> None:
+        """The report out to the team: every table in one workbook, or the gist pasted into Discord."""
+        menu = st.popover("Share this report", icon=":material/ios_share:", help="Excel, Google Sheets or Discord")
+        sheets = report.sheets()
+        menu.download_button("Excel workbook (.xlsx)", lambda: workbook(sheets), mime=MIME,
+                             file_name=f"{file_name(f'scouting {report.opponent}')}.xlsx", icon=":material/table_view:",
+                             width="stretch", key="scout_xlsx", on_click="ignore",
+                             help="A sheet for each table, for Excel, Google Sheets (File > Import), LibreOffice and Numbers")
+        menu.caption("**Paste into Discord** or a team chat: copy this (the icon at its corner).")
+        menu.code(chat_message(f"**Scouting {report.opponent}**\n{report.headline}", sheets), language=None, height=160)
 
 
 MatchdayTab().run()

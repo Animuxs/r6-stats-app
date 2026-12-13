@@ -73,6 +73,24 @@ def text_table(rows: Rows, limit: int = DISCORD_LIMIT) -> tuple[str, int]:
     return "```\n" + "\n".join(lines(cells[:fits])) + "\n```", fits
 
 
+def chat_message(words: str, tables: Mapping[str, Rows], limit: int = DISCORD_LIMIT) -> str:
+    """`words`, then each table under its name, lined up, in one chat message of at most `limit` characters. A
+    table that doesn't fit whole shows the rows that do and says how many are left out; the tables after it are
+    left out too, so what's sent is always the start of the full message."""
+    text = words
+    for name, rows in tables.items():
+        if not rows:
+            continue
+        heading, more = f"\n**{name}**\n", f"\n…and {len(rows):,} more rows"  # the most `more` can be
+        table, fits = text_table(rows, limit - len(text) - len(heading) - len(more))
+        if not fits:
+            break
+        text += heading + table + (f"\n…and {len(rows) - fits:,} more rows" if fits < len(rows) else "")
+        if fits < len(rows):
+            break
+    return text
+
+
 def file_name(name: str) -> str:
     """A name a file can have on any computer: letters, digits, spaces, dashes and underscores."""
     kept = "".join(c if c.isalnum() or c in " -_" else " " for c in name)
