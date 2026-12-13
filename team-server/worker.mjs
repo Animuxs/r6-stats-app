@@ -47,7 +47,9 @@ async function body(request){
   let size=0,chunks=[];
   while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BODY){await reader.cancel();throw new Problem('Request too large.',413);}chunks.push(value);}
   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
-  try{return JSON.parse(new TextDecoder().decode(bytes));}catch{throw new Problem('Invalid JSON.');}
+  let parsed;try{parsed=JSON.parse(new TextDecoder().decode(bytes));}catch{throw new Problem('Invalid JSON.');}
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Problem('JSON body required.');
+  return parsed;
 }
 /** Expired counters and sessions go as soon as they're stale, so nothing about a visit outlives its window. */
 async function sweep(db){

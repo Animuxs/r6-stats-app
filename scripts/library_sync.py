@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from library_crypto import (KEY_NAME, BadLibrary, check_passphrase, key_id, lock_key, locked_key_id, new_key, seal,
+from library_crypto import (KEY_NAME, BadLibrary, key_id, lock_key, locked_key_id, new_key, seal,
                             unlock_key, unseal)
 from stats_db import (MATCH_TABLES, MAX_NOTE, MAX_TYPE, SYNCED, BadNote, StatsDB, clean_vod, default_path,
                       sync_time)
@@ -251,9 +251,12 @@ class LibrarySync:
         if locked.is_file():
             key = unlock_key(locked.read_bytes(), passphrase)
         else:
-            key = new_key()
+            # the key file is gone (deleted, or not copied here yet) on a PC that already syncs there: lock the
+            # key it has again, so the other PCs' files still open. A folder new to syncing gets a new key.
+            key = (self.folder_key if str(path) == self._state.get("folder") else None) or new_key()
+            lock = lock_key(key, passphrase)  # checks the passphrase before anything's made
             (path / FOLDER_NAME).mkdir(exist_ok=True)
-            _write_atomically(locked, lock_key(key, check_passphrase(passphrase)))
+            _write_atomically(locked, lock)
         self._state.update(folder=str(path), key=key.hex(), seen={}, written=None)
         self._save()
 
@@ -338,8 +341,8 @@ class LibrarySync:
         if not folder.is_dir():
             done.problems.append(f"The sync folder isn't there: {folder}. Is its drive connected?")
             return done
-        if self.needs_passphrase:
-            done.problems.append(self.needs_passphrase)
+        if why := self.needs_passphrase:
+            done.problems.append(why)
             return done
         key = self.folder_key
         seen, now_seen = self._state.get("seen") or {}, {}

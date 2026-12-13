@@ -289,18 +289,18 @@
     ui.renderReport(R6.demo,{label:"Demo match — separate from saved stats",demo:true});
     for(const id of ["answer","operator-results","team-results","season-results","history-content"])if($(id))$(id).replaceChildren();
   }
-  /** Open the shared workspace for `session` ({token, account, key}): it arrives encrypted and is
-   * decrypted here with the team key, which never leaves this device. */
+  /** Open the shared workspace for `session` ({token, account, key, until}): it arrives encrypted and is
+   * decrypted here with the team key, which never leaves this device. `until` is when the server's session ends. */
   async function connect(server,session,remember) {
     if(pendingShared)throw Error("Wait for the shared save to finish.");
-    const {token,account,key}=session;
+    const {token,account,key}=session,until=Number(session.until)||Date.now()+HOURS12;
     const result=await teamRequest(server,"/vault","GET",null,token);
     const opened=await vault.decrypt(account,key,result.data),workspace=opened.workspace||{};
     const incoming=workspace.version?validate(workspace):empty();
     if(!online){personal=portable();await write(personal);}
-    real=incoming;online={server,token,account,key,revision:result.revision,name:String(opened.name||"Team workspace").slice(0,100)};
+    real=incoming;online={server,token,account,key,until,revision:result.revision,name:String(opened.name||"Team workspace").slice(0,100)};
     // Remembering keeps the team key in this browser until the session ends, so a reload can decrypt.
-    ui.store.set("r6web.teamSession",remember?{server,token,account,key,until:session.until||Date.now()+HOURS12}:null);
+    ui.store.set("r6web.teamSession",remember?{server,token,account,key,until}:null);
     ui.store.set("r6web.teamServer",server);
     clearReport();applyTheme(workspace.theme||defaultTheme);ui.saveLeague(workspace.league||null);status();teamHubPage();
   }
@@ -308,7 +308,8 @@
   async function signIn(server,email,pin,remember) {
     const creds=await vault.credentials(email,pin);
     const result=await teamRequest(server,"/vault/login","POST",{account:creds.account,proof:creds.proof});
-    await connect(server,{token:result.token,account:creds.account,key:await vault.open(creds,result.key_pin,"pin")},remember);
+    const until=Number(result.expires)>0?Math.min(result.expires*1000,Date.now()+HOURS12):undefined;
+    await connect(server,{token:result.token,account:creds.account,key:await vault.open(creds,result.key_pin,"pin"),until},remember);
   }
   function signedOut() {
     online=null;ui.store.set("r6web.teamSession",null);const previous=personal||empty();real={...validate(previous),theme:previous.theme,league:previous.league};personal=null;

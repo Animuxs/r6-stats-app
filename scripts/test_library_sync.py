@@ -138,6 +138,15 @@ class TestMerging(PCs):
             self.assertEqual(db.goals("kanto"), {})
             self.assertEqual(db.notes(), {})
 
+    def test_a_team_named_with_accents_is_removed_everywhere(self):
+        self.desk.save_roster("ÉQUIPE", ["Kanto"])  # SQLite's NOCASE matches A-Z only, not "É" with "é"
+        self.both_ways()
+        self.assertEqual(self.laptop.rosters(), {"ÉQUIPE": ["Kanto"]})
+        self.laptop.delete_roster("ÉQUIPE")
+        self.both_ways()
+        for db in (self.desk, self.laptop):
+            self.assertEqual(db.rosters(), {})
+
     def test_what_was_there_before_syncing_merges_the_same_on_both(self):
         # neither has stamps (added by a version before syncing): both still end with the same library
         for db, players in ((self.desk, ["Kanto"]), (self.laptop, ["Kanto", "Sens"])):
@@ -402,6 +411,29 @@ class TestEncryption(PCs):
         laptop_sync.use(self.cloud, "another passphrase entirely")
         self.assertEqual(laptop_sync.needs_passphrase, "")
 
+    def test_a_lost_key_file_is_made_again_with_the_same_key(self):
+        laptop_sync = self.join("laptop")
+        key = self.desk_sync.folder_key
+        (self.cloud / FOLDER_NAME / KEY_NAME).unlink()  # deleted, or the cloud drive hasn't brought it yet
+        self.assertIn("key file is gone", self.desk_sync.needs_passphrase)
+        self.desk_sync.use(self.cloud, PASSPHRASE)
+        self.assertEqual(self.desk_sync.folder_key, key)  # the other PCs' files still open
+        self.assertEqual(laptop_sync.needs_passphrase, "")
+        laptop_sync.sync(self.laptop)
+        self.assertEqual(self.ids(self.laptop), {"demo-match-0001"})
+        # a PC new to the folder doesn't take its own old key there
+        (self.cloud / FOLDER_NAME / KEY_NAME).unlink()
+        third = LibrarySync(Path(self.temp.name) / "third.json")
+        third.use(self.cloud, PASSPHRASE)
+        self.assertNotEqual(third.folder_key, key)
+
+    def test_a_short_passphrase_leaves_no_folder_behind(self):
+        other = Path(self.temp.name) / "Dropbox"
+        other.mkdir()
+        with self.assertRaises(BadLibrary):
+            LibrarySync(Path(self.temp.name) / "short.json").use(other, "short")
+        self.assertFalse((other / FOLDER_NAME).exists())
+
     def test_a_folder_picked_before_encryption_asks_for_a_passphrase(self):
         state = Path(self.temp.name) / "old.json"
         state.write_text(json.dumps({"folder": str(self.cloud), "device": "OLD-PC-0123abcd"}))
@@ -445,6 +477,12 @@ class TestEncryption(PCs):
             read(bytes(made), passphrase="for the laptop only")
         with self.assertRaisesRegex(BadLibrary, "incomplete"):
             read(good[:30], passphrase="for the laptop only")
+        # within each setting's limits, but too much memory together (2^20 x 16 is past what scrypt can take)
+        for log_n, r in ((20, 16), (19, 8)):
+            made = bytearray(good)
+            made[len(library_crypto.MAGIC) + 2:len(library_crypto.MAGIC) + 4] = bytes((log_n, r))
+            with self.subTest(log_n=log_n, r=r), self.assertRaisesRegex(BadLibrary, "setting"):
+                read(bytes(made), passphrase="for the laptop only")
 
 
 class TestSummary(unittest.TestCase):

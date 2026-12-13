@@ -93,6 +93,7 @@ for(const value of ['coach@csp.edu','"CSP"','Kanto'])assert.ok(!dump().includes(
 // Rate limits, shapes, and nothing kept after its window.
 for(let i=0;i<12;i++){const result=await call('/vault/login','POST',{account:sha('missing'),proof:sha('bad')});assert.equal(result.status,i<10?401:429);}
 for(const bad of [{account:'x',proof:sha('p')},{account:sha('a'),proof:'nothex'},{}])assert.equal((await call('/vault/login','POST',bad)).status,400);
+for(const bad of ['null','[]','5','"text"'])assert.equal((await worker.fetch(new Request('https://test.example/vault/login',{method:'POST',headers:{'CF-Connecting-IP':'127.0.0.'+(++address),'Content-Type':'application/json'},body:bad}),{DB})).status,400,bad);// JSON, but not an object
 sql.prepare('UPDATE attempts SET until=0').run();
 await call('/vault/login','POST',{account:sha('missing'),proof:sha('bad')});
 assert.equal(sql.prepare('SELECT COUNT(*) n FROM attempts WHERE until=0').get().n,0);// expired counters are deleted

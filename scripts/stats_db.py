@@ -919,7 +919,9 @@ class StatsDB:
                         if not theirs["removed"]:
                             goals[key] = theirs["goals"]
                     elif kind == "team":
-                        self._conn.execute("DELETE FROM rosters WHERE team = ?", (key,))
+                        # by its name here as well: NOCASE only matches A-Z in either case, not "É" with "é"
+                        self._conn.execute("DELETE FROM rosters WHERE team IN (?, ?)",
+                                           (key, (here or {}).get("team") or key))
                         if not theirs["removed"]:
                             self._conn.executemany("INSERT OR IGNORE INTO rosters VALUES (?, ?, ?)",
                                                    [(theirs["team"], p, p.casefold()) for p in theirs["players"]])

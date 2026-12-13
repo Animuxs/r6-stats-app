@@ -88,7 +88,7 @@ if can_dock():
             send_window_command("dock", edge="right")
 if is_windows_app() and not connections.offline():
     rosters.update_on_launch()  # newer team rosters, at most once a day, in the background
-if not demo_active() and can_read_local_files():
+if not demo_active() and not _signed_team and can_read_local_files():  # your own stats, never a team's
     library_sync.sync_on_open(Session())  # once a session: what your other PCs added, from the sync folder
 # the demo season: a made-up season in a stats database of its own, from the sidebar or ?demo in the
 # address (a link to share), so every page has something to show and nobody's real stats are touched

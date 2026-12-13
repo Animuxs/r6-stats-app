@@ -37,7 +37,8 @@ KEY_NAME = "library.key"  # the sync folder's key, locked with its passphrase
 KEY_FORMAT = "r6-library-key"
 MIN_PASSPHRASE, MAX_PASSPHRASE = 12, 1000
 _SCRYPT = (17, 8, 1)  # log2(N), r, p for what's made here; files may say otherwise within _SCRYPT_LIMITS
-_SCRYPT_LIMITS = ((14, 20), (1, 16), (1, 4))  # so a made-up file can't ask for gigabytes of memory
+_SCRYPT_LIMITS = ((14, 20), (1, 16), (1, 4))
+_SCRYPT_MEMORY = 2 ** 28  # 256 MiB at most (ours takes 128 MiB): a made-up file can't ask for gigabytes
 _ID_BYTES, _SALT_BYTES, _NONCE_BYTES = 8, 16, 12
 
 
@@ -70,8 +71,13 @@ def _derive(passphrase: str, salt: bytes, log_n: int, r: int, p: int) -> bytes:
         if not isinstance(value, int) or not low <= value <= high:
             raise BadLibrary("That file asks for a passphrase setting this app doesn't use.")
     n = 2 ** log_n
-    return hashlib.scrypt(passphrase.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=32,
-                          maxmem=128 * r * (n + p + 2) + 2 ** 20)
+    if 128 * r * n > _SCRYPT_MEMORY:
+        raise BadLibrary("That file asks for a passphrase setting this app doesn't use.")
+    try:
+        return hashlib.scrypt(passphrase.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=32,
+                              maxmem=128 * r * (n + p + 2) + 2 ** 20)
+    except (ValueError, MemoryError) as problem:  # this computer can't spare the memory
+        raise BadLibrary("This computer couldn't open that passphrase setting.") from problem
 
 
 def _b64(data: bytes) -> str:

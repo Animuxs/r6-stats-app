@@ -18,6 +18,7 @@ from library_crypto import MIN_PASSPHRASE, PASSPHRASE, check_passphrase, sealed_
 from library_sync import FOLDER_NAME, SUFFIX, BadLibrary, LibrarySync, Synced, read, suggested_folders, write
 from sources import can_read_local_files
 from tab import Tab
+from team_runtime import current_team
 
 _OTHER = "Another folder…"
 
@@ -35,6 +36,10 @@ class DevicesTab(Tab):
             return
         if self.session.demo:
             st.warning("Leave the demo season from the sidebar first: syncing only ever works on your own stats.")
+            return
+        if current_team():
+            st.warning("Sign out of the team account on Team hub first: syncing only ever works on your own stats, "
+                       "never a team's.")
             return
         sync = LibrarySync()
         self.folder(sync)
@@ -91,6 +96,9 @@ class DevicesTab(Tab):
         except BadLibrary as problem:
             st.error(str(problem))
             return
+        except OSError as problem:  # a folder that can't be written: no permission, a full disk, a drive gone
+            st.error(f"The app couldn't write to that folder: {problem.strerror or problem}")
+            return
         self.sync_now(sync)
         st.rerun()
 
@@ -129,6 +137,8 @@ class DevicesTab(Tab):
                     sync.change_passphrase(new)
                 except BadLibrary as problem:
                     st.error(str(problem))
+                except OSError as problem:
+                    st.error(f"The app couldn't write to the sync folder: {problem.strerror or problem}")
                 else:
                     self.note("success", "The sync passphrase is changed. Use the new one on the next PC that joins.")
                     st.rerun()
@@ -143,8 +153,11 @@ class DevicesTab(Tab):
                    "app on another. Share the folder with your teammates to pool everyone's matches.")
 
     def sync_now(self, sync: LibrarySync) -> None:
-        with self.stats() as db:
-            result = sync.sync(db)
+        try:
+            with self.stats() as db:
+                result = sync.sync(db)
+        except OSError as problem:  # this PC's file couldn't be written: shown, tried again next time
+            result = Synced(problems=[f"The app couldn't write to the sync folder: {problem.strerror or problem}"])
         self.session.set("library_sync_result", result)
         self.note("warning" if result.problems else "success", "Synced. " + result.summary())
 

@@ -678,6 +678,16 @@ class TestSyncPage(unittest.TestCase):
         at.switch_page("devices.py").run()
         self.assertTrue(any("Leave the demo season" in w.value for w in at.warning))
 
+    def test_a_folder_that_cant_be_written_says_so(self):
+        at = run_app()
+        at.switch_page("devices.py").run()
+        at.text_input(key="devices_typed").set_value(str(self.cloud)).run()
+        at.text_input(key="devices_pass").set_value("purple ladder rains tuesday").run()
+        with mock.patch("library_sync.LibrarySync.use", side_effect=PermissionError(13, "Permission denied")):
+            at.button(key="devices_use").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("couldn't write to that folder: Permission denied" in e.value for e in at.error))
+
 
 def table_index(at: AppTest) -> list[str]:
     """The first plain table's row names."""

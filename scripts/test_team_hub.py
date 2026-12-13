@@ -56,6 +56,15 @@ class TeamHubTests(unittest.TestCase):
         self.assertNotIn('team_token', app.session_state)
         self.assertNotIn('team_person', app.session_state)
 
+    def test_your_own_sync_folder_never_syncs_a_team(self):
+        # on this PC, where your own sync folder could be read
+        with mock.patch('library_sync.sync_on_open') as on_open, mock.patch('app_info.is_loopback', return_value=True):
+            app = self.app(self.token)
+            on_open.assert_not_called()  # the team's stats never go to your own sync folder, nor yours to the team's
+            app.switch_page('devices.py').run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any('Sign out of the team account' in w.value for w in app.warning))
+
     def test_shared_stats_and_player_identity_do_not_change_match_recorder(self):
         people = [{'id': 'a'*32, 'name': 'Selected Player', 'player': 'Kanto', 'roles': ['Player', 'Captain']}]
         self.store.save_directory(self.token, people, 0)
