@@ -348,8 +348,9 @@ GLOSSARY: list[Topic] = [
     Topic("hs", "Headshot %", ("headshot", "headshots", "hs", "headshot rate", "headshot percentage"),
           "**Headshot %** is the share of your kills that were headshots. 40–50% is typical; higher usually means "
           "good crosshair placement."),
-    Topic("multikill", "Multikills", ("multikill", "multikills", "ace", "aces", "4k", "5k"),
-          "A **multikill round** is a round with two or more kills; an **ace** is all five."),
+    Topic("multikill", "Multikills", ("multikill", "multikills", "ace", "aces", "3k", "4k", "5k"),
+          "A **multikill round** is a round with two or more kills; a **3K** or **4K** round has exactly three or "
+          "four, and an **ace** is all five."),
     Topic("win_rate", "Win rate", ("win rate", "winrate", "win percentage", "round win rate"),
           "**Win %** is the share of matches won. Split by map, side, site or operator it counts **rounds** "
           "won instead, since a match has many of those."),

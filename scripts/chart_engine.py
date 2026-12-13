@@ -72,8 +72,9 @@ TIME_AXES = {"match", "day", "week", "month"}
 # stats a chart can show (aces only exist per round, EPS only per match: build() handles both): the menus' first
 # ones always, then every other stat the stats have (clutches and a team's rounds by situation) in Advanced
 BASIC_METRICS = ["kd", "eps", "kills", "deaths", "assists", "kpr", "dpr", "hs", "headshots", "kost", "survival",
-                 "entry", "entry_rate", "entry_kills", "entry_deaths", "clutches", "multikills", "aces", "trade_kills",
-                 "traded", "plants", "defuses", "objectives", "win_rate", "wins", "losses", "matches", "rounds"]
+                 "entry", "entry_rate", "entry_kills", "entry_deaths", "clutches", "multikills", "triples", "quads",
+                 "aces", "trade_kills", "traded", "plants", "defuses", "objectives", "win_rate", "wins", "losses",
+                 "matches", "rounds"]
 CHART_METRICS = BASIC_METRICS + [k for k in METRICS if k not in BASIC_METRICS]
 COUNTS = {k for k in CHART_METRICS if METRICS[k].kind == "count"}
 # the stats an "only matches where they got ..." condition can be on: those a match's own numbers have
