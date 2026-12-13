@@ -150,3 +150,9 @@ contains draft factual fields only; no terms accepted, application submitted or 
 issued. Ordinary app/desktop tests passed (303 / 29), and browser-profile/service tests and
 Cloudflare packaging checks passed. Remaining pilot limits and desktop integration gaps
 above still apply; this is not full cross-edition parity.
+
+Later: shared workspaces became end-to-end encrypted in the browser (browser/team_crypto.js,
+migration 0002). The server keeps a hash of the team email, proofs it can't reverse and
+AES-256-GCM ciphertext (up to 1.9 MB compressed); PINs and recovery codes are made in the
+browser. Older readable workspaces can only be read and moved, which deletes them. Request
+logs and traces are off. See team-server/README.md.

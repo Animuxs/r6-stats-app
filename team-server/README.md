@@ -4,31 +4,68 @@ This service uses Cloudflare Workers Free and D1, without Supabase, an identity 
 or an email sender. It is a separate backend for the portable browser edition; the existing
 Streamlit/desktop password-login databases do not synchronize with it yet.
 
+## End-to-end encrypted: the server can't read a team's data
+
+Everything a team shares is encrypted in the browser (`browser/team_crypto.js`) before it is
+sent, so this service, the Cloudflare account it runs on, and whoever deploys it (the
+developers included) never hold anything readable. For each workspace the database keeps only:
+
+| Column | What it is | Why it can't be read |
+| --- | --- | --- |
+| `account` | SHA-256 of the team email, made in the browser | the address itself is never sent |
+| `proof_hash`, `recovery_hash` | hashes of values derived from the PIN and recovery code | PBKDF2 (200,000 rounds) then HKDF: one branch is the proof, the other the key; the proof can't give the key |
+| `key_pin`, `key_recovery` | the team's random 256-bit key, encrypted with the PIN and with the recovery code | AES-256-GCM, and the PIN (96 bits) and recovery code (192 bits) never leave the team's devices |
+| `data` | the workspace: team name, matches, players, rosters, seasons, match-day notes and theme | compressed, then AES-256-GCM with the team key |
+
+The PIN and recovery code are made in the browser from `crypto.getRandomValues`, not by the
+server. Encryption is tied to the team (AES-GCM associated data), so a copy swapped between
+teams or altered on the server fails to open instead of showing changed data. The service
+refuses any workspace that isn't in this encrypted form. Recovery opens the team key with the
+recovery code and locks it again under a new PIN and recovery code, signing out every device;
+the data itself is never decrypted on the server. A team can delete its shared copy from the
+server at any time (Team hub, **Delete the shared workspace from the server**).
+
+The service stores nothing else about a visit. Rate limits count a SHA-256 of the visitor's IP
+address for 15 minutes, then delete it, and expired sessions are deleted the same way. Request
+logs and traces are turned off in `wrangler.jsonc`, and the one error log line holds no path,
+address or body.
+
+Because nobody but the team can open the data, nobody else can recover it either: lose both the
+PIN and the recovery code and the shared copy is unreadable for good. Keep exported backups.
+
 Any email address can make a workspace: school, personal or work, at any top-level domain
 (captain@gmail.com, igl@team.gg, coach@csp.edu). The workspace belongs to that exact address,
-so many teams can use one email provider. Email format is checked only; ownership and any
-school or league affiliation are never asked for or verified, and nothing is sent to the
-address. The creator gets a random 24-character hexadecimal team PIN (96 bits) and a separate
-private recovery code, and shares the team email and PIN privately. Entering the email alone
-cannot retrieve the PIN. Roles describe responsibilities, not access.
+so many teams can use one email provider. Email format is checked only, in the browser;
+ownership and any school or league affiliation are never asked for or verified, and nothing is
+sent to the address. The captain shares the team email and PIN privately. Roles describe
+responsibilities, not access.
 
-Before any address could sign up, the pilot grouped .edu addresses by domain (stored as
-`@csp.edu`). Those workspaces keep opening for every address at that domain with their PIN;
-an address never starts with `@`, so no new workspace can match one.
+A browser that remembers a login keeps a 12-hour session token and the team key in its own
+storage until then, never the PIN. Profiles, confirmed-player choices, rosters, seasons and
+match-day planning are shared through explicit saves and refreshes. Each tab chooses its own
+viewing identity. Old revisions are rejected, and failed saves remain exportable in memory.
+Personal and demo workspaces stay separate. Workspace backups allowlist data fields and exclude
+authentication/session/recovery fields; the private login backup is a separate deliberately
+labeled download.
 
-The browser stores only an optional 12-hour bearer session, never the PIN, in localStorage.
-Profiles, confirmed-player choices, rosters, seasons and match-day planning are shared through
-explicit saves and refreshes. Each tab chooses its own viewing identity. Old revisions are
-rejected, and failed saves remain exportable in memory. Personal and demo workspaces stay
-separate. Workspace backups allowlist data fields and exclude authentication/session/recovery
-fields; the private login backup is a separate deliberately labeled download.
+### Workspaces made before encryption
+
+The first pilot stored workspaces readable (the `teams` table, migration 0001) and generated
+their PINs on the server; it also grouped .edu addresses by domain (stored as `@csp.edu`). The
+service no longer creates or saves those: it only lets their team sign in once with the old
+email and PIN and **Move a workspace made before encryption**. The browser encrypts the
+workspace, the service stores it as above, and in the same transaction deletes the readable
+row and its sessions. The team gets a new PIN and recovery code, because the old ones were
+known to the server. A maintainer who wants no readable workspace left at all can, after
+giving teams time to move, run `DELETE FROM sessions; DELETE FROM teams;` on the database.
 
 ## Current pilot
 
 https://r6-team-workspace.team-server.workers.dev/#team-hub
 
-Live HTTPS health and two-email shared-workspace behavior were verified. This browser pilot
-keeps the 1.5 MB limit and integration gaps described below. It is not a Windows release.
+Live HTTPS health and two-email shared-workspace behavior were verified on the version before
+encryption. End-to-end encryption takes effect at the next deploy, after applying migration
+0002 (below). It is not a Windows release.
 
 ## Deployment
 
@@ -56,18 +93,22 @@ or credentials are preloaded. Do not upload local .wrangler state, account DBs o
     npx wrangler d1 migrations apply r6-team-workspace --local
     npx wrangler dev --ip 127.0.0.1 --port 8787
 
-The Node test uses SQLite with a D1-compatible adapter. Also tested the real local Wrangler
-runtime from two browser tabs: a profile saved in one tab appeared in another
-signed in with the same team email and PIN. Service tests cover isolation, stale revisions, expiry,
-logout, rotating recovery, rate limits and exclusion of credentials from workspace exports.
+The Node test uses SQLite with a D1-compatible adapter and the browser's own `team_crypto.js`.
+It checks that after a team saves, a full dump of the database holds no email, team name, player
+name, PIN, recovery code, key or session token; that unencrypted saves are refused and altered
+data fails to open; and it covers isolation, stale revisions, expiry, logout, recovery and
+rekeying, deletion, moving older workspaces (and erasing their readable copy), rate limits and
+cleanup of expired rows. The browser flow (create, save, a teammate signing in, reload, recovery,
+delete, moving an older workspace) was also run in Chromium against this worker.
 
 ## Pilot limits and remaining work
 
-A shared workspace is capped at 1.5 MB of UTF-8 JSON to stay below D1's row limit. This is a
-pilot limitation, not the 5 GB account storage quota. Large replay collections need chunked
-or per-match storage before broad release. A valid PIN grants equal access to all data for
-that exact school domain. A domain can be claimed by anyone with a correctly formatted
-address: no affiliation is asserted. There is no email-based PIN retrieval or reset.
+A shared workspace is capped at 1.9 MB once compressed and encrypted, to stay below D1's row
+limit. This is a pilot limitation, not the 5 GB account storage quota. Large replay collections
+need chunked or per-match storage before broad release. A valid PIN grants equal access to
+that team's data. An address can be used by anyone who types it: ownership is not checked.
+There is no email-based PIN retrieval or reset, and no one, maintainers included, can open a
+workspace whose PIN and recovery code are both lost.
 
 Desktop/Streamlit migration, automatic league-selection saves, remote end-to-end checks,
 public deployment, scaling, and the original handoff's release checks remain outstanding.

@@ -54,9 +54,12 @@ domain. The hosted pilot picks this up at its next deploy.
 
 ## Why not a hosted account (yet)
 
-A sign-in-anywhere account would need a server holding everyone's matches. With the pilot's
-design, its operators could read them, which breaks the promise that nobody, developers included,
-can see a user's data. If one is added, it must be end to end encrypted:
+A sign-in-anywhere account would need a server holding everyone's matches. Unless it's end to end
+encrypted, its operators could read them, which breaks the promise that nobody, developers
+included, can see a user's data. The browser edition's shared team workspace is now built that way
+(`browser/team_crypto.js`, see `team-server/README.md`): the server holds a hash of the team email,
+proofs it can't reverse, and AES-256-GCM ciphertext. A personal hosted account for the desktop app
+must follow the same rules:
 
 - The library is encrypted on the PC with a key derived from a passphrase only the user knows
   (for example Argon2id or scrypt, then AES-GCM or XChaCha20-Poly1305).

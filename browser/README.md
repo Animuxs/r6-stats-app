@@ -67,11 +67,20 @@ Team hub now supports portable member profiles and the optional free Cloudflare 
 service in `team-server/`. A captain creates a workspace with any email address (school,
 personal or work) and privately shares that team email and the PIN; both open the same
 shared browser workspace. The email is a format check only, and email alone never reveals
-the PIN. Workspaces made earlier for a whole .edu domain still open with any address there.
+the PIN.
+
+Shared workspaces are **end-to-end encrypted** (`team_crypto.js`): this page encrypts the
+team name, matches, players, rosters and plans before saving, and the server, whoever runs it
+and the developers can't read any of it. It keeps a scrambled copy and a hash of the team
+email, never the address, PIN or recovery code. A team can delete its shared copy from the
+server in Team hub. A workspace made before encryption opens once under **Move a workspace
+made before encryption**, which encrypts it, deletes the server's readable copy and gives
+the team a new PIN and recovery code.
 
 Personal, shared and demo workspaces are separate. Shared saves use optimistic revisions;
-refresh explicitly to see teammates' changes. A remembered login stores a revocable 12-hour
-session on this device, not the PIN. Workspace exports exclude credentials and include
-profiles, confirmed-player choices, seasons and planning. The initial service has a 1.5 MB
-workspace limit and is not a replacement for desktop/Streamlit login yet. See the service
-README for deployment, testing and remaining integration work.
+refresh explicitly to see teammates' changes. A remembered login keeps a revocable 12-hour
+session and the team key on this device until then, never the PIN. Workspace exports exclude
+credentials and include profiles, confirmed-player choices, seasons and planning. A shared
+workspace holds up to 1.9 MB once compressed and encrypted, and is not a replacement for
+desktop/Streamlit login yet. See the service README for the full design, deployment, testing
+and remaining integration work.

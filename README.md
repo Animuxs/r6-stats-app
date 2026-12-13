@@ -279,6 +279,11 @@ works the same from your replays. The app's window talks to its own server on yo
 turned off. **Sync & devices** only reads and writes a folder you pick on your own PC; if that folder
 is in a cloud drive, the drive's own app carries it to your other PCs, under your account.
 
+The one optional online service, the browser edition's shared team workspace, is end-to-end
+encrypted: the browser encrypts the team's data with a key from its PIN before sending it, so
+the server and its maintainers can't read a team's email, name, players or matches (see
+[Shared team workspace](#shared-team-workspace--browser-pilot)). It keeps no request logs.
+
 #
 I would like to thank [stnokott](https://github.com/stnokott) for their work on r6-dissect, along with [draguve](https://github.com/draguve) & other contributors at [draguve/R6-Replays](https://github.com/draguve/R6-Replays) for their additional reverse engineering work.
 
@@ -292,9 +297,13 @@ or [download its portable HTML](https://r6-team-workspace.team-server.workers.de
 A captain creates a team workspace with any email address (school, personal or work: no
 school or league tie is needed) and shares that team email and its PIN privately. Everyone
 signed in with both sees the same team data. Only the email's format is checked, and nothing
-is sent to it. Workspaces made earlier for a whole .edu domain keep opening for any address
-there. The hosted pilot takes the any-email sign-up at its next deploy of `team-server/`.
-The free pilot uses persistent Cloudflare D1 storage and currently limits a shared workspace
-to 1.5 MB. Export backups and refresh to load teammates' changes. Desktop password-login
+is sent to it. The workspace is **end-to-end encrypted** in the browser before it is saved:
+the server, whoever runs it and the developers hold only a scrambled copy and a hash of the
+team email, never the address, team name, players, matches, PIN or recovery code, and a team
+can delete its copy from the server at any time. A workspace made before encryption moves
+over once with its old email and PIN, and the server's readable copy is deleted. The hosted
+pilot gets this, and the any-email sign-up, at its next deploy of `team-server/`. The free
+pilot uses persistent Cloudflare D1 storage and limits a shared workspace to 1.9 MB once
+compressed and encrypted. Export backups and refresh to load teammates' changes. Desktop password-login
 workspaces remain separate. This pilot does not change the stable Windows release or claim
 trusted Windows code signing. See [deployment and limits](team-server/README.md).

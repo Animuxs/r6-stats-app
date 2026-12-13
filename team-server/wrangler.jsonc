@@ -20,19 +20,25 @@
       "/login",
       "/recover",
       "/logout",
-      "/workspace"
+      "/workspace",
+      "/vault",
+      "/vault/*"
     ]
   },
   "account_id": "8fce7ec514658905f6314e539d29a583",
   "compatibility_flags": [
     "nodejs_compat"
   ],
+  // No request logs or traces are kept on the Cloudflare account: whoever deploys this sees no visits,
+  // addresses or timings, only Cloudflare's own aggregate request counts.
   "observability": {
-    "enabled": true,
-    "head_sampling_rate": 0.1,
+    "enabled": false,
+    "logs": {
+      "enabled": false,
+      "invocation_logs": false
+    },
     "traces": {
-      "enabled": true,
-      "head_sampling_rate": 0.1
+      "enabled": false
     }
   },
   "preview_urls": false
