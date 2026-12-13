@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS matches (
     score1      INTEGER,
     rounds      INTEGER NOT NULL,
     recorder    TEXT,              -- who recorded the replay: "you"
-    imported_at TEXT NOT NULL
+    imported_at TEXT NOT NULL,
+    regulation  INTEGER            -- rounds before overtime (12 when it's first to 7); 0: the replay doesn't say
 );
 CREATE INDEX IF NOT EXISTS matches_played_at ON matches (played_at);
 CREATE INDEX IF NOT EXISTS matches_source ON matches (source);
@@ -185,7 +186,7 @@ def _insert(table: str, columns: str) -> str:
 
 
 _INSERT_MATCH = _insert("matches", "match_id source files played_at map match_type team0 team1 score0 score1 "
-                                   "rounds recorder imported_at")
+                                   "rounds recorder imported_at regulation")
 _INSERT_PLAYER = _insert("match_players", "match_id player_key player team won rounds kills deaths assists "
                                           "headshots entry_kills entry_deaths kost_rounds rounds_survived clutches "
                                           "multikills trade_kills traded plants defuses rating")
@@ -195,8 +196,8 @@ _INSERT_ROUND = _insert("round_players", "match_id round player_key player team 
 _INSERT_TEAM_ROUND = _insert("team_rounds", "match_id round team side won planted man_down back_to_even opening")
 # 2: team_rounds. 3: only confirmed matches and players; what an earlier version added on its own waits in review_*.
 # 4: match_types, filled from the notes' tags. 5: team_rounds.opening (the matches added before have none).
-# 6: round_players.clutch_attempt (the same)
-DATA_VERSION = 6
+# 6: round_players.clutch_attempt (the same). 7: matches.regulation (NULL in the matches added before)
+DATA_VERSION = 7
 MATCH_TABLES = ("matches", "match_players", "round_players", "team_rounds")
 _PLAYER_TABLES = {"match_players", "round_players"}
 # how a round ends once the defuser is down, even when the kill feed missed the plant itself
@@ -377,9 +378,10 @@ class StatsDB:
                 self._conn.execute(f"CREATE INDEX IF NOT EXISTS review_{table}_match ON review_{table} (match_id)")
             data = self._conn.execute("SELECT value FROM stats_meta WHERE key = 'data'").fetchone()
             version = int(data[0]) if data else 0
-            # 5 added team_rounds.opening, 6 round_players.clutch_attempt (not to the review_ tables: their
-            # matches are from before 3, with neither)
-            for added, table, column in ((5, "team_rounds", "opening"), (6, "round_players", "clutch_attempt")):
+            # 5 added team_rounds.opening, 6 round_players.clutch_attempt, 7 matches.regulation (not to the review_
+            # tables: their matches are from before 3, with none of them)
+            for added, table, column in ((5, "team_rounds", "opening"), (6, "round_players", "clutch_attempt"),
+                                         (7, "matches", "regulation")):
                 if version < added and column not in self._table_columns(table):
                     self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} INTEGER")
                     del self._columns[table]  # kept for _move: read again, with the new column
@@ -473,7 +475,7 @@ class StatsDB:
             self._conn.execute(_INSERT_MATCH, (
                 match_id, source, files, played_at_from_folder(source) or match.get("played_at"), match.get("map"),
                 match.get("match_type"), team_names[0], team_names[1], score[0], score[1], len(rounds),
-                match.get("recording_player"), now,
+                match.get("recording_player"), now, match.get("regulation") or 0,
             ))
             self._conn.executemany(_INSERT_PLAYER, player_rows)
             self._conn.executemany(_INSERT_ROUND, round_rows)
@@ -483,22 +485,23 @@ class StatsDB:
 
     def to_fill(self) -> list[dict[str, Any]]:
         """The matches added before what's counted from a replay now was: their rounds' opening duels (data version
-        5) or their players' clutch attempts (6), which fill_in counts from the replay read again. Newest first,
-        each with the replay folder (source) it was read from, the round files it was read from (files), and
-        openings and clutch_attempts: 1 when it has none of them."""
+        5), their players' clutch attempts (6) or their rounds before overtime (7), which fill_in counts from the
+        replay read again. Newest first, each with the replay folder (source) it was read from, the round files it
+        was read from (files), and openings, clutch_attempts and overtime: 1 when it has none of them."""
         return self.query(
             "SELECT * FROM (SELECT m.match_id, m.source, m.played_at, m.map, m.files,"
             f" {_none_of('team_rounds', 'opening')}"
-            f" AS openings, {_none_of('round_players', 'clutch_attempt')} AS clutch_attempts FROM matches m)"
-            " WHERE openings OR clutch_attempts ORDER BY played_at DESC, match_id")
+            f" AS openings, {_none_of('round_players', 'clutch_attempt')} AS clutch_attempts,"
+            " m.regulation IS NULL AS overtime FROM matches m)"
+            " WHERE openings OR clutch_attempts OR overtime ORDER BY played_at DESC, match_id")
 
     def fill_in(self, match_id: str, match: dict[str, Any]) -> int:
         """Count what match `match_id`, one of to_fill(), lacks from its replay read again (parser.parse_match's
-        MatchData): its rounds' opening duels and its players' clutch attempts. Nothing else changes: its players,
-        picks and numbers stay as they were confirmed. Returns how many of its rounds got something (0 when
-        `match` is another match, or the replay has more or fewer rounds now than when it was added: its rounds
-        wouldn't line up with the ones saved, and reading it whole again, as Match History's Update does, counts
-        these too)."""
+        MatchData): its rounds' opening duels, its players' clutch attempts and its rounds before overtime. Nothing
+        else changes: its players, picks and numbers stay as they were confirmed. Returns how many of its rounds got
+        something, or 1 when only the match did (its rounds before overtime); 0 when `match` is another match, or
+        the replay has more or fewer rounds now than when it was added: its rounds wouldn't line up with the ones
+        saved, and reading it whole again, as Match History's Update does, counts these too."""
         if str(match.get("match_id") or "") not in (match_id, "", "unknown"):
             return 0
         saved = self._conn.execute("SELECT rounds FROM matches WHERE match_id = ?", (match_id,)).fetchone()
@@ -521,9 +524,11 @@ class StatsDB:
                             " AND round = ? AND player_key = ? AND clutch_attempt IS NULL",
                             (_clutch_attempt(rb), match_id, index, name.casefold())).rowcount:
                         filled.add(index)
-            if filled:
+            regulation = self._conn.execute("UPDATE matches SET regulation = ? WHERE match_id = ? AND regulation IS"
+                                            " NULL", (match.get("regulation") or 0, match_id)).rowcount
+            if filled or regulation:
                 self._stamp("match", [match_id])
-        return len(filled)
+        return len(filled) or regulation
 
     def remove_match(self, *match_ids: str) -> None:
         """Take matches out of your stats (or out of the ones waiting to be checked), and their

@@ -127,6 +127,7 @@ _BAN = re.compile(r"\b(ban|bans|banning|veto|vetoes|vetoing|avoid|dodge|pick|pic
 _BAN_LOOSE = re.compile(r"\b(ban|veto|pick) (suggestions?|advice|ideas?)\b|\bwhat (should|do) (we|i) (ban|pick|veto)\b")
 _NOT_MAPS = re.compile(r"\b(on (attack|defen[cs]e)|attack|defen[cs]e|operators?|ops?|as)\b")
 _TIME_OF_DAY = re.compile(r"\b(morning|afternoon|evening|night|late|what time|time of day|which day|what day|"
+                          r"(by|per|each|what|which) hour|hour by hour|hours? of the day|"
                           r"weekdays?|weekends?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|"
                           r"sundays?|day of the week|when (do|did) (i|we) play (best|better|worst|worse))\b")
 _CONSISTENT = re.compile(r"\b(consistent|consistency|inconsistent|steady|streaky|up and down|reliable|variance|"
@@ -810,14 +811,23 @@ _PARTS_OF_DAY = [("Morning", 5, 12), ("Afternoon", 12, 17), ("Evening", 17, 22),
 _WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 
+def _hour(hour: int) -> str:
+    """An hour as the app shows times: 21 -> "9 PM", 0 -> "12 AM"."""
+    return f"{hour % 12 or 12} {'AM' if hour < 12 else 'PM'}"
+
+
+_HOURS = [_hour((h + 5) % 24) for h in range(24)]  # in the order they're played: 5 AM to past midnight
+
+
 def _when_best(question: str, db: StatsDB, vocab: Vocab) -> Reply:
-    """How a player does by time of day, or by day of the week."""
+    """How a player does by time of day, by the hour ("my K/D by hour"), or by day of the week."""
     key = _subject_key(question, vocab)
     if not key:
         return Reply("Name a player and I'll see when they play best.", "stats", answered=False)
     text = _norm(question)
     by_day = bool(re.search(r"\b(which day|what day|weekdays?|weekends?|\w+days|day of the week)\b", text)) and \
         not re.search(r"\b(time of day|morning|afternoon|evening|night)\b", text)
+    by_hour = not by_day and bool(re.search(r"\bhours?\b", text))
     groups: dict[str, list[dict[str, Any]]] = {}
     for m in _per_match(db, key):
         try:
@@ -826,12 +836,14 @@ def _when_best(question: str, db: StatsDB, vocab: Vocab) -> Reply:
             continue
         if by_day:
             label = _WEEKDAYS[(when.weekday() + 1) % 7]
+        elif by_hour:
+            label = _hour(when.hour)
         else:
             hour = when.hour if when.hour >= 5 else when.hour + 24
             label = next(name for name, start, end in _PARTS_OF_DAY if start <= hour < end)
         groups.setdefault(label, []).append(m)
     rows, scores = [], {}
-    for label in (_WEEKDAYS if by_day else [p[0] for p in _PARTS_OF_DAY]):
+    for label in (_WEEKDAYS if by_day else _HOURS if by_hour else [p[0] for p in _PARTS_OF_DAY]):
         ms = groups.get(label)
         if not ms:
             continue
@@ -847,7 +859,8 @@ def _when_best(question: str, db: StatsDB, vocab: Vocab) -> Reply:
     fair = [r for r in rows if r["Matches"] >= 2] or rows
     worst = bool(re.search(r"\b(worst|worse)\b", text)) and len(fair) > 1  # "when do I play worst?"
     best = (min if worst else max)(fair, key=lambda r: scores[r["When"]])
-    text = (f"{who} {'play' if who == 'You' else 'plays'} {'worst' if worst else 'best'} {'on' if by_day else 'in the'} "
+    text = (f"{who} {'play' if who == 'You' else 'plays'} {'worst' if worst else 'best'} "
+            f"{'on' if by_day else 'at' if by_hour else 'in the'} "
             f"**{best['When'] + ('s' if by_day else '')}**: EPS {best['EPS']}, K/D {best['K/D']} over {best['Matches']} "
             f"match{'es' if best['Matches'] != 1 else ''}.")
     if len(fair) < 2:

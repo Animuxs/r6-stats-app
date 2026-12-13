@@ -53,7 +53,7 @@ def make_match(n: int, rng: random.Random) -> dict:
     return {"map": MAPS[n], "match_id": f"m{n}", "team_names": ["YOUR TEAM", "ENEMY TEAM"], "final_score": score,
             "players": [{"name": p, "team": t, "operator_history": []} for p, t in team_of.items()],
             "rounds": rounds, "played_at": DATES[n], "match_type": "Ranked" if n % 3 else "Unranked",
-            "recording_player": "Alpha.TAG"}
+            "recording_player": "Alpha.TAG", "regulation": 6 if n % 3 else None}  # (None: an older replay's)
 
 
 MATCHES = {f"Match-{n}": make_match(n, random.Random(n)) for n in range(len(DATES))}
@@ -120,15 +120,18 @@ def team_rounds_truth(roster, min_players, no_openings=()):
     or more fewer players standing, and got back to even when both later had as many standing; it
     lost the opening duel when the round's first death was one of its players; after a won or lost
     round is the map's next round; the map's first round is the replay's first when the replay has
-    every round the score counts. The maps named in no_openings were added before opening duels
-    were counted."""
+    every round the score counts. A map went to overtime when its score adds up to more than the
+    rounds its replay says come before it, and its overtime rounds are the last ones played. The maps
+    named in no_openings were added before opening duels were counted."""
     t = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "first_blood",
                        "first_blood_won", "first_death", "first_death_won", "after_win", "after_win_won",
                        "after_loss", "after_loss_won", "man_down",
                        "man_down_even", "man_down_won", "attack_rounds", "plants", "post_plant", "post_plant_won",
                        "defense_rounds",
                        "enemy_plants", "retakes", "retakes_won", "first_rounds", "first_rounds_won",
-                       "first_won_maps_won", "first_lost_maps_won", "maps_without_rounds", "maps_without_openings"), 0)
+                       "first_won_maps_won", "first_lost_maps_won", "maps_without_rounds", "maps_without_openings",
+                       "maps_with_regulation", "maps_without_regulation", "overtime_maps", "overtime_maps_won",
+                       "overtime_rounds", "overtime_rounds_won"), 0)
     for name, team in team_truth(roster, min_players)[0]:
         m = MATCHES[name]
         side_of = {p["name"]: p["team"] for p in m["players"]}
@@ -137,13 +140,18 @@ def team_rounds_truth(roster, min_players, no_openings=()):
         t["maps_won"] += ours > theirs
         t["maps_lost"] += ours < theirs
         t["maps_without_openings"] += name in no_openings
+        regulation = m.get("regulation") or 0  # 0: the replay doesn't say
+        overtime = sum(m["final_score"]) - regulation if regulation else 0  # its last rounds
+        t["maps_with_regulation"] += regulation > 0
+        t["overtime_maps"] += overtime > 0
+        t["overtime_maps_won"] += overtime > 0 and ours > theirs
         if len(m["rounds"]) == sum(m["final_score"]):  # every round, so the replay's first is the map's
             won_first = m["rounds"][0]["winner_team"] == team
             t["first_rounds"] += 1
             t["first_rounds_won"] += won_first
             t["first_won_maps_won" if won_first else "first_lost_maps_won"] += ours > theirs
         before = None  # whether the team won the map's round before
-        for rnd in m["rounds"]:
+        for index, rnd in enumerate(m["rounds"]):
             standing = [sum(side_of[n] == side for n in rnd["players"]) for side in (0, 1)]
             down = even = False
             for e in rnd["events"]:
@@ -168,6 +176,9 @@ def team_rounds_truth(roster, min_players, no_openings=()):
             t["rounds"] += 1
             t["rounds_won"] += won
             t["rounds_lost"] += not won
+            if overtime > 0 and index >= len(m["rounds"]) - overtime:
+                t["overtime_rounds"] += 1
+                t["overtime_rounds_won"] += won
             t["man_down"] += down
             t["man_down_won"] += down and won
             t["man_down_even"] += even

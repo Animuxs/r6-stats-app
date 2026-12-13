@@ -152,8 +152,9 @@ def missing_rounds(found: list[dict]) -> None:
 
 
 def counted_since(older: list[dict]) -> None:
-    """The matches added before their opening duels or clutch attempts were counted (StatsDB.to_fill's rows), with
-    a button to count them from their replays in one go (or, when those aren't open here, where to open them)."""
+    """The matches added before their opening duels, clutch attempts or overtime were counted (StatsDB.to_fill's
+    rows), with a button to count them from their replays in one go (or, when those aren't open here, where to open
+    them)."""
     if not older:
         return
     n, one = len(older), len(older) == 1

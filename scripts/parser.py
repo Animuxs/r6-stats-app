@@ -339,7 +339,15 @@ def normalize_from_r6_dissect(raw: dict[str, Any]) -> dict[str, Any]:
         "played_at": _played_at(first.get("timestamp")),  # "YYYY-MM-DD HH:MM:SS", or None
         "match_type": _match_type(first.get("matchType")),  # "Ranked", "Unranked", ...
         "recording_player": _recording_player(round_sources),  # whose replay this is: "you"
+        "regulation": _regulation(round_sources),  # rounds before overtime: 6 in Ranked, 12 when first to 7
     }
+
+
+def _regulation(round_sources: list[dict[str, Any]]) -> int | None:
+    """The rounds a match has before overtime, as its replay says (roundsPerMatch: 6 in Ranked, overtime at 3–3; 12
+    in a match that's first to 7), or None when it doesn't (an older replay)."""
+    counts = (rs.get("roundsPerMatch") for rs in round_sources)
+    return next((n for n in counts if _count(n) and n), None)
 
 
 def _played_at(timestamp: Any) -> str | None:

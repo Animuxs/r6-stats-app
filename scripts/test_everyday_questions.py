@@ -14,9 +14,9 @@ from unittest import mock
 import assistant_knowledge as kb
 import demo_season
 import player_profile
-from ask_engine import Vocab, ask, interpret
+from ask_engine import Vocab, ask, interpret, my_team, team_summary
 from assistant import Conversation, answer_anything
-from stats_db import StatsDB, nice_time
+from stats_db import StatsDB, nice_day, nice_time
 
 
 class TestEverydayQuestions(unittest.TestCase):
@@ -236,6 +236,90 @@ class TestEverydayQuestions(unittest.TestCase):
             self.assertEqual(reply.links[0][0], "dashboard", question)
         for question in ("who killed the most?", "how many times have I killed 3 in a round?"):  # the kills counted
             self.assertNotIn("**Matchups**", self.answer(question), question)
+
+    def test_a_4v5_is_the_round_after_the_opening_duel(self):  # was: the matches won
+        players = self.vocab.rosters[my_team(self.vocab, self.db)]
+        s = team_summary(self.db, players, 3)
+        down, up = f"({s['first_death_won']} of {s['first_death']})", f"({s['first_blood_won']} of {s['first_blood']})"
+        for question in ("how many times did we win a 4v5?", "how often do we win 4v5s", "our 4 v 5 win rate"):
+            headline = ask(question, self.db, vocab=self.vocab).headline
+            self.assertTrue(headline.startswith("Down 4v5 after losing the opening duel, "), (question, headline))
+            self.assertLess(headline.index(down), headline.index(up), question)  # every match, not just those won
+        self.assertTrue(ask("how do we do in 5v4s?", self.db, vocab=self.vocab).headline.startswith("Up 5v4"))
+
+    def test_by_the_hour(self):  # was: your stats, every hour together
+        def hour(h):
+            return f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}"
+
+        played = sorted({int(m["played_at"][11:13]) for m in self.mine}, key=lambda h: (h - 5) % 24)
+        for question in ("my K/D by hour", "what hour do I play best?", "how do we do by hour"):
+            reply = answer_anything(question, self.db)
+            self.assertEqual([r["When"] for r in reply.rows], [hour(h) for h in played], question)
+            self.assertEqual(sum(r["Matches"] for r in reply.rows), len(self.mine), question)
+            self.assertIn(" best at **", reply.text, question)
+        self.assertIn(" best in the **", self.answer("what time of day do I play best?"))  # a part of the day
+
+    def test_how_to_set_a_lineup_is_the_guide(self):  # was: your stats
+        for question in ("how do I set a lineup?", "how do i set our lineup", "how do I set up a roster?"):
+            self.assertTrue(self.answer(question).startswith("**Team Analytics**"), question)
+        self.assertIn("strongest five", self.answer("what should our lineup be?"))  # the lineup itself
+
+    def test_a_ranking_in_wins_beside_losses(self):  # was: everyone over every match, and a note
+        answer = ask("who has the best K/D in wins vs losses?", self.db, vocab=self.vocab)
+        self.assertTrue(answer.query.by_result)
+        self.assertIsNone(answer.query.won)
+        self.assertEqual(answer.columns[:4], ["Player", "K/D", "K/D in wins", "K/D in losses"])
+        self.assertIn(". In wins: ", answer.headline)
+        mine = next(r for r in answer.rows if r["Player"] == self.vocab.players[self.vocab.me])
+        alone = ask("my K/D in wins vs losses", self.db, vocab=self.vocab).headline  # the same numbers, as yours
+        self.assertIn(f"{mine['K/D in wins']:.2f} in wins and {mine['K/D in losses']:.2f} in losses", alone)
+        best = max(answer.rows, key=lambda r: r["K/D in wins"])
+        self.assertIn(f"{best['K/D in wins']:.2f})", answer.headline.split("In wins: ")[1].split(";")[0])
+        # a win rate in wins is always 100%: by K/D; and a trend keeps its own grouping
+        rate = ask("who has the best win rate in wins vs losses?", self.db, vocab=self.vocab)
+        self.assertEqual(rate.query.metrics, ["kd"])
+        self.assertTrue(any("always 100%" in n for n in rate.notes))
+        self.assertEqual(ask("my best map in wins vs losses", self.db, vocab=self.vocab).query.metrics, ["kd"])
+        # ...but a round win rate in wins isn't: an operator's rounds won in the matches won, and in those lost
+        operators = ask("my best operator in wins vs losses", self.db, vocab=self.vocab)
+        self.assertEqual(operators.query.metrics[0], "win_rate")
+        self.assertEqual(operators.columns[1:4], ["Round win %", "Round win % in wins", "Round win % in losses"])
+        self.assertFalse(any("always 100%" in n for n in operators.notes))
+        trend = ask("my K/D over time in wins vs losses", self.db, vocab=self.vocab)
+        self.assertFalse(trend.query.by_result)
+        self.assertTrue(any("question of its own" in n for n in trend.notes))
+
+    def test_a_time_with_no_matches_says_when_the_nearest_were(self):  # was: none found, and nothing more
+        newest, oldest = self.mine[0]["played_at"], self.mine[-1]["played_at"]
+        later = datetime.strptime(newest[:10], "%Y-%m-%d") + timedelta(days=60)
+        for question in ("how did I do last week?", "how many kills did I get yesterday?", "top players last week"):
+            headline = ask(question, self.db, now=later, vocab=self.vocab).headline
+            self.assertTrue(headline.endswith(f"last match before then was {nice_day(newest)}."), (question, headline))
+        month_before = datetime.strptime(oldest[:10], "%Y-%m-%d") - timedelta(days=31)
+        headline = ask(f"how did I do in {month_before:%B}?", self.db, now=later, vocab=self.vocab).headline
+        self.assertTrue(headline.endswith(f"Your next match after then was {nice_day(oldest)}."), headline)
+
+    def test_overtime(self):  # was: your stats, every round together
+        ours = "CASE WHEN score0 > score1 THEN 1 ELSE 0 END"
+        maps = self.db.query(f"SELECT COUNT(*) AS n, SUM({ours}) AS won, SUM(score0 + score1 - regulation) AS rounds "
+                             "FROM matches WHERE score0 + score1 > regulation")[0]
+        won = self.db.query("SELECT COUNT(*) AS n FROM team_rounds r JOIN matches m USING (match_id) "
+                            "WHERE r.team = 0 AND r.won = 1 AND r.round > m.regulation")[0]["n"]
+        self.assertGreater(maps["n"], 0)
+        for question in ("how do we do in overtime?", "our OT record", "how many overtime rounds have we won?"):
+            headline = ask(question, self.db, vocab=self.vocab).headline
+            self.assertIn(f"overtime on {round(100 * maps['n'] / len(self.mine))}% ({maps['n']} of {len(self.mine)}) "
+                          f"of maps", headline, question)
+            self.assertIn(f"({maps['won']} of {maps['n']}) of them", headline, question)
+            self.assertIn(f"({won} of {maps['rounds']}) of the overtime rounds", headline, question)
+        self.assertEqual(ask("my K/D over time", self.db, vocab=self.vocab).query.kind, "trend")  # not overtime
+        with StatsDB(":memory:") as db:  # a match added before overtime was counted
+            demo_season.load(db)
+            with db._conn:
+                db._conn.execute("UPDATE matches SET regulation = NULL WHERE match_id = 'demo-season-01'")
+            notes = ask("how do we do in overtime?", db).notes
+            self.assertIn("1 match here was added before overtime was counted: count it in one click on Match "
+                          "History.", notes)
 
 
 class TestFollowUps(unittest.TestCase):

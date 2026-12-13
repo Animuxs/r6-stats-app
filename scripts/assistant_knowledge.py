@@ -114,6 +114,8 @@ GUIDE: list[Topic] = [
           "history", ("My record in scrims", "Win rate by stage")),
     Topic("teams", "Team Analytics",
           ("team analytics", "build a team", "make a team", "create a team", "roster", "season teams",
+           "lineup", "line up", "a lineup", "our lineup", "the lineup", "my lineup", "a roster", "our roster",
+           "the roster", "my roster", "starting five",
            "map pool", "veto", "team stats"),
           "**Team Analytics** has three parts:\n"
           "- **Build a team**: type your players' names and see how the team does together, with each "
@@ -333,18 +335,21 @@ GLOSSARY: list[Topic] = [
           "your team can cover."),
     Topic("situations", "Round situations", ("retake", "retakes", "post plant", "post-plant", "postplant",
                                              "man down", "plant rate", "round situations", "bounce back",
-                                             "momentum"),
+                                             "momentum", "overtime", "4v5", "5v4"),
           "The situations that decide rounds, counted once per round for your side:\n"
           "- **Plant rate**: attack rounds where the defuser got planted.\n"
           "- **Post-plant**: attack rounds won after planting.\n"
           "- **Retake**: defense rounds won after the other team planted.\n"
           "- **Man down**: rounds your side went 2+ players down, how often it got back to even, and won anyway.\n"
           "- **Opening duel**: rounds your side won the first fight (the other team lost the first player), and "
-          "how often it won the round after winning it and after losing it.\n"
+          "how often it won the round after winning it (up 5v4) and after losing it (down 4v5).\n"
           "- **After a lost round**: how often your side won the very next round (bouncing back), and after a won "
-          "one.\n\n"
-          "Ask “how often do we win after planting?”, “our retakes”, “do we win after the opening kill?” or “do we "
-          "bounce back after losing a round?”, or see them on Team Analytics."),
+          "one.\n"
+          "- **Overtime**: the maps that went past their regulation rounds (6 in Ranked), and their overtime "
+          "rounds.\n\n"
+          "Ask “how often do we win after planting?”, “our retakes”, “do we win after the opening kill?”, “how "
+          "often do we win a 4v5?”, “our overtime record” or “do we bounce back after losing a round?”, or see "
+          "them on Team Analytics."),
     Topic("hs", "Headshot %", ("headshot", "headshots", "hs", "headshot rate", "headshot percentage"),
           "**Headshot %** is the share of your kills that were headshots. 40–50% is typical; higher usually means "
           "good crosshair placement."),
