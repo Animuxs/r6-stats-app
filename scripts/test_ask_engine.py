@@ -603,6 +603,22 @@ class TestTrends(EngineTest):
                           truth(["Alpha.TAG"], last_week)["Alpha.TAG"].kills])
         self.assertEqual(interpret("in september", self.vocab, NOW).since, "2026-09-01 00:00:00")
 
+    def test_a_month_without_a_day(self):
+        read = lambda question: interpret(question, self.vocab, NOW)  # noqa: E731
+        # a year's first two digits aren't a day: "January 2030" isn't January 20
+        self.assertEqual(read("my kd since january 2026").since, "2026-01-01 00:00:00")
+        self.assertEqual(read("my kd since 2026 january").since, None)
+        self.assertEqual((read("my kd from august").since, read("my kd after august").since),
+                         ("2026-08-01 00:00:00", "2026-09-01 00:00:00"))
+        self.assertEqual((read("my kd before march").until, read("my kd until march").until),
+                         ("2026-03-01 00:00:00", "2026-04-01 00:00:00"))
+        self.assertEqual(read("my kd until december 2025").until, "2026-01-01 00:00:00")  # into the next year
+        self.assertEqual(read("my kd since october").since, "2025-10-01 00:00:00")  # a month still to come: last year's
+        # a day still reads as before, and so does a month to keep to
+        self.assertEqual(read("my kd since sep 21 2026").since, "2026-09-21 00:00:00")
+        self.assertEqual((read("my kd in august").since, read("my kd in august").until),
+                         ("2026-08-01 00:00:00", "2026-09-01 00:00:00"))
+
     def test_dates_read_like_the_rest_of_the_app(self):
         self.assertIn(f"since {nice_day('2026-09-21')}.", self.ask("my kills since sep 21").headline)
         self.assertIn(f"from {nice_day('2026-09-14')} to {nice_day('2026-09-20')}.",
