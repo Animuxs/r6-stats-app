@@ -61,7 +61,7 @@ plans, and other maps on a 5 m grid (see [viewer/README.md](../viewer/README.md)
 
 ## Match-day planning
 
-The full-width layout includes a responsive companion rail and a **Match day** page. Fixtures and their time-zone labels, availability and prep notes are entered manually; the demo season displays labeled examples. Turn off the companion panels for a statistics-only view. Planning data is saved on this device in the same IndexedDB workspace, included in workspace backups, and can also be exported/restored as match-day JSON compatible with the desktop app. **Add to calendar (.ics)** and **Post the plan** make the same calendar file and team-chat message as the desktop app.
+The full-width layout includes a responsive companion rail and a **Match day** page. Fixtures and their time-zone labels, availability and prep notes are entered manually; the demo season displays labeled examples. Turn off the companion panels for a statistics-only view. Planning data is saved on this device in the same IndexedDB workspace, included in workspace backups, and can also be exported/restored as match-day JSON compatible with the desktop app. **Scout an opponent** shows the desktop app's scouting report (your next opponents first): the map veto plan for your team, every meeting, the maps and the players, with the tables as an Excel workbook or a Discord message. **Add to calendar (.ics)** and **Post the plan** make the same calendar file and team-chat message as the desktop app, the plan with the scouted map veto.
 
 ## Shared team workspace (your team's own server)
 

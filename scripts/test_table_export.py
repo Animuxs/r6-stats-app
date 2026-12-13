@@ -6,7 +6,8 @@ import unittest
 
 from streamlit.testing.v1 import AppTest
 
-from table_export import DISCORD_LIMIT, as_json, chat_message, csv_files, file_name, text_table, tsv
+from metrics_engine import DISCORD_LIMIT
+from table_text import as_json, chat_message, csv_files, file_name, text_table, tsv
 
 ROWS = [{"Player": "Ace", "K": 12, "K/D": 1.5, "Note": "first\tline\nsecond"},
         {"Player": "=EVIL()", "K": -3, "K/D": None, "Note": ""}]

@@ -69,12 +69,13 @@ def match_workbook(match_json: str) -> str:
     return base64.b64encode(workbook(me.match_sheets(match, me.compute_match_metrics(match)))).decode("ascii")
 
 
-def matchday_files(matchday_json: str, roster_json: str = "[]", today: str = "") -> str:
+def matchday_files(matchday_json: str, roster_json: str = "[]", today: str = "", veto: str = "") -> str:
     """Match day's Add to calendar file and Post the plan message, from the page's planning data, as the Windows
     app makes them (matchday_data): {"calendar": iCalendar text ("" with no match coming up), "post": the message,
     "unknownZones": the time zone labels it can't place, "zones": whether any time zone loaded (Pyodide's time zone
-    database is a separate package the page loads for a calendar, and a copy of the page can lack it)}. `today` is the page's own "YYYY-MM-DD" (Python's clock
-    here is UTC, a day ahead of America each evening)."""
+    database is a separate package the page loads for a calendar, and a copy of the page can lack it)}.
+    `today` is the page's own "YYYY-MM-DD" (Python's clock here is UTC, a day ahead of America each evening);
+    `veto` is the scouted map veto plan, for the message."""
     from datetime import date
 
     from matchday_data import MatchdayWorkspace, calendar_file, fixture_zone, team_post
@@ -88,10 +89,40 @@ def matchday_files(matchday_json: str, roster_json: str = "[]", today: str = "")
         day = date.today()
     upcoming = workspace.upcoming(day)
     return json.dumps({"calendar": calendar_file(upcoming) if upcoming else "",
-                       "post": team_post(workspace, roster, me.DISCORD_LIMIT, day),
+                       "post": team_post(workspace, roster, me.DISCORD_LIMIT, day, str(veto)[:500]),
                        "unknownZones": sorted({f["timezone"] for f in upcoming if not fixture_zone(f["timezone"])}),
                        "zones": fixture_zone("UTC") is not None},
                       ensure_ascii=False)
+
+
+def _scout(db, planned, teams: dict, args: dict) -> dict:
+    """The scouting report on the opponent asked for (else the next fixture's, else the first team you've played),
+    for the team asked for (else just you): {"choices", "opponent", "headline", "vetoAdvice", "sheets": its tables,
+    "discord": the gist as one Discord message, "file": the workbook's name, "xlsx": the tables as a workbook (base64), only when asked}."""
+    from datetime import date
+
+    from scouting import opponent_choices, scout
+    from spreadsheet import workbook
+    from table_text import chat_message, file_name
+
+    try:
+        day = date.fromisoformat(str(args.get("today", "")))
+    except ValueError:
+        day = date.today()
+    choices = opponent_choices(db, planned.upcoming(day) if planned else [])
+    if not choices:
+        return {"choices": []}
+    picked = args.get("opponent") if args.get("opponent") in choices else choices[0]
+    team = args.get("team") if isinstance(args.get("team"), str) else ""
+    players = teams.get(team) or ([db.me()] if db.me() else [])
+    report = scout(db, picked, team=players)
+    sheets = report.sheets()
+    words = "\n".join(filter(None, [f"**Scouting {report.opponent}**", report.headline, report.veto_advice]))
+    result = {"choices": choices, "opponent": picked, "headline": report.headline, "vetoAdvice": report.veto_advice,
+              "sheets": sheets, "discord": chat_message(words, sheets), "file": file_name(f"scouting {report.opponent}")}
+    if args.get("xlsx"):
+        result["xlsx"] = base64.b64encode(workbook(sheets)).decode("ascii")
+    return result
 
 
 def normalized(match_json: str) -> str:
@@ -111,9 +142,8 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
     from team_tables import player_table, season_player_table
 
     state, args = json.loads(payload), json.loads(argument)
-    if state.get("matchday") is not None:
-        from matchday_data import MatchdayWorkspace
-        MatchdayWorkspace.from_dict(state["matchday"])
+    from matchday_data import MatchdayWorkspace
+    planned = MatchdayWorkspace.from_dict(state["matchday"]) if state.get("matchday") is not None else None  # checked
     entries = state.get("matches", [])
     teams = state.get("teams", {})
     with TemporaryDirectory(prefix="r6-browser-") as folder:
@@ -136,6 +166,8 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                 names = asked if isinstance(asked, list) and asked else [s.name for s in SHEETS if s.usual]
                 sheets = SeasonExport(db, None, db.me()).sheets([str(n) for n in names][:len(SHEETS)])
                 result = {"xlsx": base64.b64encode(workbook(sheets)).decode("ascii")}
+            elif action == "scout":  # Match day's Scout an opponent, as the Windows app's (scouting.scout)
+                result = _scout(db, planned, teams, args)
             elif action == "ask":
                 answer = asdict(ask(str(args.get("question", "")), db))
                 answer.pop("query", None)

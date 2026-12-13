@@ -1,9 +1,12 @@
 """The portable browser workspace must use the desktop's confirmed-player semantics."""
+import base64
 import copy
+import io
 import json
 import re
 import sys
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "browser"))
@@ -65,6 +68,85 @@ class TestMatchday(unittest.TestCase):
         for control in ("Add to calendar (.ics)", "Post the plan", "matchday_files", "ui.zones()"):
             self.assertIn(control, script)
         self.assertIn("zones:loadZones", (BROWSER / "index.html").read_text(encoding="utf-8"))
+
+
+class TestScout(unittest.TestCase):
+    """Match day's Scout an opponent in the page: the Windows app's report, from the same matches."""
+
+    def setUp(self):
+        from datetime import date
+
+        from matchday_data import demo_workspace
+
+        self.today = date.today()
+        self.season = demo_season.season()
+        # the demo season as the page holds it (R6.demoSeason, R6.demoTeam, R6.matchdayDemo)
+        self.state = {"matches": [{"key": key, "data": match, "players": demo_season.ROSTER, "season": ""}
+                                  for key, match in self.season.items()],
+                      "teams": {demo_season.TEAM: demo_season.ROSTER}, "demo": True,
+                      "matchday": demo_workspace(self.today).to_dict()}
+
+    def scout(self, **args):
+        args.setdefault("today", self.today.isoformat())
+        return json.loads(bridge.workspace(json.dumps(self.state), "scout", json.dumps(args)))
+
+    def test_the_next_opponent_and_the_windows_apps_report(self):
+        from tempfile import TemporaryDirectory
+
+        from scouting import opponent_choices, scout
+        from stats_db import StatsDB
+        from table_text import chat_message
+
+        report = self.scout(team=demo_season.TEAM)
+        self.assertEqual(report["choices"][0], "Metro Tech")  # the next fixture's opponent
+        self.assertEqual(report["opponent"], "Metro Tech")
+        self.assertNotIn("xlsx", report)  # only made when it's downloaded
+        with TemporaryDirectory() as folder, StatsDB(Path(folder) / "stats.db") as db:
+            for key, match in self.season.items():
+                db.import_match(key, match, players=demo_season.ROSTER, files=len(match.get("rounds", [])))
+            db.save_roster(demo_season.TEAM, demo_season.ROSTER)
+            from matchday_data import demo_workspace
+            self.assertEqual(report["choices"], opponent_choices(db, demo_workspace(self.today).upcoming(self.today)))
+            desktop = scout(db, "Metro Tech", team=demo_season.ROSTER)
+        self.assertEqual(report["sheets"], json.loads(json.dumps(desktop.sheets())))
+        self.assertEqual(report["headline"], desktop.headline)
+        self.assertTrue(report["vetoAdvice"].startswith("Pick "))
+        self.assertEqual(report["vetoAdvice"], desktop.veto_advice)
+        self.assertTrue(report["discord"].startswith("**Scouting Metro Tech**"))
+        self.assertLessEqual(len(report["discord"]), 2000)
+        self.assertEqual(report["discord"], chat_message(
+            "\n".join([f"**Scouting {desktop.opponent}**", desktop.headline, desktop.veto_advice]), desktop.sheets()))
+        self.assertEqual(report["file"], "scouting_Metro_Tech")
+
+    def test_another_opponent_a_workbook_and_odd_requests(self):
+        other = self.scout()["choices"][-1]
+        picked = self.scout(opponent=other, xlsx=True)
+        self.assertEqual(picked["opponent"], other)
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(picked["xlsx"]))) as book:
+            self.assertIsNone(book.testzip())
+        self.assertEqual(self.scout(opponent="Nobody we know")["opponent"], "Metro Tech")  # back to the next one
+        self.assertEqual(self.scout(team=5)["opponent"], "Metro Tech")  # not a team: just you
+        self.assertIn("Map veto", self.scout(team="Not saved")["sheets"])  # just you have a map pool too
+        self.state["matches"] = []  # no replays: only the fixtures' opponents
+        self.assertEqual(self.scout()["choices"], ["Metro Tech", "Northgate Esports", "Harbor State"])
+        self.state.pop("matchday")
+        self.assertEqual(self.scout(), {"choices": []})
+
+    def test_the_plan_takes_the_scouted_veto(self):
+        plan = json.dumps(self.state["matchday"])
+        files = json.loads(bridge.matchday_files(plan, "[]", self.today.isoformat(), "Pick Bank: 60% ..."))
+        self.assertIn("\nMap veto: Pick Bank: 60% ...\n", files["post"])
+
+    def test_the_page_offers_it(self):
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        for control in ('ctx.engine("scout"', "Excel workbook (.xlsx)", "Copy for Discord", "scouted?.vetoAdvice"):
+            self.assertIn(control, script)
+        from scouting import Scout
+
+        tables = json.loads(re.search(r"SCOUT_TABLES=(\[.*?\]\]);", script).group(1))
+        row = [{"Map": "Bank"}]
+        full = Scout("Them", meetings=row, maps=row, ours=row, theirs=row, veto=row)
+        self.assertEqual({name for name, _ in tables} | {"Map veto"}, set(full.sheets()))  # every table is shown
 
 
 class TestReport(unittest.TestCase):

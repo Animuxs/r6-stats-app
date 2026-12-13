@@ -5,15 +5,15 @@ from uuid import uuid4
 
 import streamlit as st
 
-from ask_engine import opponent_names
 from branding import current_theme
 from matchday_data import (AVAILABILITY, KINDS, MatchdayWorkspace, calendar_file, fixture_when, fixture_zone,
                            team_post)
+from metrics_engine import DISCORD_LIMIT
 from scoreboard_image import table_png
-from scouting import Scout, scout
+from scouting import Scout, opponent_choices, scout
 from spreadsheet import MIME, workbook
 from tab import Tab
-from table_export import DISCORD_LIMIT, chat_message, file_name
+from table_text import chat_message, file_name
 from ui import md
 
 VETO_PERCENTS = ("Rounds won %", "Attack %", "Defense %")
@@ -103,11 +103,7 @@ class MatchdayTab(Tab):
         """A report on a team you've played: the next fixture's opponent first, then everyone else you've met.
         Returns the report shown (None with no team to scout), for the plan posted to the team."""
         with self.stats() as db:
-            met = opponent_names(db, db.me())
-            spelled = {" ".join(n.casefold().split()): n for n in met}  # a fixture's "metro tech" is Metro Tech
-            upcoming = [spelled.get(" ".join(f["opponent"].casefold().split()), f["opponent"].strip())
-                        for f in workspace.upcoming()]
-            choices = list(dict.fromkeys(upcoming + met))
+            choices = opponent_choices(db, workspace.upcoming())
             if not choices:
                 return None
             st.subheader("Scout an opponent")

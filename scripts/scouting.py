@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ask_engine import METRICS, OPPONENT_SQL, rate
+from ask_engine import METRICS, OPPONENT_SQL, opponent_names, rate
 from map_pool import UNKNOWN_MAP, map_pool, veto_hint
 from stats_db import StatsDB, nice_day
 
@@ -111,6 +111,15 @@ def _veto(pool: list[dict[str, Any]], maps: list[dict[str, Any]]) -> list[dict[s
              "Vs them": f"{m['Won']}–{m['Lost']}" if (m := against.get(p["map"])) else "—"}
             for p in sorted(pool, key=lambda p: (p["round_win"] is None, -(p["round_win"] or 0), -p["maps"], p["map"]))
             if p["map"] != UNKNOWN_MAP]
+
+
+def opponent_choices(db: StatsDB, upcoming: list[dict[str, Any]]) -> list[str]:
+    """The teams to scout: the upcoming fixtures' opponents first (spelled as the replays spell them, so a fixture's
+    "metro tech" is Metro Tech), then every other team you've played."""
+    met = opponent_names(db, db.me())
+    spelled = {" ".join(n.casefold().split()): n for n in met}
+    ahead = [spelled.get(" ".join(f["opponent"].casefold().split()), f["opponent"].strip()) for f in upcoming]
+    return list(dict.fromkeys(name for name in ahead + met if name))
 
 
 def scout(db: StatsDB, opponent: str, before: str | None = None, leave_out: str | None = None,
