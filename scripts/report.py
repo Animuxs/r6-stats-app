@@ -206,9 +206,11 @@ def _season_key(match: dict) -> str:
     return f"confirm_season:{match['match_id']}"
 
 
-def my_team() -> tuple[str, dict[str, str], dict | None]:
+def my_team(match: dict | None = None) -> tuple[str, dict[str, str], dict | None]:
     """Your team as saved on League & Team: its name, its players ({any name they go by,
-    casefolded: the name tracked for them}) and its NECC roster entry, if it has one."""
+    casefolded: the name tracked for them}) and its NECC roster entry, if it has one. A player
+    in your stats goes by every name they've played under, and in `match`, by the name it gives
+    a Ubisoft account one of them played under before (a name changed since)."""
     session = Session()
     competition = session.competition
     team = competition["team"]
@@ -218,8 +220,13 @@ def my_team() -> tuple[str, dict[str, str], dict | None]:
     players = rosters.aliases(necc) if necc else {}
     with session.stats() as db:  # the Team Analytics team made when it was saved (and any players added since)
         saved = next((names for name, names in db.rosters().items() if name.casefold() == team.casefold()), [])
-    for key, name in rosters.roster_names(saved).items():
-        players.setdefault(key, name)
+        for key, name in rosters.roster_names(n for player in saved for n in db.names_of(player)).items():
+            players.setdefault(key, name)
+        ours = set(db.keys_of(players))
+        accounts = db.accounts(p.get("profile_id") or "" for p in (match or {}).get("players", []))
+    for p in (match or {}).get("players", []):
+        if accounts.get(p.get("profile_id") or "") in ours:
+            players.setdefault(p["name"].casefold(), p["name"])
     return team, players, necc
 
 
@@ -412,7 +419,7 @@ class DashboardTab(Tab):
             st.caption(note)
         mine = ("", {}, {"mine": None, "logos": {}, "found": {}})
         if source.adds_to_stats:
-            my_name, my_players, my_necc = my_team()
+            my_name, my_players, my_necc = my_team(match)
             match, sides = name_sides(match, my_name, my_players, my_necc)
             mine = (my_name, my_players, sides)
         for w in warnings:

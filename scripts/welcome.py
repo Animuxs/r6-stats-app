@@ -47,6 +47,12 @@ WHATS_NEW: dict[str, tuple[str, list[str]]] = {
         "the sidebar, the page the app opens on, and pages you don't use taken out of the menu.",
         "**Privacy & offline**: what the app keeps and where, and an offline mode where nothing goes online at all.",
         "**Any email for a team login**: school, personal or work, for any league or none.",
+        "**Ask answers more**: “how do we do in overtime?”, “how often do we win a 4v5?”, “who has the most "
+        "3Ks?”, “my K/D in wins vs losses”, “what hour do I play best?”. Overtime is on **Team Analytics** too, "
+        "and older matches get theirs in one click on Match History.",
+        "**A teammate who changes their name is still one player**: every match under each name counts for them, "
+        "on every PC you sync. **Players** shows their other names, and links two names by hand (a second "
+        "account) or unlinks them.",
         "**The assistant does more**: “make the text bigger”, “turn on high contrast”, “use colorblind colors”, "
         "“turn off animations”, “go offline”.",
     ]),

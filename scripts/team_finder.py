@@ -109,15 +109,16 @@ def find(source, db: StatsDB, players: Iterable[str], need: int = 3,
 def add(source, db: StatsDB, found: Iterable[Found]) -> tuple[list[Found], list[tuple[Found, str]]]:
     """Add each found match to your stats with its players picked: ([added], [(not added, why)])."""
     added, failed = [], []
-    for f in found:
-        parsed = source.open(f.source) if source is not None and source.has(f.source) else None
-        if parsed is None or isinstance(parsed, Exception):
-            failed.append((f, "its replay isn't here anymore"))
-            continue
-        try:
-            db.import_match(f.source, parsed[0], files=source.round_files(f.source), players=f.keep)
-        except NotAdded as e:
-            failed.append((f, str(e)))
-        else:
-            added.append(f)
+    with db.adding_many():
+        for f in found:
+            parsed = source.open(f.source) if source is not None and source.has(f.source) else None
+            if parsed is None or isinstance(parsed, Exception):
+                failed.append((f, "its replay isn't here anymore"))
+                continue
+            try:
+                db.import_match(f.source, parsed[0], files=source.round_files(f.source), players=f.keep)
+            except NotAdded as e:
+                failed.append((f, str(e)))
+            else:
+                added.append(f)
     return added, failed

@@ -1531,6 +1531,26 @@ class TestAddingMatches(unittest.TestCase):
         self.assertEqual(self.stats(), {"demo-1": sorted(TEAM0[:4], key=str.casefold)})
         self.assertIn("player-rounds to current", at.success[0].value)
 
+    def test_a_player_who_changed_their_name_is_still_picked(self):
+        """A saved player whose Ubisoft account is under a new name in the replay is picked by that name."""
+        from sample_data import TEAM0
+        from stats_db import StatsDB
+        from test_stats_db import renamed
+
+        for match in self.matches.values():
+            match.update(team_names=["YOUR TEAM", "ENEMY TEAM"], match_type="Custom game")
+            for player in match["players"]:
+                player["profile_id"] = f"p-{player['name']}"
+        older, newer = self.matches
+        self.matches[newer] = renamed(self.matches[newer], **{TEAM0[0]: "Fabi2"})
+        self.save_team("Lakeside", TEAM0[:4])
+        with StatsDB() as db:
+            db.import_match(older, self.matches[older], players=TEAM0[:4])
+        at = run_app()
+        self.assertFalse(at.exception)
+        self.assertEqual(self.picker(at, 0).value, ["Fabi2", *TEAM0[1:4]])
+        self.assertEqual(self.picker(at, 0).label, "Lakeside")
+
     def test_a_ranked_match_isnt_saved_to_the_season_for_you(self):
         from sample_data import TEAM0
 

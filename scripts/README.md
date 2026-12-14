@@ -137,6 +137,12 @@ Dashboard:
   post in a team chat; **Export stats** gives its numbers, form, maps, operators
   and opponents as an Excel workbook (a sheet each), a CSV, or a copy for a sheet
   or Discord.
+  A player who changes their name stays one player: their replays say it's the
+  same Ubisoft account, so every match under each name counts for them, shown by
+  the name they played their latest match under, and Ask knows them by any of
+  them. **Other names** on a profile lists their names and links one the replays
+  can't tell is theirs (a second account, say) under **Same player as**; **Unlink**
+  undoes it. Links go to your other PCs with your library.
 - **The assistant**: the **Assistant** button in the bottom-right corner of every
   page opens a chat (see below). Turn it off with the **Assistant** switch in the
   sidebar.
@@ -155,8 +161,9 @@ Dashboard:
   above it keep the list to one match type, tournament, stage or map. Tick a match to open its
   scoreboards on the Dashboard, to remove it from your stats, or to write a note
   and link its video. Notes stay when a match is added again and go when it's
-  removed. Matches added by an earlier version, before their opening duels
-  or their clutches played (won or lost) were counted, are listed above it:
+  removed. Matches added by an earlier version, before their opening duels,
+  their clutches played (won or lost) or their players' Ubisoft accounts were
+  counted, are listed above it:
   with their replay folder open on the Dashboard, **Count** reads them again
   and counts what they're missing, changing nothing else about them. Until
   then, Ask says which numbers leave them out. Below the list, **Session recap** groups the

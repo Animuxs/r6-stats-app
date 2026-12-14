@@ -20,7 +20,7 @@ from library_sync import (FOLDER_NAME, SUFFIX, BadLibrary, LibrarySync, Synced, 
                           sync_on_open, write)
 from sample_data import SAMPLE_MATCH
 from stats_db import StatsDB
-from test_stats_db import small_match
+from test_stats_db import renamed, small_match
 
 
 KEY = new_key()  # a sync folder's, for files that go between PCs in these tests
@@ -67,6 +67,12 @@ class PCs(unittest.TestCase):
     def ids(self, db: StatsDB) -> set[str]:
         return {r["match_id"] for r in db.query("SELECT match_id FROM matches")}
 
+    @staticmethod
+    def add(db: StatsDB, day: int, **names) -> None:
+        """small_match() played on September `day`, its players under these names (a1="Ana": a1 is Ana)."""
+        match = dict(renamed(small_match(), **names), match_id=f"m{day}")
+        db.import_match(f"Match-2026-09-{day}_19-00-00-1", match, players=["Ana", "Ana2", "a2"])
+
 
 class TestMerging(PCs):
     def test_matches_from_either_pc_end_up_on_both_once(self):
@@ -80,7 +86,7 @@ class TestMerging(PCs):
             self.assertEqual(self.desk.query(f"SELECT * FROM {table} ORDER BY 1, 2, 3"),
                              self.laptop.query(f"SELECT * FROM {table} ORDER BY 1, 2, 3"))
         self.assertEqual(self.desk.merge_library(self.laptop.library()),  # again: nothing to do
-                         {"match": 0, "note": 0, "type": 0, "team": 0, "goals": 0, "removed": 0})
+                         {"match": 0, "note": 0, "type": 0, "team": 0, "goals": 0, "link": 0, "removed": 0})
 
     def test_the_copy_with_more_rounds_wins_in_either_order(self):
         shorter = copy.deepcopy(SAMPLE_MATCH)
@@ -158,6 +164,26 @@ class TestMerging(PCs):
         self.assertEqual(mine(self.desk), mine(self.laptop))
         self.assertEqual(self.desk.players_by_match()["demo-match-0001"], ["Kanto", "Sens"])  # the fuller pick
 
+    def test_one_account_under_a_new_name_on_another_pc_is_one_player_on_both(self):
+        self.add(self.desk, 20, a1="Ana")
+        self.add(self.laptop, 21, a1="Ana2")
+        self.both_ways()
+        for db in (self.desk, self.laptop):
+            with self.subTest(db=db):
+                self.assertEqual((db.players(), db.other_names()), ({"ana2": "Ana2", "a2": "a2"}, {"Ana": "ana2"}))
+
+    def test_names_linked_on_one_pc_are_one_player_on_every_pc_until_unlinked(self):
+        self.add(self.desk, 20, a1="Ana")
+        self.add(self.desk, 21, a1="Ana2", **{"p-a1": "p-other"})  # another account
+        self.desk.link_players("Ana", "Ana2")
+        self.both_ways()
+        self.assertEqual((self.laptop.key_of("Ana"), self.laptop.links()), ("ana2", [("ana", "ana2")]))
+        self.assertEqual(mine(self.desk), mine(self.laptop))
+        self.desk.unlink_players("Ana", "Ana2")
+        self.both_ways()
+        self.assertEqual((self.laptop.key_of("Ana"), self.laptop.links()), ("ana", []))
+        self.assertEqual(self.laptop.players(), {"ana": "Ana", "ana2": "Ana2", "a2": "a2"})
+
     def test_a_match_waiting_to_be_checked_here_is_taken_by_the_one_confirmed_elsewhere(self):
         self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
         self.laptop.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
@@ -196,6 +222,12 @@ class TestLibraryFiles(PCs):
             "no columns": lambda b: b.pop("columns"),
             "a goal that isn't a number": lambda b: b.__setitem__(
                 "goals", {"kanto": {"stamp": "x", "removed": False, "goals": {"kd": "1"}}}),
+            "a link to names other than its own": lambda b: b.__setitem__(
+                "link", {"ana\nbo": {"stamp": "x", "removed": False, "names": ["ana", "cy"]}}),
+            "a link of one name": lambda b: b.__setitem__(
+                "link", {"ana": {"stamp": "x", "removed": False, "names": ["ana"]}}),
+            "a link of names in another case": lambda b: b.__setitem__(
+                "link", {"Ana\nBo": {"stamp": "x", "removed": False, "names": ["Ana", "Bo"]}}),
         }
         for what, breakage in breakages.items():
             body = copy.deepcopy(good)
@@ -488,8 +520,8 @@ class TestEncryption(PCs):
 class TestSummary(unittest.TestCase):
     def test_counts_read_as_words(self):
         done = Synced()
-        done.changed.update({"match": 2, "note": 1, "removed": 1, "goals": 0})
-        self.assertEqual(done.summary(), "2 matches added or updated, 1 note, 1 match removed.")
+        done.changed.update({"match": 2, "note": 1, "removed": 1, "goals": 0, "link": 1})
+        self.assertEqual(done.summary(), "2 matches added or updated, 1 note, 1 match removed, 1 player link.")
 
 
 if __name__ == "__main__":
