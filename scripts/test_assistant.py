@@ -109,6 +109,17 @@ class TestAnswers(unittest.TestCase):
     def test_a_ranking_isnt_mistaken_for_the_league_page(self):
         self.assertEqual(self.answer("where do I rank in my league").kind, "stats")
 
+    def test_next_milestones(self):
+        import player_profile
+
+        ahead = [m.text for m in player_profile.milestones(self.db, self.db.me())]
+        reply = self.answer("what are my next milestones?")
+        self.assertEqual(reply.text, "Your next milestones, over every match you are in:\n"
+                         + "\n".join(f"- {line}" for line in ahead))
+        self.assertTrue(self.answer("how am I doing on my goals").text.endswith(
+            "**Next milestones**\n" + "\n".join(f"- {line}" for line in ahead)))
+        self.assertTrue(self.answer("Kanto's next milestone").text.startswith("Kanto's next milestones, over every"))
+
     def test_analysis_of_me_another_player_a_team_and_a_match(self):
         from ask_engine import team_summary
 
@@ -119,6 +130,12 @@ class TestAnswers(unittest.TestCase):
         self.assertEqual(mine.columns, ["Stat", "Fabian", "Average"])
         focus = self.answer("what should I work on?")
         self.assertNotIn("**Strengths**", focus.text)  # only what to work on
+        # and the Coach's: gaps in their own matches, each with what it's over, and a link to the rounds behind them
+        self.assertIn("**From the Coach**", focus.text)
+        self.assertIn("(28 of 69 rounds)", focus.text)
+        self.assertNotIn("**From the Coach**", mine.text)  # the full analysis links to it instead
+        self.assertEqual(focus.links[0][0], "coach")
+        self.assertEqual(mine.links[0][2], {"player": self.db.key_of(self.db.me())})
         self.assertIn("Sacri's analysis", self.answer("analyze Sacri").text)
         team = self.answer("analyze my team")
         self.assertIn("Lakeside Varsity: team analysis", team.text)

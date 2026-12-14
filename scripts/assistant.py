@@ -43,6 +43,7 @@ from typing import Any
 import assistant_knowledge as kb
 import assistant_tasks
 import chart_engine
+import coaching
 from ask_engine import (_MONTH, _SITUATION, METRIC_WORDS, METRICS, TIME_DIMS, Answer, Query, Vocab, _aggregate, _and,
                         _clean, _find_metrics, _norm, _plural, ask, fmt, fold, interpret, my_team, named_team,
                         operator_table, rate, suggestions, team_report, team_summary)
@@ -168,7 +169,7 @@ _OPPONENTS = re.compile(r"\b((which|what) (teams|opponents) (have|did) (we|i) (p
                         r"who (has |have )?(beat|beaten) (us|me)|how many (teams|opponents)|"
                         r"(list|show)( me)? (our|my|the|all)? ?opponents|(our|my) opponents so far)\b")
 _ROUND_RESULT = re.compile(r"\brounds? (win|wins|won|loss|losses|lost|rate|percent|played)\b")  # a rate, not one round
-_GOALS = re.compile(r"\bgoals?\b|\btargets?\b")
+_GOALS = re.compile(r"\bgoals?\b|\btargets?\b|\bmilestones?\b")
 _OPEN_PAGE = re.compile(r"^(open|go to|goto|take me to|navigate to|bring up|show)\b.*\b(page|tab)\b|"
                         r"^(open|go to|goto|take me to|navigate to)\b")
 _SCOUT = re.compile(r"\b(scout|scouting|scouting report|intel on|tell me about|what do we know about)\b")
@@ -313,6 +314,9 @@ def analyze_player(db: StatsDB, vocab: Vocab, key: str, focus: bool = False) -> 
     else:
         parts.append("**What to work on**\n- Nothing is far below the average. To climb further, pick your "
                      "weakest map below and practice it.")
+    if focus and (found := coaching.report(db, key).focus):
+        parts.append(f"**From the Coach** (gaps in {'your' if you else 'their'} own matches that aren't chance)\n"
+                     + _bullet([f"**{f.title}**: {f.detail} {f.practice}" for f in found]))
 
     # form: the last five matches against the ones before
     played = [m for m in db.match_list(key) if m.get("player")]
@@ -355,7 +359,8 @@ def analyze_player(db: StatsDB, vocab: Vocab, key: str, focus: bool = False) -> 
              "Average": fmt(lobby.get(k), METRICS[k].kind)} for k in ("eps", "kd", "kpr", "kost", "survival", "hs")]
     first = "my" if you else name + "'s"
     return Reply("\n\n".join(parts), "analysis", rows=rows, columns=["Stat", name, "Average"],
-                 links=[("operators", "Operator Analytics"), ("teams", "Map pool on Team Analytics")],
+                 links=[("coach", "Coach: what to work on, with the matches behind it", {"player": key}),
+                        ("operators", "Operator Analytics"), ("teams", "Map pool on Team Analytics")],
                  suggestions=[f"How has {first} K/D changed over {'my' if you else 'their'} last 10 matches?",
                               f"{'My' if you else name + chr(39) + 's'} best operators", "Analyze my team"])
 
@@ -587,15 +592,21 @@ def _goals(question: str, db: StatsDB, vocab: Vocab) -> Reply:
     who = "You" if key == vocab.me else _name(vocab, key)
     goals = player_profile.goal_progress(db, key)
     link = [("players", "Set goals on Players", {"player": key})]
+    ahead = player_profile.milestones(db, key)
+    if ahead and re.search(r"\bmilestones?\b", question, re.IGNORECASE):
+        whose = "Your" if who == "You" else f"{who}'s"
+        return Reply(f"{whose} next milestones, over every match {'you are' if who == 'You' else 'they are'} in:\n"
+                     + _bullet([m.text for m in ahead]), "stats", links=link)
+    next_up = ("\n\n**Next milestones**\n" + _bullet([m.text for m in ahead])) if ahead else ""
     if not goals:
         return Reply(f"{who} {'have' if who == 'You' else 'has'} no goals yet. Set one on a player's profile on "
                      f"**Players**: a stat and a target, measured over the last {player_profile.GOAL_MATCHES} "
-                     "matches.", "stats", links=link)
+                     "matches." + next_up, "stats", links=link)
     met = sum(g["met"] for g in goals)
     lines = [f"- {'✅' if g['met'] else '🎯'} **{g['label']}**: {g['shown']} (goal {g['target_shown']})" for g in goals]
     return Reply(f"{who} {'have' if who == 'You' else 'has'} met {met} of {len(goals)} goal"
                  f"{'s' if len(goals) != 1 else ''} over the last {player_profile.GOAL_MATCHES} matches:\n"
-                 + "\n".join(lines), "stats", links=link)
+                 + "\n".join(lines) + next_up, "stats", links=link)
 
 
 def _opponents(text: str, db: StatsDB, vocab: Vocab) -> Reply:
@@ -1347,7 +1358,8 @@ def _on_scout(a: Asked) -> Reply | None:
     if _SCOUT.search(a.text) and q and len(q.opponents) == 1 and not a.clean_metrics and not _ME.search(a.asking) \
             and not re.search(r"\bstats\b", a.text):
         report = scouting.scout(a.db, q.opponents[0])
-        return Reply(report.headline, "stats", rows=report.ours, columns=list(report.ours[0]) if report.ours else [],
+        tendencies = f"\n\n**Their tendencies**\n{_bullet(report.tendencies)}" if report.tendencies else ""
+        return Reply(report.headline + tendencies, "stats", rows=report.ours, columns=list(report.ours[0]) if report.ours else [],
                      links=[("matchday", "Their full scouting report on Match day")],
                      suggestions=[f"My stats vs {report.opponent}", "Which opponent is the hardest?"])
 

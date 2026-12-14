@@ -11,8 +11,8 @@ import match_types
 from ask_engine import METRICS, fmt
 from branding import current_theme
 from player_profile import (GOAL_MATCHES, GOAL_STATS, HEADLINE, TREND, also_played, comparison, comparison_table,
-                            form_trend, goal_progress, in_words, player_choices, profile, profile_sheets, shared,
-                            side_line, streak_line, verdict)
+                            form_trend, goal_progress, in_words, milestones, player_choices, profile, profile_sheets,
+                            shared, side_line, streak_line, verdict)
 from scoreboard_image import player_card_png
 from session import Session
 from stats_db import BadLink
@@ -142,6 +142,7 @@ class PlayersTab(Tab):
                         st.caption(side_line(numbers))
         with bests:
             self.bests(p)
+            self.milestones(p)
             self.goals(p, picked)
         with play:
             maps, ops = st.columns(2)
@@ -168,6 +169,8 @@ class PlayersTab(Tab):
                     "K/D": st.column_config.NumberColumn(format="%.2f")})
             else:
                 st.caption("No teams with names of their own yet: custom and league matches name them.")
+        st.page_link("coach.py", label=f"What {p.name} should work on, with the rounds that show it, on Coach",
+                     icon=":material/sports:", query_params={"player": p.key})
         st.page_link("charts.py", label="Chart any of these over time on Charts", icon=":material/insights:")
 
     def names(self, p, labels: dict[str, str]) -> None:
@@ -216,6 +219,17 @@ class PlayersTab(Tab):
             for col, best in zip(st.columns(4), row):
                 where = " · ".join(x for x in (best["when"], best["map"]) if x)
                 col.metric(best["label"], best["value"], help=where or None)
+
+    def milestones(self, p) -> None:
+        """Their next career milestones (over every match they're in), the nearest first."""
+        with self.stats() as db:
+            found = milestones(db, p.key)
+        if not found:
+            return
+        st.markdown("**Next milestones**")
+        st.caption(md(f"Over every match {p.name} is in, at their pace so far."))
+        for m in found:
+            st.progress(m.progress, text=m.text)
 
     def goals(self, p, picked: str = "") -> None:
         """The player's goals, each measured over their newest matches (of the ones picked), and a form to set or

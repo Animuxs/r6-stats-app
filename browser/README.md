@@ -25,8 +25,8 @@ With Go 1.23 or newer and the app's Python environment:
 
 That writes `browser/dist/`:
 
-- `R6MatchStats.html`: the whole app in one file (about 13 MB) to double-click or send to
-  someone. The parser, the stats code, the event lists and the demo match are inside it; only
+- `R6MatchStats.html`: the whole app in one file (about 15 MB) to double-click or send to
+  someone. The parser, the stats code, the event lists, the demo match and the fonts are inside it; only
   Python itself loads from jsDelivr, once, so the first replay needs an internet connection.
 - `share/`: the same page for hosts that only serve a page's own files. Pass
   `--pyodide <folder>` with Pyodide 0.27.7's core files (`pyodide.js`, `pyodide.asm.js`,
@@ -42,7 +42,8 @@ NECC's divisions, since the page carries a copy of both.
 
 - Python takes a few seconds to start the first time a replay is opened, then stays loaded.
 - A browser tab holds a few hundred MB, plenty for one match; open one match folder at a time.
-- Zip files need JSZip from cdnjs, so they need an internet connection the first time.
+- Zip files are opened by the page itself, with nothing to download: files stored as they are or deflated (what
+  Windows, 7-Zip and macOS make), up to 4 GB. Password-protected zips aren't read; unzip them first.
 - Confirmed matches and selected players are saved in IndexedDB on this device. Export/import a workspace JSON backup to move them between browsers. Demo matches never enter your saved workspace.
 - **Download Excel** under a match's report saves its scoreboard, rounds and each player's rounds as a workbook, and **Download the season as Excel** on Match History saves every confirmed match's tables, the same sheets as the Windows app's Export & share. They're made in the page: nothing is uploaded. A gamertag that starts like a formula stays text in the workbook and in every CSV.
 - **Players** shows the Windows app's profile of each player whose stats you keep (headline numbers, form, attack and defense, personal bests and streaks, maps, operators and opponents), or two players side by side with their record together and against each other. **Excel workbook** saves the profile's tables, **Player card (.png)** draws it as the Windows app's card in your Team Theme's color, and **Copy for Discord** gives its numbers and best maps as one message.

@@ -126,6 +126,7 @@ class MatchdayTab(Tab):
         games.dataframe(report.meetings, hide_index=True)
         maps.caption("Maps you've played them on")
         maps.dataframe(report.maps, hide_index=True, column_config={"Win %": st.column_config.NumberColumn(format="%d%%")})
+        self.tendencies(report)
         ours, theirs = st.columns(2)
         ours.caption("Your side against them, best EPS first")
         ours.dataframe(report.ours, hide_index=True, column_config={"K/D": st.column_config.NumberColumn(format="%.2f")})
@@ -136,6 +137,29 @@ class MatchdayTab(Tab):
         else:
             theirs.info("None yet: track their players too when you add a match against them.", icon=":material/info:")
         return report
+
+    @staticmethod
+    def tendencies(report: Scout) -> None:
+        """What they tend to do: their sides, opening duels, plants, the sites they defend and their operators."""
+        if not report.tendencies:
+            return
+        st.markdown("**Their tendencies**")
+        st.markdown("\n".join(f"- {md(line)}" for line in report.tendencies))
+        st.caption(f"From the rounds of your {len(report.meetings)} meeting{'s' if len(report.meetings) != 1 else ''}"
+                   ": the fewer the rounds, the less it says.")
+        sites, picks = st.columns(2)
+        percent = {c: st.column_config.NumberColumn(format="%d%%") for c in ("Held %", "Round win %")}
+        sites.caption("The sites they defended, from your attack rounds")
+        if report.sites:
+            sites.dataframe(report.sites, hide_index=True, column_config=percent)
+        else:
+            sites.info("These replays don't say which site was played.", icon=":material/info:")
+        picks.caption("Their operators")
+        if report.operators:
+            picks.dataframe(report.operators, hide_index=True, column_config=percent)
+        else:
+            picks.info("Track their players too when you add a match against them, to see what they pick.",
+                       icon=":material/info:")
 
     @staticmethod
     def calendar(upcoming: list[dict], where) -> None:

@@ -340,6 +340,8 @@ class TestViewerPage(unittest.TestCase):
         self.assertIn('"view":"heat"', html)
         self.assertIn("data:image/webp;base64,", html)
         self.assertIn("--accent:#52d5f2", html)
+        self.assertIn('"round":null', html)
+        self.assertIn('"round":3', self.page(round_number=3), "the round the Coach asked to watch")
         grid = replay_view.page([replay_view.viewer_match("m", viewer_data(map_name="ChaletY10"))], view="nonsense",
                                 accent="red;}</style>")
         self.assertNotIn("data:image", grid, "a map that isn't lined up has no images to send")

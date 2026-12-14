@@ -505,7 +505,8 @@
       Object.assign(this.s, loadPrefs());
       this.hits = [];
       this.build();
-      if (first) this.selectRound(0, 0);
+      // opts.round: the round to open on (its number, from 1, as the stats count them), else the first
+      if (first) this.selectRound(0, Math.max(0, first.rounds.findIndex((r) => r.n === opts.round)));
       this.render();
     }
 
