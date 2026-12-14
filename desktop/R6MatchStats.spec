@@ -24,6 +24,9 @@ APP_FILES = ["app.py", "report.py", "dock.py", "ask.py", "history.py", "operator
              "replay.py", "heatmaps.py", "replay_view.py", "replay_header.py", "spreadsheet.py", "table_export.py", "table_text.py", "export.py", "season_export.py", "menu.py", "display.py", "privacy.py", "connections.py", "devices.py", "library_sync.py", "library_crypto.py",
              "display_settings.py", "icon.png"]
 datas = [(str(ROOT / "scripts" / name), "scripts") for name in APP_FILES]
+# the pages' fonts and their licenses, served by Streamlit at /app/static (scripts/presentation.py)
+datas += [(str(path), "scripts/static/fonts") for path in sorted((ROOT / "scripts" / "static" / "fonts").iterdir())
+          if path.suffix in (".woff2", ".txt")]
 # the replay viewer (the Replays pages): its script, and the maps' floor images and callouts
 datas.append((str(ROOT / "viewer" / "replay-viewer.js"), "viewer"))
 datas += [(str(path), "viewer/maps") for path in sorted((ROOT / "viewer" / "maps").iterdir())

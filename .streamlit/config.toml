@@ -11,6 +11,8 @@ headless = true
 # computer reach the app (app_info.local_server_options).
 enableCORS = false
 enableXsrfProtection = false
+# serves scripts/static at /app/static: the app's fonts, so no page loads one from another site
+enableStaticServing = true
 
 [browser]
 gatherUsageStats = false

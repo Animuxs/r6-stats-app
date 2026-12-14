@@ -54,9 +54,9 @@ class PrivacyTab(Tab):
         st.subheader("Offline mode")
         st.toggle("Offline mode", value=offline(), key=_SWITCH,
                   on_change=lambda: set_offline(bool(self.session.get(_SWITCH))),
-                  help="Nothing goes online: no update check, no roster or event downloads, no web fonts or "
-                       "logos, and no reports sent.")
-        st.caption("Everything works the same, from your replays: pages use the fonts already on your computer, "
+                  help="Nothing goes online: no update check, no roster or event downloads, no logos from "
+                       "the web, and no reports sent.")
+        st.caption("Everything works the same, from your replays: "
                    "logos saved as a web address aren't shown, and updates, rosters and events wait until it's off. "
                    + ("Kept on this computer." if here else "Kept for this visit."))
 

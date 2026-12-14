@@ -489,15 +489,14 @@ visit only. Your team's colors and logo are on **Team Theme**.
 PC, with what's in it, so you can back it up or delete it) and everything the
 app reaches on the internet: when, where, and what goes with it. Nothing about
 you, your replays or your stats is ever sent; what the app fetches is public (a
-newer version, the NECC rosters, events, web fonts and logos).
+newer version, the NECC rosters, events and logos). The app's fonts come with it.
 
 **Offline mode** stops all of it. Every page works the same from your replays:
-pages use the fonts already on your computer, logos saved as a web address
-aren't shown, the update check, roster download and League & Team's
-Liquipedia and NECC feed lookups wait until it's off, and a report to the
-developers can't be sent. On your PC it's saved in `desktop-settings.json` next
-to your stats; someone using the app from another computer has it for the visit
-only. You can also ask the assistant: *go offline*, *go back online*.
+logos saved as a web address aren't shown, the update check, roster download
+and League & Team's Liquipedia and NECC feed lookups wait until it's off, and a
+report to the developers can't be sent. On your PC it's saved in
+`desktop-settings.json` next to your stats; someone using the app from another
+computer has it for the visit only. You can also ask the assistant: *go offline*, *go back online*.
 
 ### Sync & devices: one library on every PC
 

@@ -10,7 +10,26 @@ TOKENS_CSS = """:root {
   color-scheme:dark;
 }"""
 
-FONT_CSS = "@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');\n"
+# The fonts come with the app (static/fonts: Fontsource's files, under the SIL Open Font License), served by
+# Streamlit at app/static (server.enableStaticServing), so no page loads a font from anywhere else, online or
+# offline. The address is relative to the page, as the app's pages (and the viewer's, which shares their address)
+# may not be at the site's root: Streamlit Community Cloud serves them under /~/+/. Each family is split in two,
+# Latin and Latin Extended, and the browser fetches a file only when a page has a character in its range; anything
+# else (and every font, if static serving is off) is drawn in the fallbacks TOKENS_CSS names.
+FONT_URL = "app/static/fonts"
+FONT_FILES = {"Barlow Condensed": ("barlow-condensed", (500, 600, 700)),  # family: (file stem, weights)
+              "IBM Plex Sans": ("ibm-plex-sans", (400, 500, 600)),
+              "IBM Plex Mono": ("ibm-plex-mono", (400, 500, 600))}
+FONT_RANGES = {
+    "latin": "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,"
+             "U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+    "latin-ext": "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,"
+                 "U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF",
+}
+FONT_CSS = "".join(
+    f"@font-face{{font-family:'{family}';font-style:normal;font-weight:{weight};font-display:swap;"
+    f"src:url('{FONT_URL}/{stem}-{subset}-{weight}-normal.woff2') format('woff2');unicode-range:{ranges};}}\n"
+    for family, (stem, weights) in FONT_FILES.items() for weight in weights for subset, ranges in FONT_RANGES.items())
 
 COMPONENT_CSS = """.stApp { background:linear-gradient(122deg, #101416 0%, #171d1f 58%, #14191a 100%); color:var(--text); }
 .stApp, [data-testid="stMarkdownContainer"] p, [data-testid="stWidgetLabel"] p { font-family:var(--sans); }
@@ -130,8 +149,7 @@ ASSISTANT_CSS = """
 STREAMLIT_CSS = TOKENS_CSS + COMPONENT_CSS + STREAMLIT_OVERRIDES + MATCHDAY_CSS + ASSISTANT_CSS
 
 
-def render_styles(extra: str = "", fonts: bool = True):
-    """The app's styles, then `extra` (the display settings' CSS) over them. fonts: the web fonts, fetched by the
-    browser (offline mode leaves them out, for the fonts already on the computer)."""
+def render_styles(extra: str = ""):
+    """The app's styles and its own fonts, then `extra` (the display settings' CSS) over them."""
     import streamlit as st
-    st.markdown("<style>" + (FONT_CSS if fonts else "") + STREAMLIT_CSS + extra + "</style>", unsafe_allow_html=True)
+    st.markdown("<style>" + FONT_CSS + STREAMLIT_CSS + extra + "</style>", unsafe_allow_html=True)

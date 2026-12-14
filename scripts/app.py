@@ -58,7 +58,7 @@ st.set_page_config(page_title=APP_NAME, page_icon=str(Path(__file__).with_name("
 # ---------------------------------------------------------------- styling --
 from presentation import render_styles
 
-render_styles(_display.css(), fonts=not connections.offline())
+render_styles(_display.css())
 
 from team_runtime import current_team, switch_account
 from team_accounts import AccountError
