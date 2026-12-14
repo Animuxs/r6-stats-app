@@ -19,6 +19,7 @@ from typing import Any
 from collections.abc import Callable
 
 from ask_engine import DIMS, METRICS, fmt, named_team, rate, table_value
+from confidence import MIN_MATCHES, compare
 from stats_db import StatsDB, nice_day
 
 # the profile's headline numbers, in the order they're shown
@@ -28,9 +29,9 @@ COMPARE = HEADLINE + ["dpr", "clutches", "multikills", "trade_kills", "objective
 FORM_MATCHES = 10   # recent form: this many of the newest matches
 MIN_MAP_MATCHES = 2  # a map counts as a "best map" with at least this many matches on it
 MIN_OP_ROUNDS = 5    # an operator counts in "best operators" with at least this many rounds on it
-TREND = {"up": "📈 Trending up: the last few matches beat the ones before.",
-         "down": "📉 Trending down: the last few matches are below the ones before.",
-         "steady": "➡️ Steady: about the same as the matches before."}  # form_trend's, in words
+TREND = {"up": "📈 Trending up: a better K/D in the last few matches than the ones before, by more than chance.",
+         "down": "📉 Trending down: a lower K/D in the last few matches than the ones before, by more than chance.",
+         "steady": "➡️ Steady: K/D in the last few matches is within chance of the ones before."}  # form_trend's
 
 
 @dataclass
@@ -101,18 +102,17 @@ def form(db: StatsDB, key: str, count: int = FORM_MATCHES, match_ids: list[str] 
 
 
 def form_trend(rows: list[dict[str, Any]]) -> str | None:
-    """Whether recent form is up or down: the newer half's K/D against the older half's, or None
-    with too few matches to say."""
-    if len(rows) < 4:
+    """Whether recent form (rows newest first) is up or down: the newer half's K/D against the older half's, each
+    match counting once, and only when the gap is unlikely to be chance (confidence.compare, as on Coach), else
+    "steady". None with too few matches to say."""
+    if len(rows) < 2 * MIN_MATCHES:
         return None
     half = len(rows) // 2
-    newer = sum(r["K/D"] for r in rows[:half]) / half
-    older = sum(r["K/D"] for r in rows[-half:]) / half
-    if newer >= older * 1.1:
-        return "up"
-    if newer <= older * 0.9:
-        return "down"
-    return "steady"
+    diff = compare([(r["K/D"], 1, 0, 0) for r in rows[:half]] + [(0, 0, r["K/D"], 1) for r in rows[-half:]],
+                   share=False)
+    if not diff.confidence:
+        return "steady"
+    return "up" if diff.gap > 0 else "down"
 
 
 def maps(db: StatsDB, key: str, min_matches: int = MIN_MAP_MATCHES,

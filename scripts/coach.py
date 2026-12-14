@@ -101,7 +101,7 @@ class CoachTab(Tab):
         now, before = round(r.form.a.value), round(r.form.b.value)
         sure = r.form.confidence
         verdict = (f"**{'up' if now > before else 'down'}** ({CONFIDENCE[sure][0].lower()})" if sure
-                   else "about the same: the gap could be chance")
+                   else "about the same (the gap could be chance)")
         st.markdown(f"**Form:** EPS {now} over the last {r.recent} matches, against {before} in the "
                     f"{r.matches - r.recent} before: {verdict}.")
 

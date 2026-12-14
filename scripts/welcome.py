@@ -36,6 +36,8 @@ WHATS_NEW: dict[str, tuple[str, list[str]]] = {
         "opening duels and with the plant, the sites they defend, and the operators they play.",
         "**Next milestones** on **Players**: your next round number of kills, wins, clutches and more, and about "
         "how many matches away each one is.",
+        "**Form you can trust**: **Players** says you're trending up or down only when the change is bigger than "
+        "chance, with the same check as **Coach**.",
         "**The browser edition works offline** once Python has loaded: its fonts and its zip reader are inside "
         "the page, so it fetches nothing else from other sites.",
     ]),
