@@ -374,6 +374,39 @@ class TestPlayersTab(unittest.TestCase):
         self.assertIn("Both over their matches picked above: Villa.", [c.value for c in at.caption])
         self.assertEqual(next(m.value for m in at.metric if m.label == "Matches as teammates"), "1")
 
+    def test_a_second_name_linked_by_hand_then_unlinked(self):
+        """Other names: a name the replays can't tell is theirs is linked to a player and counted as theirs, until
+        it's unlinked; two who played in the same match can't be one player."""
+        from sample_data import SAMPLE_MATCH
+        from stats_db import StatsDB
+        from test_stats_db import renamed
+
+        at = SITUATIONS[3].start(self)
+        match = dict(renamed(SAMPLE_MATCH, Kanto="Kanto.Alt"), match_id="page-3", played_at="2026-09-23 20:00:00")
+        with StatsDB() as db:
+            db.import_match("Match-2026-09-23_20-00-00-1", match, files=1)
+        at.query_params["player"] = "Kanto"
+        at.switch_page("players.py").run()
+        self.assertIn("The only name they've played under in your stats.", [c.value for c in at.caption])
+        at.selectbox(key="players_same_as").select("kanto.alt").run()
+        at.button(key="players_link").click().run()
+        self.assertFalse(problems(at))
+        self.assertEqual([s.value for s in at.success], ["Kanto.Alt and Kanto are one player now, shown as "
+                                                         "Kanto.Alt: every match under each name counts for them."])
+        self.assertEqual(at.selectbox(key="players_first").value, "kanto.alt")  # them, by their newest name
+        line = next(c.value for c in at.caption if " over " in c.value)
+        self.assertTrue(line.startswith("Kanto.Alt over 4 matches and ") and line.endswith(" Also played as Kanto."),
+                        line)
+        self.assertIn("**Kanto** = **Kanto.Alt**, linked by you", [m.value for m in at.markdown])
+        at.button(key="players_unlink_kanto\nkanto.alt").click().run()
+        self.assertFalse(problems(at))
+        self.assertEqual([s.value for s in at.success], ["Kanto and Kanto.Alt count as two players again."])
+        self.assertTrue(next(c.value for c in at.caption if " over " in c.value).startswith("Kanto.Alt over 1 match "))
+        at.selectbox(key="players_same_as").select("sens").run()
+        at.button(key="players_link").click().run()
+        self.assertEqual([w.value for w in at.warning], ["Kanto.Alt and Sens played in the same match, so they're "
+                                                         "two players."])
+
     def test_picking_the_compared_player_first_compares_with_nobody(self):
         at = SITUATIONS[3].start(self)
         at.switch_page("players.py").run()

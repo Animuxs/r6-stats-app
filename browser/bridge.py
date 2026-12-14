@@ -233,7 +233,7 @@ def _database(digest: str, entries: list[dict], teams: dict[str, list[str]]) -> 
     folder = TemporaryDirectory(prefix="r6-browser-")
     path = Path(folder.name) / "stats.db"
     try:
-        with StatsDB(path) as db:
+        with StatsDB(path) as db, db.adding_many():
             for entry in entries:
                 # An explicit empty selection never silently turns into "all players".
                 if entry.get("players"):

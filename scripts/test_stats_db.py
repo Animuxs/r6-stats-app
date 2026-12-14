@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import tempfile
 import unittest
 from datetime import datetime
@@ -11,7 +12,7 @@ from pathlib import Path
 from metrics_engine import compute_match_metrics
 from parser import normalize_from_r6_dissect
 from sample_data import SAMPLE_MATCH, TEAM0, TEAM1
-from stats_db import (MAX_NOTE, MAX_TYPE, BadNote, NotAdded, StatsDB, clean_vod, nice_day, nice_time,
+from stats_db import (MAX_NOTE, MAX_TYPE, BadLink, BadNote, NotAdded, StatsDB, clean_vod, nice_day, nice_time,
                       played_at_from_folder, team_rounds)
 
 SUMMED = {  # match_players column -> PlayerStats attribute
@@ -45,6 +46,14 @@ def small_match():
         raw_round(0, 0, 0, [kill(170, "a1", "b1", True), kill(160, "a1", "b2")], {"a1": "Sledge"}),
         raw_round(1, 1, 1, [kill(170, "b3", "a1")], {"a1": "Thermite"}),
     ]})
+
+
+def renamed(match, **names):
+    """A copy of a match (MatchData) with players under other names (old name=new name), each keeping their account."""
+    text = json.dumps(match)
+    for old, new in names.items():
+        text = text.replace(json.dumps(old), json.dumps(new))
+    return json.loads(text)
 
 
 class TestImport(unittest.TestCase):
@@ -445,6 +454,123 @@ class TestImport(unittest.TestCase):
         self.assertEqual(nice_day(f"{year}-09-21 18:00:00"), "Sep 21")
         self.assertEqual(nice_day("2026-09"), "Sep 2026")
         self.assertEqual((nice_time(None), nice_day("not a date")), ("", "not a date"))
+
+
+class TestRenamedPlayers(unittest.TestCase):
+    """A player who changes their name is one player: the same Ubisoft account under each name, or names linked by
+    hand. They're shown by the name they played their latest match under, and each match names them as it did."""
+
+    def setUp(self):
+        self.db = StatsDB(":memory:")
+        self.addCleanup(self.db.close)
+
+    def add(self, day, **names):
+        """small_match() played on September `day`, its players under these names (a1="Ana": a1 is Ana)."""
+        match = dict(renamed(small_match(), **names), match_id=f"m{day}")
+        return self.db.import_match(f"Match-2026-09-{day}_19-00-00-1", match, players=["Ana", "Ana2", "a1", "a2"])
+
+    def test_the_replay_says_whose_account_each_player_is(self):
+        self.assertEqual({p["name"]: p["profile_id"] for p in small_match()["players"]}["a1"], "p-a1")
+        self.add(20, a1="Ana")
+        self.assertEqual(self.db.query("SELECT player, profile_id FROM match_players ORDER BY 1"),
+                         [{"player": "Ana", "profile_id": "p-a1"}, {"player": "a2", "profile_id": "p-a2"}])
+
+    def test_a_new_name_is_the_same_player(self):
+        for day, name in ((21, "Ana2"), (20, "Ana")):  # in either order
+            self.add(day, a1=name)
+        db = self.db
+        self.assertEqual(db.players(), {"ana2": "Ana2", "a2": "a2"})
+        self.assertEqual(db.summary()["players"], 2)
+        self.assertEqual((db.me(), db.key_of("ANA"), db.key_of("Nobody")), ("Ana2", "ana2", "nobody"))
+        self.assertEqual((db.names_of("ana"), db.other_names(), db.shown_name("ana")),
+                         (["Ana2", "Ana"], {"Ana": "ana2"}, "Ana2"))
+        self.assertEqual(db.query("SELECT match_id, player, player_key FROM round_players WHERE round = 1 AND "
+                                  "player_key = 'ana2' ORDER BY 1"),  # each match names them as it did
+                         [{"match_id": "m20", "player": "Ana", "player_key": "ana2"},
+                          {"match_id": "m21", "player": "Ana2", "player_key": "ana2"}])
+        self.assertEqual([(r["operator"], r["n"]) for r in db.operator_picks("Ana")], [("Sledge", 2), ("Thermite", 2)])
+        self.assertEqual([r["player"] for r in db.match_list("Ana")], ["Ana2", "Ana"])
+        self.assertEqual(len(db.round_results("m20", "Ana2")), 2)
+        self.assertEqual(db.teammates("Ana"), [("a2", 2)])
+        self.assertEqual([r["n"] for r in db.team_matches(["Ana", "a2"], 2)], [2, 2])
+        db.remove_match("m21")  # the newest name with it
+        self.assertEqual((db.players(), db.other_names(), db.me()), ({"ana": "Ana", "a2": "a2"}, {}, "Ana"))
+
+    def test_names_linked_by_hand(self):
+        """Two accounts (a second one, or a name changed before replays said whose account it was) are one player
+        once they're linked, and two again once they're unlinked."""
+        self.add(20, a1="Ana")
+        self.add(21, a1="Ana2", **{"p-a1": "p-other"})  # another account
+        db = self.db
+        self.assertEqual(db.summary()["players"], 3)
+        for name, same_as, why in (("Ana", "Nobody", "Pick two players"), ("Ana", "a2", "played in the same match")):
+            with self.subTest(why), self.assertRaisesRegex(BadLink, why):
+                db.link_players(name, same_as)
+        db.link_players("ANA2", "ana")
+        self.assertEqual((db.players(), db.links(), db.other_names()),
+                         ({"ana2": "Ana2", "a2": "a2"}, [("ana", "ana2")], {"Ana": "ana2"}))
+        with self.assertRaisesRegex(BadLink, "already counted as one player"):
+            db.link_players("Ana", "Ana2")
+        self.assertEqual((db.as_seen("ANA"), db.shown_name("ANA"), db.as_seen("Nobody ")), ("Ana", "Ana2", "Nobody"))
+        self.assertEqual(db.query("SELECT kind, key, removed FROM sync_stamps WHERE kind = 'link'"),
+                         [{"kind": "link", "key": "ana\nana2", "removed": 0}])
+        db.unlink_players("Ana2", "Ana")
+        self.assertEqual((db.players(), db.links(), db.key_of("Ana")), ({"ana": "Ana", "ana2": "Ana2", "a2": "a2"},
+                                                                         [], "ana"))
+        self.assertEqual(db.query("SELECT removed FROM sync_stamps WHERE kind = 'link'"), [{"removed": 1}])
+
+    def test_unlinking_doesnt_part_one_account(self):
+        self.add(20, a1="Ana")
+        self.add(21, a1="Ana2")
+        self.db.unlink_players("Ana", "Ana2")  # nothing linked them by hand
+        self.assertEqual((self.db.key_of("Ana"), self.db.links()), ("ana2", []))
+
+    def test_their_goals_and_teams_follow_them(self):
+        self.add(20, a1="Ana")
+        self.db.save_goal("Ana", "kd", 1.2)
+        self.db.save_roster("Duo", ["ana", "a2"])
+        self.add(21, a1="Ana2")
+        db = self.db
+        self.assertEqual((db.goals("Ana2"), db.goals("ana")), ({"kd": 1.2}, {"kd": 1.2}))
+        self.assertEqual(db.rosters(), {"Duo": ["Ana2", "a2"]})
+        self.assertEqual(db.library()["team"]["duo"]["players"], ["ana", "a2"])  # as saved: each PC shows it so
+        db.save_goal("Ana2", "hs", 0.5)  # under their key now, the old one's goals with them
+        self.assertEqual(db._every_goal(), {"ana2": {"kd": 1.2, "hs": 0.5}})
+        self.assertEqual(db.query("SELECT key, removed FROM sync_stamps WHERE kind = 'goals' ORDER BY key"),
+                         [{"key": "ana", "removed": 1}, {"key": "ana2", "removed": 0}])
+
+    def test_adding_many_works_out_who_is_who_once(self):
+        with self.db.adding_many():
+            self.add(20, a1="Ana")
+            self.add(21, a1="Ana2")
+            self.assertEqual(self.db.key_of("Ana"), "ana")  # not yet
+        self.assertEqual(self.db.key_of("Ana"), "ana2")
+
+    def test_a_database_from_before_accounts_were_counted(self):
+        """Its players have no accounts (NULL), so a new name is a new player until fill_in counts them from each
+        match's replay read again, touching nothing else."""
+        replays = {day: dict(renamed(small_match(), a1=name), match_id=f"m{day}") for day, name in ((20, "Ana"),
+                                                                                                    (21, "Ana2"))}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stats.db"
+            with StatsDB(path) as db:
+                for day, match in replays.items():
+                    db.import_match(f"Match-2026-09-{day}_19-00-00-1", match, players=["Ana", "Ana2"])
+                db._conn.executescript(  # as data version 7 left it, with the two names two players
+                    "ALTER TABLE match_players DROP COLUMN profile_id; DROP TABLE player_links;"
+                    " UPDATE match_players SET player_key = lower(player); UPDATE round_players SET player_key ="
+                    " lower(player); UPDATE stats_meta SET value = '7' WHERE key = 'data';")
+            for _ in range(2):  # the column is added once
+                with StatsDB(path) as db:
+                    self.assertEqual(db.query("SELECT DISTINCT profile_id FROM match_players"), [{"profile_id": None}])
+                    self.assertEqual([(r["match_id"], r["accounts"]) for r in db.to_fill()], [("m21", 1), ("m20", 1)])
+                    self.assertEqual(db.players(), {"ana": "Ana", "ana2": "Ana2"})
+            with StatsDB(path) as db:
+                before = db.query("SELECT * FROM round_players ORDER BY 1, 2")
+                self.assertEqual([db.fill_in(f"m{day}", match) for day, match in replays.items()], [1, 1])
+                self.assertEqual((db.to_fill(), db.players()), ([], {"ana2": "Ana2"}))
+                self.assertEqual([dict(r, player_key=r["player"].lower()) for r in
+                                  db.query("SELECT * FROM round_players ORDER BY 1, 2")], before)
 
 
 class TestAddedByAnEarlierVersion(unittest.TestCase):

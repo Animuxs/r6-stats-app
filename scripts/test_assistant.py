@@ -63,7 +63,8 @@ class TestAnswers(unittest.TestCase):
     def test_how_to_use_the_app(self):
         cases = {"How do I add my matches?": "dashboard", "where are my replays": "download",
                  "how do I export a csv": "export", "how do I build a team": "teams",
-                 "how do I change the colors": "theme"}
+                 "how do I change the colors": "theme", "how do I link a smurf": "players",
+                 "does it keep a teammate's stats when they change their name?": "players"}
         for question, page in cases.items():
             with self.subTest(question):
                 reply = self.answer(question)

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from ask_engine import Vocab, ask, fmt, interpret, operator_table, suggestions, team_report, team_summary
 from metrics_engine import compute_match_metrics, round_eps
 from stats_db import StatsDB, nice_day, nice_time
+from test_stats_db import renamed, small_match
 
 NOW = datetime(2026, 9, 26, 12, 0)  # a Saturday
 US = ["Alpha.TAG", "Bravo.TAG", "Charlie", "Delta", "Echo"]  # Alpha.TAG recorded every replay: "me"
@@ -833,6 +834,25 @@ class TestUnderstanding(EngineTest):
                 found, notes = vocab.find(question)
                 self.assertEqual(found[0].kind, kind)
                 self.assertEqual(bool(notes), noted)
+
+    def test_a_name_a_player_had_before(self):
+        with StatsDB(":memory:") as db:
+            for day, name in ((20, "Ana"), (21, "Ana2")):  # the same account
+                match = dict(renamed(small_match(), a1=name), match_id=f"m{day}")
+                db.import_match(f"Match-2026-09-{day}_19-00-00-1", match, players=["Ana", "Ana2", "a2"])
+            vocab = Vocab.from_db(db)
+            self.assertEqual((vocab.players, vocab.other_names), ({"ana2": "Ana2", "a2": "a2"}, {"Ana": "ana2"}))
+            for question, noted in (("Ana's kills", True), ("Ana2's kills", False)):
+                with self.subTest(question=question):
+                    answer = ask(question, db, now=NOW, vocab=vocab)
+                    self.assertEqual((answer.query.players, answer.rows), (["ana2"], [{"Kills": 4, "Matches": 2}]))
+                    self.assertEqual(answer.notes, ["“Ana” is an earlier name of Ana2: I counted their matches "
+                                                    "under each name."] if noted else [])
+        # a name someone else has now is theirs
+        vocab = Vocab(players={"ana": "Ana", "bo": "Bo"}, me="bo", rosters={}, maps=[], operators=[],
+                      match_types=[], other_names={"Ana": "bo"})
+        vocab.build_aliases()
+        self.assertEqual(vocab.find("Ana kd")[0][0].value, "ana")
 
     def test_every_example_is_answered(self):
         examples = suggestions(self.vocab, self.db)

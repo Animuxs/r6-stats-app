@@ -170,8 +170,9 @@ def load(db: Any, matches: int = 12) -> dict[str, dict[str, Any]]:
     """Add the demo season to `db` (a StatsDB) as if each match had been confirmed on the Dashboard
     with Lakeside Varsity's five players, and save the team on Build a team. Returns the season."""
     found = season(matches)
-    for folder, match in found.items():
-        db.import_match(folder, match, files=len(match["rounds"]), players=ROSTER)
+    with db.adding_many():
+        for folder, match in found.items():
+            db.import_match(folder, match, files=len(match["rounds"]), players=ROSTER)
     for match, kind in zip(found.values(), TYPES):
         db.set_type([match["match_id"]], *kind)
     db.save_roster(TEAM, ROSTER)

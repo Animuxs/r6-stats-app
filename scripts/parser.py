@@ -29,7 +29,7 @@ JSON root:
         {...}
       ],
       "players": [
-        {"id": int, "username": str, "teamIndex": 0|1,
+        {"id": int, "username": str, "teamIndex": 0|1, "profileID": str,   # the Ubisoft account
          "operator": {"name": str, "id": int}, ...}
       ],
       "matchFeedback": [
@@ -293,6 +293,7 @@ def normalize_from_r6_dissect(raw: dict[str, Any]) -> dict[str, Any]:
 
     team_of: dict[str, int] = {}
     operator_histories: dict[str, list[str]] = {}
+    accounts: dict[str, str] = {}  # each player's Ubisoft account: theirs whatever name they play under
     team_names = ["Team A", "Team B"]
     for rs in round_sources:
         for i, t in enumerate((rs.get("teams") or [])[:2]):
@@ -303,12 +304,14 @@ def normalize_from_r6_dissect(raw: dict[str, Any]) -> dict[str, Any]:
             uname = p.get("username")
             if uname and uname not in team_of:
                 team_of[uname] = p.get("teamIndex", 0)
+            if uname and p.get("profileID"):
+                accounts.setdefault(uname, str(p["profileID"]))
             operator = _operator_name(p)
             if uname and operator:
                 operator_histories.setdefault(uname, []).append(operator)
 
     players = [
-        {"name": n, "team": t, "operator_history": operator_histories.get(n, [])}
+        {"name": n, "team": t, "operator_history": operator_histories.get(n, []), "profile_id": accounts.get(n, "")}
         for n, t in team_of.items()
     ]
     rounds = [_normalize_round(rs, idx) for idx, rs in enumerate(round_sources)]

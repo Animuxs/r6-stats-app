@@ -81,13 +81,18 @@ GUIDE: list[Topic] = [
     Topic("players", "Players",
           ("players page", "players tab", "player profile", "profile", "head to head", "head-to-head",
            "side by side", "compare two players", "recent form", "my form", "set a goal", "goal", "goals",
-           "player card", "profile card", "export my profile", "share my profile"),
+           "player card", "profile card", "export my profile", "share my profile", "changed their name",
+           "changes their name", "change their name", "changed my name", "name change", "new name", "old name",
+           "renamed", "second account", "smurf", "same player", "other names", "link players", "unlink"),
           "**Players** (in the **Stats** menu) shows one player's profile: their headline numbers, recent form "
           "(and whether it's trending up or down), best maps, top operators and attack vs defense. Pick a second "
           "player under **Compare with** to put them side by side: who's ahead on each stat, and their record as "
           "teammates and against each other. **Goals** on a profile: pick a stat and a target, and see how the "
           "last 10 matches measure up. **Player card** downloads the profile as a picture for a team chat, and "
-          "**Export stats** gives its tables as an Excel workbook or a copy for a sheet or Discord.",
+          "**Export stats** gives its tables as an Excel workbook or a copy for a sheet or Discord. A player who "
+          "changes their name stays one player, shown by their newest name: their replays say it's the same "
+          "Ubisoft account. **Other names** on a profile links a name the replays can't tell is theirs (a second "
+          "account, say), and unlinks it.",
           "players", ("Compare me and my teammate", "My goals")),
     Topic("history", "Match History",
           ("match history", "history", "past matches", "old matches", "notes", "note",
