@@ -707,6 +707,16 @@ class StatsDB:
             (row["match_id"],))]
         return found
 
+    def copy_of(self, match_id: str) -> dict[str, Any] | None:
+        """Where match `match_id` was added from and how many rounds it has ({"source", "rounds"}), checked or still
+        waiting to be; None when it isn't in your stats."""
+        for prefix in ("", "review_"):
+            row = self._conn.execute(f"SELECT source, rounds FROM {prefix}matches WHERE match_id = ?",
+                                     (match_id,)).fetchone()
+            if row:
+                return dict(row)
+        return None
+
     def round_files(self) -> list[dict[str, Any]]:
         """Every match's replay folder, the round files it was read from, its rounds and the score its replay ends on,
         newest first: what Match History goes by to find matches missing rounds."""

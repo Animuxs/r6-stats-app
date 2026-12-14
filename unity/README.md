@@ -13,11 +13,14 @@ client expects the local API at `http://127.0.0.1:8000/api/v1` by default. Start
 it from the repository root in a separate terminal:
 
 ```powershell
-python -m pip install -r scripts
-equirements-api.txt
+python -m pip install -r scripts\requirements-api.txt
 $env:R6_DESKTOP = "1"
 python -m uvicorn api:app --app-dir scripts --host 127.0.0.1 --port 8000
 ```
+
+The API answers only requests addressed to `127.0.0.1` or `localhost`. To point the
+client's API URL at another address, set `R6_API_HOSTS` on the API to that address's
+host name (comma-separated for several).
 
 The API and Unity client must use the same database. On Windows, `R6_DESKTOP=1`
 stores it under `%LOCALAPPDATA%\R6MatchStats\season_stats.db`.

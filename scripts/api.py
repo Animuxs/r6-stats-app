@@ -199,9 +199,15 @@ def _add_to_stats(payload: MatchLogRequest, players: list[str]) -> str:
     """Add the match to the stats database too, with only `players`, as confirming it in the app does, so Players,
     the Coach, Ask, Team Analytics and Match History count it; returns its match id there."""
     match = payload.match
-    source = payload.source.strip() or f"api:{match.get('match_id') or 'unknown'}"
+    match_id, rounds = str(match.get("match_id") or ""), len(match.get("rounds") or [])
     with StatsDB(DEFAULT_DB_PATH) as db:
-        return db.import_match(source, match, files=len(match.get("rounds") or []), players=players)
+        source = payload.source.strip()
+        if not source:
+            # a match the app already added keeps its replay folder, which Match History reads it again from;
+            # a copy with more rounds than this one stays as it is (import_match turns this one away)
+            held = db.copy_of(match_id) if match_id else None
+            source = held["source"] if held and held["rounds"] <= rounds else f"api:{match_id or 'unknown'}"
+        return db.import_match(source, match, files=rounds, players=players)
 
 
 @app.get("/api/v1/events")

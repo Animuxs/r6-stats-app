@@ -865,7 +865,9 @@ database. Set `R6_STATS_DB` to choose its path; on Windows set `R6_DESKTOP=1` to
 use `%LOCALAPPDATA%\R6MatchStats\season_stats.db`. A match logged through the API
 goes into both the season tracker and the stats database, with only the players
 picked for it, so Players, the Coach, Ask, Team Analytics and Match History count
-it as they do a match confirmed in the app. It binds to loopback by default and
+it as they do a match confirmed in the app. A match the app already added stays
+tied to its replay folder, and a copy with more rounds already in your stats is
+kept (the response's `stats_note` says so). It binds to loopback by default and
 has no authentication, so do not expose it to an untrusted network.
 
 Web pages can't use it either. It answers only requests addressed to `127.0.0.1`

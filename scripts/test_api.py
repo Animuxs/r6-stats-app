@@ -146,6 +146,15 @@ class TestApi(unittest.TestCase):
                          ("https://cdn.example/r6.png", "#1A2b3C"))
         self.assertEqual((south["logo_url"], south["teams"][0]["logo_url"]), (None, None))
 
+    def test_one_unreadable_logo_doesnt_turn_the_catalog_away(self):
+        """"https://[" makes Python's URL parser raise: that logo is dropped, and the rest of the catalog kept."""
+        catalog = {"schools": [{"name": "East", "logo_url": "https://[bad",
+                                "teams": [{"name": "R6", "logo_url": "https://cdn.example/e.png", "roster": ["Ash"]}]}]}
+        response = self.client.post("/api/v1/schools/catalog", json=catalog)
+        self.assertEqual(response.status_code, 200, response.text)
+        east = response.json()["schools"][0]
+        self.assertEqual((east["logo_url"], east["teams"][0]["logo_url"]), (None, "https://cdn.example/e.png"))
+
     def test_a_logged_match_counts_on_every_page(self):
         """A match saved from the web or Unity client goes into the stats database too (Players, the Coach, Ask,
         Team Analytics, Match History), with only the players picked, as confirming it in the app does."""
@@ -178,6 +187,20 @@ class TestApi(unittest.TestCase):
         self.assertGreater(response.json()["rounds_logged"], 0)
         with StatsDB(self.db) as db:
             self.assertEqual([r[0] for r in db._conn.execute("SELECT source FROM matches")], ["Full-folder"])
+
+    def test_a_match_the_app_added_keeps_its_replay_folder(self):
+        """Saved again from a client that doesn't say where it read it, the match stays tied to its folder (Match
+        History reads it again from there), with the players picked now."""
+        from stats_db import StatsDB
+        with StatsDB(self.db) as db:
+            db.import_match("Match-2026-10-01_20-00-00-1", SAMPLE_MATCH, players=TEAM0)
+        response = self.client.post("/api/v1/seasons/S1/matches/log",
+                                    json={"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:2]}})
+        self.assertEqual(response.status_code, 200, response.text)
+        with StatsDB(self.db) as db:
+            self.assertEqual([r[0] for r in db._conn.execute("SELECT source FROM matches")],
+                             ["Match-2026-10-01_20-00-00-1"])
+            self.assertEqual({r[0] for r in db._conn.execute("SELECT player FROM match_players")}, set(TEAM0[:2]))
 
     def test_picked_players_who_didnt_play_are_a_400(self):
         response = self.client.post("/api/v1/seasons/S1/matches/log",

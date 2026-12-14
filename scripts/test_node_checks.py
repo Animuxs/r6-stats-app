@@ -23,7 +23,9 @@ def node_has(module: str) -> bool:
 
 class TestNodeChecks(unittest.TestCase):
     def run_check(self, script: Path) -> None:
-        done = subprocess.run([NODE, str(script)], cwd=script.parent, capture_output=True, text=True, timeout=120)
+        # Node writes UTF-8 whatever Windows' code page is, and a character it can't read must not hide the result
+        done = subprocess.run([NODE, str(script)], cwd=script.parent, capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
         self.assertIn("passed", done.stdout)
 

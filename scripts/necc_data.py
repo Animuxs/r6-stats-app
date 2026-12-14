@@ -10,6 +10,8 @@ from typing import Any
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from connections import https_link
+
 MAX_CATALOG_BYTES = 2 * 1024 * 1024
 
 
@@ -24,12 +26,9 @@ def _text(value: Any, default: str = "") -> str:
 
 
 def _logo(value: Any) -> str | None:
-    """`value` if it's an https:// address of a picture, else None: a catalog is anyone's file, and an address from
-    it is fetched by whatever shows the logo, so nothing but a plain HTTPS link is kept."""
-    if not isinstance(value, str) or len(value) > 2048:
-        return None
-    url = urlparse(value.strip())
-    return value.strip() if url.scheme == "https" and url.hostname and not url.username and not url.password else None
+    """`value` if it's a plain https:// link, else None: a catalog is anyone's file, and whatever shows the logo
+    fetches its address."""
+    return https_link(value) or None
 
 
 def _color(value: Any) -> str | None:
