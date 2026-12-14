@@ -16,7 +16,9 @@ npm run dev
 
 The web app is at <http://localhost:5173>. Vite proxies `/api` to the local
 service, which also works through a Codespaces forwarded port. Set
-`VITE_API_BASE_URL` to an absolute `/api/v1` endpoint for production hosting.
+`VITE_API_BASE_URL` to an absolute `/api/v1` endpoint for production hosting, and
+`R6_API_HOSTS` on the API to that endpoint's host name, since it otherwise answers
+only `127.0.0.1`, `localhost` and `[::1]`.
 The API intentionally binds to loopback by default and has no user authentication;
 do not expose it to an untrusted network.
 

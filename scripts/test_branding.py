@@ -38,7 +38,8 @@ class TestSchoolIdentity(unittest.TestCase):
 
     def test_a_link_that_cant_be_read_is_no_link(self):
         """"https://[" makes Python's URL parser raise: a typed league link or a school catalog's logo must not."""
-        for link in ('https://[', 'https://[::1', 'https://a]b', None, 7, 'http://example.org', 'https:///no-host'):
+        for link in ('https://[', 'https://[::1', 'https://a]b', None, 7, 'http://example.org', 'https:///no-host',
+                     'https://user:pw@example.org/logo.png', 'https://:443/x'):
             with self.subTest(link=link):
                 self.assertEqual(branding.https_link(link), '')
                 self.assertEqual(branding.clean_theme(dict(logo=link))['logo'], '')

@@ -126,7 +126,8 @@ def viewer_match(name: str, data: dict, row: dict | None = None, label: str = ""
 def page(matches: list[dict], view: str = "replay", accent: str | None = None, empty: str = EMPTY,
          round_number: int | None = None) -> str:
     """The viewer as a page of its own: `matches` are viewer_match()es, `view` the one it opens on, `round_number`
-    the first match's round it opens on (from 1; None or one it hasn't, the first)."""
+    the first match's round it opens on: its place in the match, from 1, as the stats count them, which the game
+    numbers more in a replay begun partway through a match (None or one it hasn't, the first)."""
     catalog = maps()
     options = {"maps": catalog, "images": images_for(matches, catalog), "matches": matches,
                "view": view if view in VIEWS else "replay", "stageHeight": STAGE_HEIGHT, "emptyMessage": empty,

@@ -862,8 +862,25 @@ The service exposes `GET /api/v1/health`, season summaries and match history,
 roster tracking, replay upload/path parsing, match logging, and school catalog
 read/import routes. The API and existing Streamlit tracker use the same SQLite
 database. Set `R6_STATS_DB` to choose its path; on Windows set `R6_DESKTOP=1` to
-use `%LOCALAPPDATA%\R6MatchStats\season_stats.db`. It binds to loopback by
-default and has no authentication, so do not expose it to an untrusted network.
+use `%LOCALAPPDATA%\R6MatchStats\season_stats.db`. A match logged through the API
+goes into both the season tracker and the stats database, with only the players
+picked for it, so Players, the Coach, Ask, Team Analytics and Match History count
+it as they do a match confirmed in the app. A match already in your stats keeps
+its replay folder and the players counted from it, as the season does, and a copy
+with more rounds already there, checked or waiting under **Check earlier
+matches**, is kept (the response's `stats_note` says so). When the database is
+busy the API answers 503, and saving again is safe. It binds to loopback by default
+and has no authentication, so do not expose it to an untrusted network.
+
+Web pages on other sites can't change anything through it either. It answers only
+requests addressed to `127.0.0.1`, `localhost` or `[::1]` (`R6_API_HOSTS` adds
+names, comma-separated), so a site can't reach it by pointing its own name at your
+computer. It takes changes only as JSON, which a browser won't send from another
+site without asking the API first, or as a form, to upload replays, which it
+refuses when the browser says a page on another site sent it (but the web
+client's own, on port 5173). A school catalog is imported only as
+`application/json`. A catalog's logos are kept only as
+`https://` links and its colors only as `#rrggbb` (a `#rgb` one is written out).
 
 `parser.py` finds the r6-dissect binary via `$R6_DISSECT_BIN`, then `PATH`,
 then `r6-dissect.exe` (Windows) or `r6-dissect` at the repo root, then

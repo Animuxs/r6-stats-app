@@ -1243,8 +1243,9 @@ def _roster(a: Asked) -> Reply:
     vocab = a.vocab
     if not vocab.me:
         names = sorted(vocab.players.values(), key=str.casefold)
-        return Reply(f"Your stats have {_plural(len(names), 'player')}: {_and(names)}. Set which one is you on "
-                     "Player Analytics to see your teammates.", "stats", links=[("players", "Player Analytics")])
+        return Reply(f"Your stats have {_plural(len(names), 'player')}: {_and(names)}. Add a match you recorded, so "
+                     "I know which one is you, to see your teammates.", "stats",
+                     links=[("dashboard", "Add matches on the Dashboard")])
     rows = a.db.query(
         """SELECT o.player_key AS key, COUNT(DISTINCT o.match_id) AS matches FROM match_players me
            JOIN match_players o ON o.match_id = me.match_id AND o.team = me.team AND o.player_key != me.player_key

@@ -10,12 +10,11 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from urllib.parse import urlparse
 
 from PIL import Image
 import streamlit as st
 from app_info import is_public_host, is_loopback
-from connections import remote
+from connections import https_link, remote
 from season_stats import DEFAULT_DB_PATH
 
 DEFAULT_THEME = dict(name='R6 Match Stats', team='', primary='#52d5f2', secondary='#f6be4f', logo='')
@@ -24,17 +23,6 @@ OLD_DEFAULT_NAMES = {'Siege / NECC'}
 # where the team plays: a Liquipedia event, a NECC division, or a league the team named itself
 DEFAULT_COMPETITION = dict(source='', id='', name='', tier='', team='', url='', season='')
 COMPETITION_SOURCES = {'', 'liquipedia', 'necc', 'custom'}
-
-
-def https_link(value, most=2048):
-    """`value` if it's an https:// link with a host (cut to `most` characters), else "": a link that can't be read at
-    all, like "https://[", is no link."""
-    value = str(value or '')
-    try:
-        parts = urlparse(value)
-    except ValueError:  # "Invalid IPv6 URL"
-        return ''
-    return value[:most] if parts.scheme == 'https' and parts.netloc else ''
 
 
 def clean_theme(value):

@@ -94,6 +94,12 @@ function round(n, { score = [0, 0], winner = 0, roles = ["Defense", "Attack"], e
   assert.deepEqual(r.players.map((p) => p.name), ["Ace", "Bolt", "Cole", "Dash"], "your team first, by number");
   assert.equal(T.readMatch({ data: { rounds }, ours: 1 }, 0, maps, []).ours, 1, "told which team is yours");
   assert.equal(T.readMatch({ data: { rounds } }, 0, maps, ["THEM"]).ours, 1, "by your team's name");
+  const late = T.readMatch({ data: { rounds: [2, 3, 4, 5, 6].map((n) => ({ ...round(n), place: n - 1 })) } }, 0, maps, []);
+  assert.deepEqual(late.rounds.map((x) => x.n), [3, 4, 5, 6, 7], "named as the game numbers them");
+  assert.equal(late.rounds[T.startRound(late, 2)].n, 4, "the Coach's round 2 of a replay begun in round 3");
+  assert.equal(T.startRound(late, 9), 0, "a round it hasn't: the first");
+  assert.equal(T.startRound(late, null), 0);
+  assert.equal(m.rounds[T.startRound(m, 2)].n, 2, "a place from where it is, when the data doesn't say");
   const old = round(0);
   delete old.teams[0].startingScore;
   assert.equal(T.readMatch({ data: old }, 0, maps, []).rounds[0].score, null, "no score from replays without one");

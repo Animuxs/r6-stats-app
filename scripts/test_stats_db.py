@@ -539,6 +539,21 @@ class TestRenamedPlayers(unittest.TestCase):
         self.assertEqual(db.query("SELECT key, removed FROM sync_stamps WHERE kind = 'goals' ORDER BY key"),
                          [{"key": "ana", "removed": 1}, {"key": "ana2", "removed": 0}])
 
+    def test_goals_set_under_each_name_before_a_link_are_all_kept(self):
+        """Two accounts with goals of their own, linked: every goal shows, and saving one keeps the rest (the ones
+        under their key winning where both names had one)."""
+        self.add(20, a1="Ana")
+        self.add(21, a1="Ana2", **{"p-a1": "p-other"})  # another account: two players until linked
+        db = self.db
+        db.save_goal("Ana", "kd", 1.2)
+        db.save_goal("Ana", "adr", 70)
+        db.save_goal("Ana2", "hs", 0.5)
+        db.save_goal("Ana2", "adr", 80)
+        db.link_players("Ana2", "Ana")
+        self.assertEqual(db.goals("Ana"), {"kd": 1.2, "hs": 0.5, "adr": 80.0})  # their key: ana2
+        db.save_goal("Ana", "kost", 0.7)
+        self.assertEqual(db._every_goal(), {"ana2": {"kd": 1.2, "hs": 0.5, "adr": 80.0, "kost": 0.7}})
+
     def test_adding_many_works_out_who_is_who_once(self):
         with self.db.adding_many():
             self.add(20, a1="Ana")

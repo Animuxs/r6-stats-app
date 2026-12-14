@@ -9,13 +9,14 @@ account, no server of its own and no analytics. What it fetches is public (a new
 and logos), and offline mode stops even that, for someone using the app on this computer (saved in
 desktop-settings.json next to the stats) or for the visit for anyone else.
 
-    offline(), set_offline(on), remote(url), CONNECTIONS, OFFLINE_NOTE
+    offline(), set_offline(on), remote(url), https_link(value), CONNECTIONS, OFFLINE_NOTE
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 _SETTING = "offline"         # desktop-settings.json
 _STATE = "offline_mode"      # this visit's, kept by the Session
@@ -99,6 +100,18 @@ def set_offline(on: bool) -> bool:
 
     save_setting(_folder(), _SETTING, bool(on))
     return True
+
+
+def https_link(value, most=2048):
+    """`value` if it's an https:// link with a host and no name or password in it (cut to `most` characters), else
+    "": a logo or league link from a theme or a school catalog is anyone's, and one that can't be read at all, like
+    "https://[", is no link."""
+    value = str(value or "")
+    try:
+        parts = urlparse(value)
+    except ValueError:  # "Invalid IPv6 URL"
+        return ""
+    return value[:most] if parts.scheme == "https" and parts.hostname and "@" not in parts.netloc else ""
 
 
 def remote(url: str) -> str:
