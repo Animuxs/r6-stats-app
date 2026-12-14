@@ -12,6 +12,7 @@ the answer to the same question on Ask.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -256,6 +257,60 @@ def against(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[d
 
 
 # the stats a goal can be set on: the headline ones and the counts that tell how a player plays
+# career totals worth counting toward, and the steps to the next one
+MILESTONES = {"matches": "matches played", "wins": "matches won", "rounds": "rounds played", "kills": "kills",
+              "headshots": "headshot kills", "entry_kills": "opening kills", "clutches": "clutches won",
+              "multikills": "multi-kill rounds", "plants": "plants"}
+STEPS = (10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000)
+SHOWN_MILESTONES = 4
+
+
+@dataclass(frozen=True)
+class Milestone:
+    """A career total's next round number, and how far off it is at the player's pace."""
+
+    key: str
+    label: str     # "kills"
+    total: int
+    target: int
+    per_match: float  # their pace: the total over their matches
+
+    @property
+    def to_go(self) -> int:
+        return self.target - self.total
+
+    @property
+    def matches_away(self) -> int | None:
+        """About how many matches it takes at their pace (None if they've never added to it)."""
+        return math.ceil(self.to_go / self.per_match) if self.per_match > 0 else None
+
+    @property
+    def progress(self) -> float:
+        """How far from the step before to this one (0 to 1)."""
+        before = max((s for s in STEPS if s < self.target), default=0)
+        return (self.total - before) / (self.target - before)
+
+    @property
+    def text(self) -> str:
+        """"1,000 kills: 913, 87 to go (about 9 matches at this pace)"."""
+        away = self.matches_away
+        pace = f" (about {away} match{'es' if away != 1 else ''} at this pace)" if away else ""
+        return f"{self.target:,} {self.label}: {self.total:,}, {self.to_go:,} to go{pace}"
+
+
+def milestones(db: StatsDB, key: str, count: int = SHOWN_MILESTONES) -> list[Milestone]:
+    """A player's next career milestones, over every match they're in: the `count` fewest matches away first."""
+    sums = ", ".join(f"COALESCE(SUM({k}), 0) AS {k}" for k in MILESTONES if k not in ("matches", "wins"))
+    row = db.query(f"""SELECT COUNT(*) AS matches, COALESCE(SUM(won = 1), 0) AS wins, {sums}
+                       FROM match_players WHERE player_key = ?""", [db.key_of(key)])[0]
+    if not row["matches"]:
+        return []
+    found = [Milestone(k, label, row[k], next(s for s in STEPS if s > row[k]), row[k] / row["matches"])
+             for k, label in MILESTONES.items() if row[k] < STEPS[-1]]
+    found.sort(key=lambda m: (m.matches_away is None, m.matches_away or 0, -m.progress))
+    return found[:count]
+
+
 GOAL_STATS = ["kd", "eps", "kpr", "hs", "kost", "survival", "entry", "win_rate", "dpr", "clutches", "trade_kills"]
 GOAL_MATCHES = 10  # a goal is measured over the newest this many matches
 

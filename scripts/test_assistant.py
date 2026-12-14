@@ -109,6 +109,17 @@ class TestAnswers(unittest.TestCase):
     def test_a_ranking_isnt_mistaken_for_the_league_page(self):
         self.assertEqual(self.answer("where do I rank in my league").kind, "stats")
 
+    def test_next_milestones(self):
+        import player_profile
+
+        ahead = [m.text for m in player_profile.milestones(self.db, self.db.me())]
+        reply = self.answer("what are my next milestones?")
+        self.assertEqual(reply.text, "Your next milestones, over every match you are in:\n"
+                         + "\n".join(f"- {line}" for line in ahead))
+        self.assertTrue(self.answer("how am I doing on my goals").text.endswith(
+            "**Next milestones**\n" + "\n".join(f"- {line}" for line in ahead)))
+        self.assertTrue(self.answer("Kanto's next milestone").text.startswith("Kanto's next milestones, over every"))
+
     def test_analysis_of_me_another_player_a_team_and_a_match(self):
         from ask_engine import team_summary
 

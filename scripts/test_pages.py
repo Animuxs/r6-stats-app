@@ -382,6 +382,8 @@ class TestPlayersTab(unittest.TestCase):
         numbers = next(c.value for c in at.code if c.value.startswith("Stat\tValue\n")).split("\n")[1:]
         self.assertEqual([n.split("\t")[0] for n in numbers][:2], ["EPS", "K/D"])  # the profile, to export
         self.assertEqual(numbers[0].split("\t")[1], at.metric[0].value)
+        self.assertIn("**Next milestones**", [m.value for m in at.markdown])
+        self.assertEqual(at.get("progress")[0].proto.text, "10 headshot kills: 9, 1 to go (about 1 match at this pace)")
         at.selectbox(key="players_second").select_index(1).run()
         self.assertFalse(problems(at))
         table = at.dataframe[0].value

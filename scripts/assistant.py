@@ -169,7 +169,7 @@ _OPPONENTS = re.compile(r"\b((which|what) (teams|opponents) (have|did) (we|i) (p
                         r"who (has |have )?(beat|beaten) (us|me)|how many (teams|opponents)|"
                         r"(list|show)( me)? (our|my|the|all)? ?opponents|(our|my) opponents so far)\b")
 _ROUND_RESULT = re.compile(r"\brounds? (win|wins|won|loss|losses|lost|rate|percent|played)\b")  # a rate, not one round
-_GOALS = re.compile(r"\bgoals?\b|\btargets?\b")
+_GOALS = re.compile(r"\bgoals?\b|\btargets?\b|\bmilestones?\b")
 _OPEN_PAGE = re.compile(r"^(open|go to|goto|take me to|navigate to|bring up|show)\b.*\b(page|tab)\b|"
                         r"^(open|go to|goto|take me to|navigate to)\b")
 _SCOUT = re.compile(r"\b(scout|scouting|scouting report|intel on|tell me about|what do we know about)\b")
@@ -592,15 +592,21 @@ def _goals(question: str, db: StatsDB, vocab: Vocab) -> Reply:
     who = "You" if key == vocab.me else _name(vocab, key)
     goals = player_profile.goal_progress(db, key)
     link = [("players", "Set goals on Players", {"player": key})]
+    ahead = player_profile.milestones(db, key)
+    if ahead and re.search(r"\bmilestones?\b", question, re.IGNORECASE):
+        whose = "Your" if who == "You" else f"{who}'s"
+        return Reply(f"{whose} next milestones, over every match {'you are' if who == 'You' else 'they are'} in:\n"
+                     + _bullet([m.text for m in ahead]), "stats", links=link)
+    next_up = ("\n\n**Next milestones**\n" + _bullet([m.text for m in ahead])) if ahead else ""
     if not goals:
         return Reply(f"{who} {'have' if who == 'You' else 'has'} no goals yet. Set one on a player's profile on "
                      f"**Players**: a stat and a target, measured over the last {player_profile.GOAL_MATCHES} "
-                     "matches.", "stats", links=link)
+                     "matches." + next_up, "stats", links=link)
     met = sum(g["met"] for g in goals)
     lines = [f"- {'✅' if g['met'] else '🎯'} **{g['label']}**: {g['shown']} (goal {g['target_shown']})" for g in goals]
     return Reply(f"{who} {'have' if who == 'You' else 'has'} met {met} of {len(goals)} goal"
                  f"{'s' if len(goals) != 1 else ''} over the last {player_profile.GOAL_MATCHES} matches:\n"
-                 + "\n".join(lines), "stats", links=link)
+                 + "\n".join(lines) + next_up, "stats", links=link)
 
 
 def _opponents(text: str, db: StatsDB, vocab: Vocab) -> Reply:
