@@ -4,10 +4,10 @@ library_sync.py
 One collection of matches on every PC you use the app on, with no account to make and no server of ours.
 
 Your library is everything in your stats that's yours to keep (StatsDB.library()): the matches you confirmed,
-with the players you picked in them, what you wrote about them and said they were, the teams you built and
-everyone's goals. Each comes with when it last changed, and what was removed and when, so merging one PC's
-library into another's (StatsDB.merge_library) keeps the newest of each, never counts a match twice, never
-brings back what was removed, and is safe to repeat in any order.
+with the players you picked in them, what you wrote about them and said they were, the teams you built,
+everyone's goals and the names you said are one player. Each comes with when it last changed, and what was
+removed and when, so merging one PC's library into another's (StatsDB.merge_library) keeps the newest of each,
+never counts a match twice, never brings back what was removed, and is safe to repeat in any order.
 
 A sync folder is any folder your PCs can all reach: one in OneDrive, Google Drive, Dropbox or iCloud (with
 whatever email or account you have there), a network share, or a USB stick. Each PC writes its library there
@@ -146,6 +146,12 @@ def _value(kind: str, key: str, entry: dict[str, Any], shape: Any) -> dict[str, 
             raise ValueError("a team")
         return {"team": _text(entry["team"], 100, "team").strip() or key,
                 "players": [_text(p, 100, "player").strip() for p in players if str(p).strip()]}
+    if kind == "link":  # two names, casefolded and in order, as its key has them
+        names = entry["names"]
+        if not isinstance(names, list) or len(names) != 2 or "\n".join(_text(n, 100, "player") for n in names) != key \
+                or sorted({n.strip().casefold() for n in names if n.strip()}) != names:
+            raise ValueError("a player link")
+        return {"names": names}
     goals = entry["goals"]
     if not isinstance(goals, dict) or not all(isinstance(k, str) and len(k) <= 100 and isinstance(v, (int, float))
                                               and not isinstance(v, bool) for k, v in goals.items()):
@@ -170,7 +176,8 @@ class Synced:
         """In words: "3 matches added or updated, 1 note." (nothing changed here: up to date)."""
         words = {"match": ("match added or updated", "matches added or updated"), "removed": ("match removed",
                  "matches removed"), "note": ("note", "notes"), "type": ("match type", "match types"),
-                 "team": ("team", "teams"), "goals": ("player's goals", "players' goals")}
+                 "team": ("team", "teams"), "goals": ("player's goals", "players' goals"),
+                 "link": ("player link", "player links")}
         said = [f"{n} {words[k][n != 1]}" for k, n in self.changed.items() if n and k in words]
         if said:
             return ", ".join(said).capitalize() + "."

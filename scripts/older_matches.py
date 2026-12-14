@@ -2,7 +2,8 @@
 older_matches.py
 ================
 What the matches added by an earlier version lack, which their replays read again give: their rounds' opening duels
-(data version 5), their players' clutch attempts (6) and their rounds before overtime (7). StatsDB.to_fill lists them
+(data version 5), their players' clutch attempts (6), their rounds before overtime (7) and their players' Ubisoft
+accounts (8), which count a player who changed their name as one player. StatsDB.to_fill lists them
 and StatsDB.fill_in counts one; this counts them all in one click wherever that's offered: Match History for every
 one, Team Analytics for the ones its opening duel numbers leave out. Nothing else about a match changes: its players
 and numbers stay as confirmed.
@@ -17,7 +18,8 @@ from session import Session
 from sources import match_label
 
 # what each of StatsDB.to_fill's flags says a match lacks
-LACKS = {"openings": "opening duels", "clutch_attempts": "clutch attempts", "overtime": "overtime rounds"}
+LACKS = {"openings": "opening duels", "clutch_attempts": "clutch attempts", "overtime": "overtime rounds",
+         "accounts": "players' name changes"}
 
 
 def lacking(rows: list[dict]) -> str:
@@ -56,7 +58,7 @@ def count(older: list[dict], note: str) -> None:
     source = session.replays
     bar = st.progress(0.0, text=f"Counting the {lacking(older)} from your replays…")
     counted, failed = 0, []
-    with session.stats() as db:
+    with session.stats() as db, db.adding_many():
         for done, r in enumerate(older, 1):
             parsed = source.open(r["source"])
             if not isinstance(parsed, Exception) and db.fill_in(r["match_id"], parsed[0]):

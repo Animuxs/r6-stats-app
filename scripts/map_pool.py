@@ -27,14 +27,10 @@ _ROUND_SITE = ("SELECT match_id, round, MAX(site) AS site FROM round_players "
                "WHERE site IS NOT NULL AND site != '' GROUP BY match_id, round")
 
 
-def _keys(players: list[str]) -> list[str]:
-    return list(dict.fromkeys(p.strip().casefold() for p in players if p and p.strip()))
-
-
 def _site_rows(db: StatsDB, players: list[str], min_players: int, map_name: str | None = None,
                match_ids: list[str] | None = None) -> list[dict]:
     """(map, site, side, won, rounds) for the team's rounds with a known site and result."""
-    keys = _keys(players)
+    keys = db.keys_of(players)
     if not keys:
         return []
     sides, params = team_sides(keys, min_players, match_ids)
@@ -73,7 +69,7 @@ def map_pool(db: StatsDB, players: list[str], min_players: int = 1,
     worst defense and attack sites. maps_without_openings: its maps added before opening duels were
     counted (stats_db's data version 5). `players` is one player (min_players 1) or a team's
     roster; match_ids limits it to those matches."""
-    keys = _keys(players)
+    keys = db.keys_of(players)
     if not keys:
         return []
     sides, params = team_sides(keys, min_players, match_ids)

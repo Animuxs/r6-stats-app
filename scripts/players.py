@@ -10,10 +10,12 @@ import streamlit as st
 import match_types
 from ask_engine import METRICS, fmt
 from branding import current_theme
-from player_profile import (GOAL_MATCHES, GOAL_STATS, HEADLINE, TREND, comparison, comparison_table, form_trend, goal_progress, player_choices,
-                            profile, profile_sheets, shared, side_line, streak_line, verdict)
+from player_profile import (GOAL_MATCHES, GOAL_STATS, HEADLINE, TREND, also_played, comparison, comparison_table,
+                            form_trend, goal_progress, in_words, player_choices, profile, profile_sheets, shared,
+                            side_line, streak_line, verdict)
 from scoreboard_image import player_card_png
 from session import Session
+from stats_db import BadLink
 from tab import Tab
 from table_export import export_menu
 from ui import md
@@ -32,6 +34,32 @@ def _clear_goal(player: str, stat: str) -> None:
         db.save_goal(player, stat, None)
 
 
+def _link(player: str) -> None:
+    """Count the player picked as the same one as `player`: every match under either name is theirs."""
+    session = Session()
+    with session.stats() as db:
+        try:
+            db.link_players(player, session.get("players_same_as") or "")
+        except BadLink as e:
+            session.leave_note(PlayersTab.name, "warning", str(e))
+            return
+        names = db.names_of(player)
+    session.leave_note(PlayersTab.name, "success", f"{in_words(names)} are one player now, shown as {names[0]}: every "
+                                                   "match under each name counts for them.")
+
+
+def _unlink(name: str, same_as: str) -> None:
+    """Undo a link made by _link: the two names count as two players again, unless their replays say they're one."""
+    session = Session()
+    with session.stats() as db:
+        shown = db.as_seen(name), db.as_seen(same_as)
+        db.unlink_players(name, same_as)
+        still = db.key_of(name) == db.key_of(same_as)
+    session.leave_note(PlayersTab.name, "info" if still else "success",
+                       f"{shown[0]} and {shown[1]} are still one player: their replays show the same Ubisoft account."
+                       if still else f"{shown[0]} and {shown[1]} count as two players again.")
+
+
 class PlayersTab(Tab):
     """One player's profile, or two players compared."""
 
@@ -46,16 +74,17 @@ class PlayersTab(Tab):
                 return
             keys, label = list(labels), labels.__getitem__
             # opened from an answer ("compare me and Sacri"): those two, picked
-            if (asked := st.query_params.get("player")) and asked.casefold() in keys:
-                self.session.set("players_first", asked.casefold())
-                vs = (st.query_params.get("vs") or "").casefold()
-                self.session.set("players_second", vs if vs in keys and vs != asked.casefold() else NOBODY)
+            if (asked := db.key_of(st.query_params.get("player") or "")) in keys:
+                self.session.set("players_first", asked)
+                vs = db.key_of(st.query_params.get("vs") or "")
+                self.session.set("players_second", vs if vs in keys and vs != asked else NOBODY)
             for param in ("player", "vs"):
                 st.query_params.pop(param, None)
-            # a pick from another database (the demo season, before it was left) isn't one of these players
-            # (set, not dropped: the picker on screen only follows a value it's given)
-            if self.session.get("players_first") not in keys:
-                self.session.set("players_first", keys[0])
+            # a pick from another database (the demo season, before it was left) isn't one of these players, nor is
+            # one by a name they've changed since: that's them by their new one (set, not dropped: the picker on
+            # screen only follows a value it's given)
+            if (was := self.session.get("players_first")) not in keys:
+                self.session.set("players_first", now if (now := db.key_of(str(was or ""))) in keys else keys[0])
             left, right = st.columns(2)
             first = left.selectbox("Player", keys, format_func=label, key="players_first")
             others = [NOBODY] + [k for k in keys if k != first]
@@ -70,17 +99,18 @@ class PlayersTab(Tab):
             if len(pair) > 1:
                 self.compare(a, profile(db, second, ids), shared(db, first, second, ids), picked)
             else:
-                self.one(a, picked)
+                self.one(a, picked, labels)
 
     # ------------------------------------------------------------- one player --
-    def one(self, p, picked: str = "") -> None:
-        """One player's profile; `picked` says which matches it's over ("Scrim · Playoffs"; "" for all of them)."""
+    def one(self, p, picked: str = "", labels: dict[str, str] | None = None) -> None:
+        """One player's profile; `picked` says which matches it's over ("Scrim · Playoffs"; "" for all of them),
+        `labels` the players' as the picker shows them ({key: label}), for linking another name to them."""
         if not p.matches:
             st.info(md(f"{p.name} isn't in any of your matches."))
             return
         matches, rounds = f"{p.matches} match{'es' if p.matches != 1 else ''}", f"{p.stats.get('rounds') or 0} rounds"
         also = f" · {picked}" if picked else ""
-        st.caption(md(f"{p.name} over {matches} and {rounds}{also}."))
+        st.caption(md(f"{p.name} over {matches} and {rounds}{also}. {also_played(p)}".strip()))
         for row in (HEADLINE[:4], HEADLINE[4:]):
             for col, key in zip(st.columns(len(row)), row):
                 col.metric(METRICS[key].label, p.show(key))
@@ -91,6 +121,9 @@ class PlayersTab(Tab):
         row.download_button("⬇ Player card", card, file_name=f"{p.key}_player_card.png", mime="image/png",
                             help="This profile as a picture, in your Team Theme's color, to post in a team chat.")
         self.export(p, row)
+        with row.popover("Other names", icon=":material/badge:",
+                         help="Every name this player played under, and linking a second account to them."):
+            self.names(p, labels or {})
         # the rest in tabs, so the page stays short: form first, the deep dives a click away
         form, bests, play, rivals = st.tabs(["Form", "Bests & goals", "Maps & operators", "Opponents"])
         with form:
@@ -136,6 +169,30 @@ class PlayersTab(Tab):
             else:
                 st.caption("No teams with names of their own yet: custom and league matches name them.")
         st.page_link("charts.py", label="Chart any of these over time on Charts", icon=":material/insights:")
+
+    def names(self, p, labels: dict[str, str]) -> None:
+        """The names a player played under, the ones linked by hand with a button to undo it, and linking another
+        player to them (a second account, or a name the replays can't tell is theirs)."""
+        st.markdown(f"**{md(p.name)}**")
+        st.caption(also_played(p, bold=lambda n: f"**{md(n)}**") + " Every match under each name counts for them."
+                   if p.other_names else "The only name they've played under in your stats.")
+        st.caption("A player who changes their name stays one player: their replays say it's the same Ubisoft account "
+                   "(for a match added before that was counted, press **Count** on Match History).")
+        with self.stats() as db:
+            linked = [(a, b, db.as_seen(a), db.as_seen(b)) for a, b in db.links() if db.key_of(a) == p.key]
+        for a, b, first, second in linked:
+            text, undo = st.columns([3, 1], vertical_alignment="center")
+            text.markdown(f"**{md(first)}** = **{md(second)}**, linked by you")
+            undo.button("Unlink", key=f"players_unlink_{a}\n{b}", on_click=_unlink, args=(a, b), type="tertiary")
+        others = [k for k in labels if k != p.key]
+        if not others:
+            return
+        pick, go = st.columns([3, 1], vertical_alignment="bottom")
+        pick.selectbox("Same player as", others, format_func=labels.__getitem__, key="players_same_as", index=None,
+                       placeholder="A second account, or an old name",
+                       help="Every match under that name counts for this player, shown by whichever name played last.")
+        go.button("Link", key="players_link", on_click=_link, args=(p.key,),
+                  disabled=not self.session.get("players_same_as"))
 
     @staticmethod
     def export(p, where) -> None:

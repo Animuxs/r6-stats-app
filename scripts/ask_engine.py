@@ -531,7 +531,7 @@ def opponent_names(db: StatsDB, me: str | None) -> list[str]:
     if not me:
         return []
     rows = db.query(f"SELECT DISTINCT {OPPONENT_SQL} AS name FROM match_players t "
-                    "JOIN matches m ON m.match_id = t.match_id WHERE t.player_key = ?", [me.casefold()])
+                    "JOIN matches m ON m.match_id = t.match_id WHERE t.player_key = ?", [db.key_of(me)])
     return sorted({r["name"] for r in rows if named_team(r["name"])}, key=str.casefold)
 
 
@@ -549,17 +549,18 @@ class Vocab:
     stages: list[str] = field(default_factory=list)  # and their stages of a season
     events: list[str] = field(default_factory=list)  # the leagues and tournaments they were for
     opponents: list[str] = field(default_factory=list)  # the teams you've played against, by name
+    other_names: dict[str, str] = field(default_factory=dict)  # a name a player had before (or one linked) -> key
 
     @classmethod
     def from_db(cls, db: StatsDB) -> "Vocab":
         me = db.me()
         types, said = db.types(), db.distinct("match_type")
-        vocab = cls(players=db.players(), me=me.casefold() if me else None,
-                    rosters={t: [p.casefold() for p in ps] for t, ps in db.rosters().items()},
+        vocab = cls(players=db.players(), me=db.key_of(me) if me else None,
+                    rosters={t: db.keys_of(ps) for t, ps in db.rosters().items()},
                     maps=db.distinct("map"), operators=db.distinct("operator"),
                     match_types=said + [t for t in types if t == "Ranked" and t not in said], types=types,
                     stages=db.stages(), events=db.events(),
-                    opponents=opponent_names(db, me))
+                    opponents=opponent_names(db, me), other_names=db.other_names())
         vocab.build_aliases()
         return vocab
 
@@ -585,6 +586,9 @@ class Vocab:
         taken = set(aliases) | _KNOWN_WORDS
         for key, name in self.players.items():
             add(loose(name), "player", key)
+        for name, key in self.other_names.items():  # a name they changed: theirs, unless someone has it now
+            if not any(kind == "player" for kind, _ in aliases.get(loose(name), [])):
+                add(loose(name), "player", key)
         # the part of a name either side of its clan tag ("Paltry" for Paltry.FBRD) when only one player has it
         parts: dict[str, set[str]] = {}
         for key, name in self.players.items():
@@ -633,6 +637,10 @@ class Vocab:
                     before = re.findall(r"[a-z]+", fold(question[:start]))[-1:]
                     kind, value, note = self._pick(candidates, text, possessive=text != typed,
                                                    as_operator=bool(before) and before[0] in _AS_OPERATOR)
+                    if kind == "player" and not note and any(
+                            k == value and loose(n) == loose(text) for n, k in self.other_names.items()):
+                        note = f"“{text}” is an earlier name of {self.display(kind, value)}: I counted their " \
+                               f"matches under each name."
                     found.append(Entity(kind, value, self.display(kind, value), start, end))
                     used[i:i + size] = [True] * size
                     if note:
@@ -2490,7 +2498,7 @@ def team_summary(db: StatsDB, players: list[str], min_players: int = 3, match_id
     match_ids limits it to those matches; side to attack or defense rounds. maps_without_openings
     counts the maps added before opening duels were (data version 5): their rounds have none; and
     maps_without_regulation those added before their rounds before overtime were (7)."""
-    keys = list(dict.fromkeys(p.strip().casefold() for p in players if p.strip()))
+    keys = db.keys_of(players)
     empty = dict.fromkeys(("maps", "maps_won", "maps_lost", "rounds", "rounds_won", "rounds_lost", "first_blood",
                            "first_blood_won", "first_death", "first_death_won", "after_win", "after_win_won",
                            "after_loss", "after_loss_won", "man_down", "man_down_even",
@@ -2582,7 +2590,7 @@ def situation_table(s: dict[str, int]) -> list[dict[str, Any]]:
 def eps_by_player(db: StatsDB, players: list[str], match_ids: list[str] | None = None) -> dict[str, int | None]:
     """Each player's EPS, rounds-weighted like EPS everywhere, by player key: over every match
     they played (their all-time EPS), or only over match_ids."""
-    keys = list(dict.fromkeys(p.strip().casefold() for p in players if p.strip()))
+    keys = db.keys_of(players)
     if not keys or match_ids == []:
         return dict.fromkeys(keys)
     only = f" AND match_id IN ({', '.join('?' * len(match_ids))})" if match_ids is not None else ""
@@ -2596,13 +2604,13 @@ def eps_by_player(db: StatsDB, players: list[str], match_ids: list[str] | None =
 def player_report(db: StatsDB, player: str, match_ids: list[str]) -> dict[str, Any] | None:
     """All scoreboard metrics for one player's exact counted season matches."""
     vocab = Vocab.from_db(db)
-    q = Query(kind="rank", who="players", players=[player.casefold()], group="player")
+    q = Query(kind="rank", who="players", players=[db.key_of(player)], group="player")
     rows = _aggregate(db, q, vocab, TEAM_PLAYER_METRICS, "player", ids=match_ids, minimums=False)
     if not rows:
         return None
     row = rows[0]
     row["name"] = vocab.players.get(row["key"], player)
-    row["all_time_eps"] = eps_by_player(db, [player]).get(player.casefold())
+    row["all_time_eps"] = eps_by_player(db, [player]).get(db.key_of(player))
     return row
 
 
@@ -2627,14 +2635,14 @@ def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[st
     found = {r["key"] for r in players}
     return {"team": team, "players": players, "matches": matches,
             "summary": team_summary(db, roster, min_players, match_ids),
-            "missing": [p for p in roster if p.casefold() not in found]}
+            "missing": [p for p in roster if db.key_of(p) not in found]}
 
 
 def operator_table(db: StatsDB, player: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """Every operator a player has played, most played first, over all their matches (or only match_ids). Opening
     duel % is the share of the rounds' first fights they won on it, None when they were in none."""
     vocab = Vocab.from_db(db)
-    q = Query(kind="rank", group="operator", who="players", players=[player.casefold()], most_played=True)
+    q = Query(kind="rank", group="operator", who="players", players=[db.key_of(player)], most_played=True)
     rows = _aggregate(db, q, vocab, ["rounds", "win_rate", "kd", "kpr", "hs", "entry_rate"], "operator",
                       ids=match_ids, level="round")
     return [{"Operator": r["key"], "Rounds": r["rounds"], "Round win %": table_value(r["win_rate"], "pct"),

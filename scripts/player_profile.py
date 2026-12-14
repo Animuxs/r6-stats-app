@@ -47,6 +47,7 @@ class Profile:
     opponents: list[dict[str, Any]] = field(default_factory=list)  # their record against each team, most played first
     streak: Streaks | None = None
     match_ids: list[str] | None = None  # the matches it's over: None for every one they're in
+    other_names: list[str] = field(default_factory=list)  # the other names they played under, the last played first
 
     @property
     def matches(self) -> int:
@@ -262,7 +263,7 @@ GOAL_MATCHES = 10  # a goal is measured over the newest this many matches
 def goal_progress(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """A player's goals, each with their number over the newest GOAL_MATCHES matches (of match_ids, if given) and
     whether it's met: [{"key", "label", "target", "value", "shown", "target_shown", "met", "progress" (0-1)}]."""
-    key = key.casefold()
+    key = db.key_of(key)
     goals = db.goals(key)
     if not goals:
         return []
@@ -295,13 +296,14 @@ def results(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[i
 
 def profile(db: StatsDB, key: str, match_ids: list[str] | None = None) -> Profile:
     """Everything the Players tab shows about one player, over every match they're in (or only `match_ids`)."""
-    key = key.casefold()
+    key = db.key_of(key)
     name = db.players().get(key, key)
     won = results(db, key, match_ids)
     return Profile(key, name, stats_for(db, key, match_ids), form=form(db, key, match_ids=match_ids),
                    maps=maps(db, key, match_ids=match_ids), operators=operators(db, key, match_ids=match_ids),
                    sides=sides(db, key, match_ids), bests=bests(db, key, match_ids),
-                   streak=streaks(won) if won else None, opponents=against(db, key, match_ids), match_ids=match_ids)
+                   streak=streaks(won) if won else None, opponents=against(db, key, match_ids), match_ids=match_ids,
+                   other_names=db.names_of(key)[1:])
 
 
 def player_choices(db: StatsDB) -> list[tuple[str, str]]:
@@ -309,9 +311,10 @@ def player_choices(db: StatsDB) -> list[tuple[str, str]]:
     teams you've played), labelled "Ana (you)" and "Bo (opponent)"."""
     names = db.players()
     me = db.me()
-    mates = {name.casefold(): i for i, (name, _) in enumerate(db.teammates(me, limit=len(names)))} if me else {}
-    keys = sorted(names, key=lambda k: (k != (me or "").casefold(), k not in mates, mates.get(k, 0), names[k].casefold()))
-    opponent = set(names) - set(mates) - {(me or "").casefold()} if me else set()
+    mine = db.key_of(me) if me else None
+    mates = {db.key_of(name): i for i, (name, _) in enumerate(db.teammates(me, limit=len(names)))} if me else {}
+    keys = sorted(names, key=lambda k: (k != mine, k not in mates, mates.get(k, 0), names[k].casefold()))
+    opponent = set(names) - set(mates) - {mine} if me else set()
     return [(k, names[k] + (" (you)" if names[k] == me else " (opponent)" if k in opponent else "")) for k in keys]
 
 
@@ -319,6 +322,16 @@ def side_line(numbers: dict[str, Any]) -> str:
     """One side of a profile (sides()) in a line: "48 rounds · round win 54% · K/D 1.12 · KOST 71%"."""
     return (f"{numbers['rounds']} rounds · round win {fmt(numbers['win_rate'], 'pct')} · "
             f"K/D {fmt(numbers['kd'], 'ratio')} · KOST {fmt(numbers['kost'], 'pct')}")
+
+
+def in_words(names: list[str]) -> str:
+    """Names in a sentence: "Ana", "Ana and Bo", "Ana, Bo and Cy"."""
+    return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
+
+
+def also_played(p: Profile, bold: Callable[[str], str] = str) -> str:
+    """The other names a player played under, in words ("Also played as Ana.Old and Ana2."); "" for none."""
+    return f"Also played as {in_words([bold(n) for n in p.other_names])}." if p.other_names else ""
 
 
 def streak_line(name: str, run: Streaks, bold: Callable[[str], str] = str) -> str:
@@ -395,7 +408,7 @@ def shared(db: StatsDB, a: str, b: str, match_ids: list[str] | None = None) -> S
             FROM match_players x JOIN match_players y ON y.match_id = x.match_id AND y.player_key = ?
             JOIN matches m ON m.match_id = x.match_id
             WHERE x.player_key = ?{only} ORDER BY m.played_at DESC, m.match_id DESC""",
-        [b.casefold(), a.casefold(), *ids])
+        [db.key_of(b), db.key_of(a), *ids])
     together = [r["match_id"] for r in rows if r["same"]]
     against = [r["match_id"] for r in rows if not r["same"]]
     t_won = sum(1 for r in rows if r["same"] and r["won"] == 1)

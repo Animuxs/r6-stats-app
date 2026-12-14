@@ -14,7 +14,8 @@ Tables (SQLite, in the same file as the season tracker's tables):
 
     matches        one per match (the replay's matchID): when, map, match type, teams, score,
                    and who recorded the replay ("you")
-    match_players  one per player per match: the scoreboard's numbers, EPS rating, won or lost
+    match_players  one per player per match: the scoreboard's numbers, EPS rating, won or lost, and the
+                   player's Ubisoft account, so a player who changes their name is still one player
     round_players  one per player per round: operator, side, site, kills, died, round won, and the
                    clutch they played as their team's last one alive (won or not)
     team_rounds    one per team per round: side, round won, bomb planted, who won the opening duel,
@@ -22,6 +23,8 @@ Tables (SQLite, in the same file as the season tracker's tables):
                    to even numbers. Every round of a match counts for both
                    teams, so a player who disconnected doesn't take rounds away from their team.
     rosters        the teams built on the Team page: team name -> players
+    player_links   the names you said are one player on Players (a second account, or a name changed before
+                   replays said whose account it was)
     match_types    what kind of match each is (Game day, Scrim, Practice...), its stage of the season and
                    the league or tournament it was for, when you've said
     match_notes    what you wrote about a match on Match History:
@@ -29,7 +32,7 @@ Tables (SQLite, in the same file as the season tracker's tables):
     review_*       copies of the four match tables, for the matches an earlier version added on
                    its own with every player in them. They don't count until you check them on
                    Match History: keep the players you track, or remove the match.
-    sync_stamps    when each match, note, type, team and player's goals last changed or was removed,
+    sync_stamps    when each match, note, type, team, player's goals and player link last changed or was removed,
                    so merging another PC's library (library_sync.py) keeps the newest of each and
                    never brings back what was removed
 
@@ -37,6 +40,10 @@ Every number comes from metrics_engine.compute_match_metrics, exactly what the
 scoreboards show. A player's EPS is still worked out against everyone in the
 match, picked or not. Adding a match again replaces it (with the players picked
 this time), so nothing is ever counted twice.
+
+A player is counted under one key (player_key) wherever they played: the newest of the names they've had,
+casefolded. Every name a Ubisoft account played under, and every name linked to one of them, are the same
+player, shown by the name they played their latest match under (each match still names them as it did).
 """
 
 from __future__ import annotations
@@ -45,6 +52,7 @@ import json
 
 import re
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -75,8 +83,8 @@ CREATE INDEX IF NOT EXISTS matches_source ON matches (source);
 
 CREATE TABLE IF NOT EXISTS match_players (
     match_id        TEXT NOT NULL,
-    player_key      TEXT NOT NULL,  -- the username, casefolded
-    player          TEXT NOT NULL,
+    player_key      TEXT NOT NULL,  -- the player's newest username, casefolded (the module's docstring)
+    player          TEXT NOT NULL,  -- their username in this match
     team            INTEGER NOT NULL,
     won             INTEGER,        -- 1 won, 0 lost, NULL a draw
     rounds          INTEGER NOT NULL,
@@ -95,6 +103,8 @@ CREATE TABLE IF NOT EXISTS match_players (
     plants          INTEGER NOT NULL,
     defuses         INTEGER NOT NULL,
     rating          REAL NOT NULL,     -- EPS / 100, relative to this match's players
+    profile_id      TEXT,              -- their Ubisoft account; '' if the replay doesn't say, NULL if the match
+                                       -- was added before data version 8
     PRIMARY KEY (match_id, player_key)
 );
 CREATE INDEX IF NOT EXISTS match_players_player ON match_players (player_key);
@@ -148,6 +158,12 @@ CREATE TABLE IF NOT EXISTS rosters (
     PRIMARY KEY (team, player_key)
 );
 
+CREATE TABLE IF NOT EXISTS player_links (
+    name    TEXT NOT NULL,  -- two usernames counted as one player, casefolded, the first before the second
+    same_as TEXT NOT NULL,
+    PRIMARY KEY (name, same_as)
+);
+
 CREATE TABLE IF NOT EXISTS match_types (
     match_id TEXT PRIMARY KEY,
     type     TEXT NOT NULL DEFAULT '',  -- one of MATCH_TYPES or a team's own; '' for what the replay says
@@ -170,7 +186,7 @@ CREATE TABLE IF NOT EXISTS stats_meta (
 
 CREATE TABLE IF NOT EXISTS sync_stamps (
     kind    TEXT NOT NULL,              -- one of SYNCED
-    key     TEXT NOT NULL,              -- the match id, or the team or player casefolded
+    key     TEXT NOT NULL,              -- the match id, the team or player casefolded, or a link's two names
     stamp   TEXT NOT NULL,              -- when it last changed, on whichever PC: UTC, sync_time()
     removed INTEGER NOT NULL DEFAULT 0, -- 1: it was taken out then, so a merge doesn't bring it back
     PRIMARY KEY (kind, key)
@@ -189,15 +205,16 @@ _INSERT_MATCH = _insert("matches", "match_id source files played_at map match_ty
                                    "rounds recorder imported_at regulation")
 _INSERT_PLAYER = _insert("match_players", "match_id player_key player team won rounds kills deaths assists "
                                           "headshots entry_kills entry_deaths kost_rounds rounds_survived clutches "
-                                          "multikills trade_kills traded plants defuses rating")
+                                          "multikills trade_kills traded plants defuses rating profile_id")
 _INSERT_ROUND = _insert("round_players", "match_id round player_key player team side operator site won kills "
                                          "died headshots assists entry_kill entry_death traded trade_kills "
                                          "planted defused kost clutch clutch_attempt")
 _INSERT_TEAM_ROUND = _insert("team_rounds", "match_id round team side won planted man_down back_to_even opening")
 # 2: team_rounds. 3: only confirmed matches and players; what an earlier version added on its own waits in review_*.
 # 4: match_types, filled from the notes' tags. 5: team_rounds.opening (the matches added before have none).
-# 6: round_players.clutch_attempt (the same). 7: matches.regulation (NULL in the matches added before)
-DATA_VERSION = 7
+# 6: round_players.clutch_attempt (the same). 7: matches.regulation (NULL in the matches added before).
+# 8: match_players.profile_id (the same) and player_links
+DATA_VERSION = 8
 MATCH_TABLES = ("matches", "match_players", "round_players", "team_rounds")
 _PLAYER_TABLES = {"match_players", "round_players"}
 # how a round ends once the defuser is down, even when the kill feed missed the plant itself
@@ -221,11 +238,15 @@ MAX_NOTE = 2000  # characters
 MAX_VOD = 500
 # what a library holds (library() and merge_library()), each with the fields its value has
 SYNCED = {"match": (), "note": ("note", "vod"), "type": ("type", "stage", "event"), "team": ("team", "players"),
-          "goals": ("goals",)}
+          "goals": ("goals",), "link": ("names",)}
 
 
 class NotAdded(ValueError):
     """A match that can't be added, and why (in words to show as they are)."""
+
+
+class BadLink(ValueError):
+    """Two names that can't be counted as one player, and why (in words to show as they are)."""
 
 
 class BadNote(ValueError):
@@ -370,6 +391,9 @@ class StatsDB:
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._columns: dict[str, list[str]] = {}
+        self._names_seen: tuple[tuple[int, int], dict[str, tuple[str, str]]] | None = None  # _names()'
+        self._adding = 0  # adding_many()s open: who's the same player waits for the last to end
+        self._relink = False  # ...and something changed it meanwhile
         with self._conn:
             self._conn.executescript(SCHEMA)
             for table in MATCH_TABLES:  # the same columns as the table it holds matches for
@@ -378,12 +402,14 @@ class StatsDB:
                 self._conn.execute(f"CREATE INDEX IF NOT EXISTS review_{table}_match ON review_{table} (match_id)")
             data = self._conn.execute("SELECT value FROM stats_meta WHERE key = 'data'").fetchone()
             version = int(data[0]) if data else 0
-            # 5 added team_rounds.opening, 6 round_players.clutch_attempt, 7 matches.regulation (not to the review_
-            # tables: their matches are from before 3, with none of them)
-            for added, table, column in ((5, "team_rounds", "opening"), (6, "round_players", "clutch_attempt"),
-                                         (7, "matches", "regulation")):
+            # 5 added team_rounds.opening, 6 round_players.clutch_attempt, 7 matches.regulation, 8
+            # match_players.profile_id (not to the review_ tables: their matches are from before 3, with none of them)
+            for added, table, column, kind in ((5, "team_rounds", "opening", "INTEGER"),
+                                               (6, "round_players", "clutch_attempt", "INTEGER"),
+                                               (7, "matches", "regulation", "INTEGER"),
+                                               (8, "match_players", "profile_id", "TEXT")):
                 if version < added and column not in self._table_columns(table):
-                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} INTEGER")
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
                     del self._columns[table]  # kept for _move: read again, with the new column
             if version < 3:  # filled on its own by an earlier version
                 self._hold_unconfirmed()
@@ -431,6 +457,7 @@ class StatsDB:
         def kept(name: str) -> bool:
             return keep is None or name.casefold() in keep
 
+        account = {p["name"]: p.get("profile_id") or "" for p in match.get("players", [])}
         player_rows = []
         for name, s in stats.items():
             if not s.rounds_played or not kept(name):
@@ -439,7 +466,7 @@ class StatsDB:
             player_rows.append((
                 match_id, name.casefold(), name, s.team, won, s.rounds_played, s.kills, s.deaths, s.assists,
                 s.headshots, s.entry_kills, s.entry_deaths, s.kost_rounds, s.rounds_survived, s.total_clutches,
-                s.multikill_rounds, s.trade_kills, s.trades, s.plants, s.defuses, s.rating,
+                s.multikill_rounds, s.trade_kills, s.trades, s.plants, s.defuses, s.rating, account.get(name, ""),
             ))
 
         team_of = {p["name"]: p["team"] for p in match.get("players", [])}
@@ -481,27 +508,30 @@ class StatsDB:
             self._conn.executemany(_INSERT_ROUND, round_rows)
             self._conn.executemany(_INSERT_TEAM_ROUND, [(match_id, *row) for row in team_rounds(match)])
             self._stamp("match", [match_id])
+            self._link_players()
         return match_id
 
     def to_fill(self) -> list[dict[str, Any]]:
         """The matches added before what's counted from a replay now was: their rounds' opening duels (data version
-        5), their players' clutch attempts (6) or their rounds before overtime (7), which fill_in counts from the
-        replay read again. Newest first, each with the replay folder (source) it was read from, the round files it
-        was read from (files), and openings, clutch_attempts and overtime: 1 when it has none of them."""
+        5), their players' clutch attempts (6), their rounds before overtime (7) or their players' Ubisoft accounts
+        (8), which fill_in counts from the replay read again. Newest first, each with the replay folder (source) it
+        was read from, the round files it was read from (files), and openings, clutch_attempts, overtime and
+        accounts: 1 when it has none of them."""
         return self.query(
             "SELECT * FROM (SELECT m.match_id, m.source, m.played_at, m.map, m.files,"
             f" {_none_of('team_rounds', 'opening')}"
             f" AS openings, {_none_of('round_players', 'clutch_attempt')} AS clutch_attempts,"
-            " m.regulation IS NULL AS overtime FROM matches m)"
-            " WHERE openings OR clutch_attempts OR overtime ORDER BY played_at DESC, match_id")
+            f" m.regulation IS NULL AS overtime, {_none_of('match_players', 'profile_id')} AS accounts FROM matches m)"
+            " WHERE openings OR clutch_attempts OR overtime OR accounts ORDER BY played_at DESC, match_id")
 
     def fill_in(self, match_id: str, match: dict[str, Any]) -> int:
         """Count what match `match_id`, one of to_fill(), lacks from its replay read again (parser.parse_match's
-        MatchData): its rounds' opening duels, its players' clutch attempts and its rounds before overtime. Nothing
-        else changes: its players, picks and numbers stay as they were confirmed. Returns how many of its rounds got
-        something, or 1 when only the match did (its rounds before overtime); 0 when `match` is another match, or
-        the replay has more or fewer rounds now than when it was added: its rounds wouldn't line up with the ones
-        saved, and reading it whole again, as Match History's Update does, counts these too."""
+        MatchData): its rounds' opening duels, its players' clutch attempts, its rounds before overtime and its
+        players' Ubisoft accounts. Nothing else changes: its players, picks and numbers stay as they were confirmed.
+        Returns how many of its rounds got something, or 1 when only the match did (its rounds before overtime or
+        its players' accounts); 0 when `match` is another match, or the replay has more or fewer rounds now than
+        when it was added: its rounds wouldn't line up with the ones saved, and reading it whole again, as Match
+        History's Update does, counts these too."""
         if str(match.get("match_id") or "") not in (match_id, "", "unknown"):
             return 0
         saved = self._conn.execute("SELECT rounds FROM matches WHERE match_id = ?", (match_id,)).fetchone()
@@ -521,14 +551,21 @@ class StatsDB:
                                                           compute_match_metrics(match)):
                     if self._conn.execute(  # a clutch won was played: the size saved stays
                             "UPDATE round_players SET clutch_attempt = COALESCE(clutch, ?) WHERE match_id = ?"
-                            " AND round = ? AND player_key = ? AND clutch_attempt IS NULL",
-                            (_clutch_attempt(rb), match_id, index, name.casefold())).rowcount:
+                            " AND round = ? AND player = ? AND clutch_attempt IS NULL",
+                            (_clutch_attempt(rb), match_id, index, name)).rowcount:
                         filled.add(index)
             regulation = self._conn.execute("UPDATE matches SET regulation = ? WHERE match_id = ? AND regulation IS"
                                             " NULL", (match.get("regulation") or 0, match_id)).rowcount
-            if filled or regulation:
+            before = self._conn.total_changes
+            self._conn.executemany(  # '' for one the replay doesn't say, so it isn't asked for again
+                "UPDATE match_players SET profile_id = ? WHERE match_id = ? AND player = ? AND profile_id IS NULL",
+                [(p.get("profile_id") or "", match_id, p["name"]) for p in match.get("players") or []])
+            accounts = self._conn.total_changes - before
+            if filled or regulation or accounts:
                 self._stamp("match", [match_id])
-        return len(filled) or regulation
+            if accounts:
+                self._link_players()
+        return len(filled) or int(bool(regulation or accounts))
 
     def remove_match(self, *match_ids: str) -> None:
         """Take matches out of your stats (or out of the ones waiting to be checked), and their
@@ -541,6 +578,7 @@ class StatsDB:
             for table in ("match_types", "match_notes"):
                 self._conn.executemany(f"DELETE FROM {table} WHERE match_id = ?", ids)
             self._stamp("match", match_ids, removed=True)
+            self._link_players()  # a player's newest name may have gone with them
 
     # -------------------------------------------------------------- types ----
 
@@ -622,24 +660,34 @@ class StatsDB:
             every = {}
         return every if isinstance(every, dict) else {}
 
+    def _goal_keys(self, key: str) -> list[str]:
+        """Where a player's goals can be: under their key, or under another name of theirs (set before it was one)."""
+        return [key, *(folded for folded, (_, k) in self._names().items() if k == key and folded != key)]
+
     def goals(self, player: str) -> dict[str, float]:
-        """A player's goals: {stat key: target} (Players sets them)."""
-        mine = self._every_goal().get(player.casefold(), {})
-        return {k: float(v) for k, v in mine.items() if isinstance(v, (int, float))} if isinstance(mine, dict) else {}
+        """A player's goals (by any name they played under): {stat key: target} (Players sets them)."""
+        every = self._every_goal()
+        for key in self._goal_keys(self.key_of(player)):
+            if isinstance(mine := every.get(key), dict) and mine:
+                return {k: float(v) for k, v in mine.items() if isinstance(v, (int, float))}
+        return {}
 
     def save_goal(self, player: str, stat: str, target: float | None) -> None:
-        """Set a player's goal for a stat, or clear it with None."""
-        every = self._every_goal()
-        mine = every.setdefault(player.casefold(), {})
+        """Set a player's goal for a stat, or clear it with None. They're kept under the player's key: any set under
+        another name of theirs move with them."""
+        key, every, mine = self.key_of(player), self._every_goal(), self.goals(player)
         if target is None:
             mine.pop(stat, None)
         else:
             mine[stat] = float(target)
-        if not mine:
-            every.pop(player.casefold(), None)
+        moved = [k for k in self._goal_keys(key)[1:] if every.pop(k, None) is not None]
+        every.pop(key, None)
+        if mine:
+            every[key] = mine
         with self._conn:
             self._conn.execute("INSERT OR REPLACE INTO stats_meta VALUES ('goals', ?)", (json.dumps(every),))
-            self._stamp("goals", [player.casefold()], removed=not mine)
+            self._stamp("goals", [key], removed=not mine)
+            self._stamp("goals", moved, removed=True)
 
     def notes(self) -> dict[str, dict[str, str]]:
         """{match_id: {"note", "vod"}} for every match in your stats with a note."""
@@ -745,6 +793,7 @@ class StatsDB:
         with self._conn:
             self._move(match_id, to_review=False, players=keep)
             self._stamp("match", [match_id])
+            self._link_players()
 
     def keep_recorders(self) -> tuple[int, int]:
         """Count every match waiting to be checked with just the player who recorded it (you), all
@@ -760,6 +809,8 @@ class StatsDB:
                 self._move(row["match_id"], to_review=False, players=keep)
                 self._stamp("match", [row["match_id"]])
                 kept += 1
+            if kept:
+                self._link_players()
         return kept, left
 
     # ------------------------------------------------------------ rosters ----
@@ -778,12 +829,18 @@ class StatsDB:
             self._conn.execute("DELETE FROM rosters WHERE team = ?", (team,))
             self._stamp("team", [team.strip().casefold()], removed=True)
 
-    def rosters(self) -> dict[str, list[str]]:
-        """{team: [players]} in the order they were saved."""
+    def _saved_rosters(self) -> dict[str, list[str]]:
+        """{team: [players]} as they were saved."""
         found: dict[str, list[str]] = {}
         for r in self._conn.execute("SELECT team, player FROM rosters ORDER BY team COLLATE NOCASE, rowid"):
             found.setdefault(r["team"], []).append(r["player"])
         return found
+
+    def rosters(self) -> dict[str, list[str]]:
+        """{team: [players]} in the order they were saved, a player who has changed their name since by their
+        newest one."""
+        return {team: list(dict.fromkeys(map(self.shown_name, players)))
+                for team, players in self._saved_rosters().items()}
 
     # ------------------------------------------------------------ syncing ----
 
@@ -810,11 +867,13 @@ class StatsDB:
             found["note"][r["match_id"]] = {"note": r["note"], "vod": r["vod"]}
         for r in self._conn.execute("SELECT match_id, type, stage, event FROM match_types"):
             found["type"][r["match_id"]] = {"type": r["type"], "stage": r["stage"], "event": r["event"]}
-        for team, players in self.rosters().items():
+        for team, players in self._saved_rosters().items():
             found["team"][team.casefold()] = {"team": team, "players": players}
         for player, goals in self._every_goal().items():
             if isinstance(goals, dict) and goals:
                 found["goals"][player] = {"goals": goals}
+        for pair in self.links():
+            found["link"]["\n".join(pair)] = {"names": list(pair)}
         return found
 
     def _versions(self) -> dict[str, dict[str, dict[str, Any]]]:
@@ -905,7 +964,7 @@ class StatsDB:
                                    (match_id, theirs["stamp"], int(theirs["removed"])))
             present = {r[0] for r in self._conn.execute("SELECT match_id FROM matches")}
             goals = None
-            for kind in ("note", "type", "team", "goals"):
+            for kind in ("note", "type", "team", "goals", "link"):
 
                 def rank(version: dict[str, Any] | None, fields: tuple[str, ...] = SYNCED[kind]) -> tuple:
                     if version is None or version["removed"]:
@@ -930,6 +989,10 @@ class StatsDB:
                         if not theirs["removed"]:
                             self._conn.executemany("INSERT OR IGNORE INTO rosters VALUES (?, ?, ?)",
                                                    [(theirs["team"], p, p.casefold()) for p in theirs["players"]])
+                    elif kind == "link":
+                        self._conn.execute("DELETE FROM player_links WHERE name = ? AND same_as = ?", key.split("\n"))
+                        if not theirs["removed"]:
+                            self._conn.execute("INSERT INTO player_links VALUES (?, ?)", key.split("\n"))
                     elif theirs["removed"]:
                         self._conn.execute(f"DELETE FROM match_{kind}s WHERE match_id = ?", (key,))
                     elif kind == "note":
@@ -944,6 +1007,8 @@ class StatsDB:
                     changed[kind] += 1
             if goals is not None:
                 self._conn.execute("INSERT OR REPLACE INTO stats_meta VALUES ('goals', ?)", (json.dumps(goals),))
+            if changed["match"] or changed["removed"] or changed["link"]:
+                self._link_players()
         return changed
 
     # ------------------------------------------------------------ reading ----
@@ -960,23 +1025,168 @@ class StatsDB:
         return {"matches": row["matches"], "players": players, "first": row["first"], "last": row["last"]}
 
     def me(self) -> str | None:
-        """The player who recorded most of the replays: the app's user."""
+        """The player who recorded most of the replays (by any name they've had): the app's user, by their newest
+        name."""
         if getattr(self, 'viewer', None):
             # A selected team profile changes the viewing perspective, never replay ownership.
-            return self.players().get(self.viewer.casefold(), self.viewer)
-        row = self._conn.execute(
-            "SELECT recorder, COUNT(*) AS n FROM matches WHERE recorder IS NOT NULL "
-            "GROUP BY recorder COLLATE NOCASE ORDER BY n DESC, MAX(played_at) DESC LIMIT 1"
-        ).fetchone()
-        return row["recorder"] if row else None
+            return self.shown_name(self.viewer)
+        recorded: dict[str, tuple[int, str, str]] = {}  # player key: (replays, the last one's time, a name)
+        for r in self._conn.execute("SELECT recorder, COUNT(*) AS n, MAX(COALESCE(played_at, '')) AS last FROM matches"
+                                    " WHERE recorder IS NOT NULL GROUP BY recorder"):
+            n, last, name = recorded.get(key := self.key_of(r["recorder"]), (0, "", r["recorder"]))
+            recorded[key] = (n + r["n"], max(last, r["last"]), name)
+        if not recorded:
+            return None
+        return self.shown_name(max(recorded.values())[2])
 
     def players(self) -> dict[str, str]:
-        """{player_key: username as last seen} for everyone in the database."""
+        """{player_key: username as last seen} for everyone in the database: a player's newest name."""
+        found: dict[str, str] = {}
+        for r in self._conn.execute("SELECT mp.player_key, mp.player FROM match_players mp JOIN matches m"
+                                    " USING (match_id) ORDER BY m.played_at"):
+            # later matches overwrite earlier spellings; a name they had before, only until there's one of the newest
+            if r["player"].casefold() == r["player_key"] or r["player_key"] not in found:
+                found[r["player_key"]] = r["player"]
+        return found
+
+    # ----------------------------------------------------- who's who ----
+
+    def _names(self) -> dict[str, tuple[str, str]]:
+        """{every username played under, casefolded: (that name as last seen, the key of the player it's counted
+        for)}. Kept until the database changes, here or on another connection to it."""
+        changed = (self._conn.execute("PRAGMA data_version").fetchone()[0], self._conn.total_changes)
+        if self._names_seen is None or self._names_seen[0] != changed:
+            found = {r["player"].casefold(): (r["player"], r["player_key"]) for r in self._conn.execute(
+                "SELECT mp.player, mp.player_key, MAX(COALESCE(m.played_at, '')) AS last FROM match_players mp"
+                " JOIN matches m USING (match_id) GROUP BY mp.player, mp.player_key ORDER BY last")}
+            self._names_seen = (changed, found)
+        return self._names_seen[1]
+
+    def key_of(self, name: str) -> str:
+        """The player key a username (any case, any name the player has had) is counted under; a name that isn't in
+        your stats, casefolded."""
+        folded = name.strip().casefold()
+        return self._names().get(folded, ("", folded))[1]
+
+    def keys_of(self, names: Iterable[str]) -> list[str]:
+        """key_of each of these usernames, once each, in order (blank ones left out)."""
+        return list(dict.fromkeys(self.key_of(n) for n in names if n and n.strip()))
+
+    def shown_name(self, name: str) -> str:
+        """The name a player (by any name they've had, any case) is shown by: their newest, as last seen; a name
+        that isn't in your stats as it is."""
+        names, key = self._names(), self.key_of(name)
+        return names[key][0] if key in names else name.strip()
+
+    def as_seen(self, name: str) -> str:
+        """A username (any case) as it was last seen in a match, whoever it's counted for; one that isn't in your stats
+        as it is."""
+        return self._names().get(name.strip().casefold(), (name.strip(), ""))[0]
+
+    def names_of(self, player: str) -> list[str]:
+        """Every name a player (by any of them, any case) played under: the one they're shown by first, then the
+        others from the last played."""
+        key = self.key_of(player)
+        others = [name for folded, (name, k) in reversed(self._names().items()) if k == key and folded != key]
+        return [self.shown_name(player), *others]
+
+    def other_names(self) -> dict[str, str]:
+        """{name: player key} for every name a player played under that isn't the one they're shown by: one they
+        changed, or one said to be theirs on Players."""
+        return {name: key for folded, (name, key) in self._names().items() if folded != key}
+
+    def accounts(self, profile_ids: Iterable[str]) -> dict[str, str]:
+        """{Ubisoft account: the key of the player it's counted for} for those of these accounts in your stats."""
+        ids = sorted({i for i in profile_ids if i})
+        if not ids:
+            return {}
+        return {r[0]: r[1] for r in self._conn.execute(
+            f"SELECT profile_id, player_key FROM match_players WHERE profile_id IN ({', '.join('?' * len(ids))})"
+            " GROUP BY profile_id", ids)}
+
+    def links(self) -> list[tuple[str, str]]:
+        """The usernames said to be one player on Players, each pair casefolded, in order."""
+        return [(r[0], r[1]) for r in self._conn.execute("SELECT name, same_as FROM player_links ORDER BY 1, 2")]
+
+    def link_players(self, name: str, same_as: str) -> None:
+        """Count two usernames as one player (a second account, or a name changed before replays said whose
+        account it was), with every name either has had, shown by the newest. Raises BadLink for a name that isn't
+        in your stats, two names counted as one already, or two that played in the same match."""
+        names = self._names()
+        a, b = sorted((name.strip().casefold(), same_as.strip().casefold()))
+        if a not in names or b not in names:
+            raise BadLink("Pick two players in your stats.")
+        (first, a_key), (second, b_key) = names[a], names[b]
+        if a_key == b_key:
+            raise BadLink(f"{first} and {second} are already counted as one player.")
+        if self._conn.execute("SELECT 1 FROM match_players x JOIN match_players y USING (match_id)"
+                              " WHERE x.player_key = ? AND y.player_key = ? LIMIT 1", (a_key, b_key)).fetchone():
+            raise BadLink(f"{first} and {second} played in the same match, so they're two players.")
+        with self._conn:
+            self._conn.execute("INSERT OR IGNORE INTO player_links VALUES (?, ?)", (a, b))
+            self._stamp("link", [f"{a}\n{b}"])
+            self._link_players()
+
+    def unlink_players(self, name: str, same_as: str) -> None:
+        """Stop counting two usernames linked by link_players as one player (whatever else links them stays)."""
+        a, b = sorted((name.strip().casefold(), same_as.strip().casefold()))
+        with self._conn:
+            if self._conn.execute("DELETE FROM player_links WHERE name = ? AND same_as = ?", (a, b)).rowcount:
+                self._stamp("link", [f"{a}\n{b}"], removed=True)
+                self._link_players()
+
+    @contextmanager
+    def adding_many(self) -> Iterator[None]:
+        """Add or update many matches in a row (import_match in a loop): who's the same player is worked out once,
+        when the last of them is in, not after each."""
+        self._adding += 1
+        try:
+            yield
+        finally:
+            self._adding -= 1
+            if not self._adding and self._relink:
+                with self._conn:
+                    self._link_players()
+
+    def _link_players(self) -> None:
+        """Count every name a Ubisoft account played under, and every name linked to one of them, as one player:
+        each of their rows keyed by the name they played their latest match under (by the name, on a tie),
+        casefolded. Two accounts that played under the same name are one player, as before accounts were counted.
+        Call inside the change's transaction; in adding_many(), it waits for the last one to end."""
+        if self._adding:
+            self._relink = True
+            return
+        self._relink = False
         rows = self._conn.execute(
-            "SELECT mp.player_key, mp.player FROM match_players mp JOIN matches m USING (match_id) "
-            "ORDER BY m.played_at"
-        )
-        return {r["player_key"]: r["player"] for r in rows}  # later matches overwrite earlier spellings
+            "SELECT mp.player, mp.player_key, mp.profile_id, MAX(COALESCE(m.played_at, '')) AS last FROM match_players"
+            " mp JOIN matches m USING (match_id) GROUP BY mp.player, mp.player_key, mp.profile_id").fetchall()
+        head: dict[str, str] = {}  # each name (casefolded) -> another of the same player's, up to the one for them all
+
+        def find(name: str) -> str:
+            while (up := head.setdefault(name, name)) != name:
+                head[name] = name = head.setdefault(up, up)
+            return name
+
+        last: dict[str, str] = {}
+        first_name: dict[str, str] = {}  # each account -> a name it played under
+        for r in rows:
+            name = r["player"].casefold()
+            last[name] = max(last.get(name, ""), r["last"])
+            find(name)
+            if r["profile_id"]:
+                head[find(name)] = find(first_name.setdefault(r["profile_id"], name))
+        for a, b in self.links():
+            if a in last and b in last:
+                head[find(a)] = find(b)
+        newest: dict[str, str] = {}
+        for name in last:
+            group = find(name)
+            if group not in newest or (last[name], name) > (last[newest[group]], newest[group]):
+                newest[group] = name
+        moves = sorted({(newest[find(r["player"].casefold())], r["player"]) for r in rows
+                        if r["player_key"] != newest[find(r["player"].casefold())]})
+        for table in _PLAYER_TABLES:  # OR IGNORE: two names linked by hand that both played in a match stay two there
+            self._conn.executemany(f"UPDATE OR IGNORE {table} SET player_key = ? WHERE player = ?", moves)
 
     def distinct(self, column: str) -> list[str]:
         """Every value of matches.map / matches.match_type / round_players.operator / .site in the data."""
@@ -1006,19 +1216,19 @@ class StatsDB:
             return self.query("SELECT round, side, won FROM team_rounds WHERE match_id = ? AND team = 0 "
                               "ORDER BY round", (match_id,))
         return self.query("SELECT round, side, won FROM round_players WHERE match_id = ? AND player_key = ? "
-                          "ORDER BY round", (match_id, player.casefold()))
+                          "ORDER BY round", (match_id, self.key_of(player)))
 
     def player_line(self, match_id: str, player: str) -> dict[str, Any] | None:
         """`player`'s kills, deaths, assists, rounds, kost_rounds and rating in a match (None if they
         weren't in it)."""
         rows = self.query("SELECT kills, deaths, assists, rounds, kost_rounds, rating FROM match_players "
-                          "WHERE match_id = ? AND player_key = ?", (match_id, player.casefold()))
+                          "WHERE match_id = ? AND player_key = ?", (match_id, self.key_of(player)))
         return rows[0] if rows else None
 
     def operator_picks(self, player: str, match_id: str | None = None) -> list[dict[str, Any]]:
         """How many rounds `player` (any case) picked each operator on each side ("operator", "side",
         "n"), most first: in one match, or in all of them."""
-        where, params = "player_key = ?", [player.casefold()]
+        where, params = "player_key = ?", [self.key_of(player)]
         if match_id is not None:
             where += " AND match_id = ?"
             params.append(match_id)
@@ -1031,7 +1241,7 @@ class StatsDB:
             """SELECT o.player_key, COUNT(*) AS n FROM match_players me
                JOIN match_players o ON o.match_id = me.match_id AND o.team = me.team AND o.player_key != me.player_key
                WHERE me.player_key = ? GROUP BY o.player_key ORDER BY n DESC, o.player_key LIMIT ?""",
-            (player.casefold(), limit),
+            (self.key_of(player), limit),
         )
         names = self.players()
         return [(names.get(r["player_key"], r["player_key"]), r["n"]) for r in rows]
@@ -1044,7 +1254,7 @@ class StatsDB:
                         mp.rounds AS player_rounds, mp.rating
                  FROM matches m LEFT JOIN match_players mp ON mp.match_id = m.match_id AND mp.player_key = ?
                  ORDER BY m.played_at DESC, m.match_id"""
-        params: list[Any] = [(player or "").casefold()]
+        params: list[Any] = [self.key_of(player or "")]
         if limit:
             sql += " LIMIT ?"
             params.append(limit)
@@ -1054,7 +1264,7 @@ class StatsDB:
         """The matches where at least min_players of `players` were on one side (the side with the
         most of them), newest first: the match, that side ("team") and its result ("won": 1, 0, or
         None for a draw), and which of them played ("players", "n" of them)."""
-        keys = list(dict.fromkeys(p.strip().casefold() for p in players if p.strip()))
+        keys = self.keys_of(players)
         if not keys:
             return []
         return self.query(
