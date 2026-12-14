@@ -1352,7 +1352,8 @@ def _on_scout(a: Asked) -> Reply | None:
     if _SCOUT.search(a.text) and q and len(q.opponents) == 1 and not a.clean_metrics and not _ME.search(a.asking) \
             and not re.search(r"\bstats\b", a.text):
         report = scouting.scout(a.db, q.opponents[0])
-        return Reply(report.headline, "stats", rows=report.ours, columns=list(report.ours[0]) if report.ours else [],
+        tendencies = f"\n\n**Their tendencies**\n{_bullet(report.tendencies)}" if report.tendencies else ""
+        return Reply(report.headline + tendencies, "stats", rows=report.ours, columns=list(report.ours[0]) if report.ours else [],
                      links=[("matchday", "Their full scouting report on Match day")],
                      suggestions=[f"My stats vs {report.opponent}", "Which opponent is the hardest?"])
 

@@ -5,6 +5,11 @@ A scouting report on a team you've played, for Match day: every meeting, the map
 your side does best against them and the players of theirs your stats have. Opponents are found by the name
 the replays give them (ask_engine.OPPONENT_SQL: trimmed, never Ranked's "ENEMY TEAM"), from your side.
 
+Their tendencies come from the rounds of those meetings: how they do on attack and on defense, how often they
+win the opening duel and plant, the sites they defend on each map and, when you added their players' stats too,
+the operators they pick. Each says what it's over, and a gap between their sides is called out only when it's
+unlikely to be chance (confidence.py).
+
 Given your team, it plans the map veto too: every map of your pool (map_pool.py), best first, with your record
 against them on it, and the map to pick and the one to ban (map_pool.veto_hint). That needs no meeting, so a team
 you've never played gets one.
@@ -16,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ask_engine import METRICS, OPPONENT_SQL, opponent_names, rate
+from confidence import compare
 from map_pool import UNKNOWN_MAP, map_pool, veto_hint
 from stats_db import StatsDB, nice_day
 
@@ -30,6 +36,9 @@ class Scout:
     theirs: list[dict[str, Any]] = field(default_factory=list)    # their players your stats have, best EPS first
     veto: list[dict[str, Any]] = field(default_factory=list)      # your map pool, best share of rounds won first
     pick_ban: tuple[dict[str, Any], dict[str, Any]] | None = None  # map_pool.veto_hint: (your best, your worst)
+    tendencies: list[str] = field(default_factory=list)          # what they tend to do, each with what it's over
+    sites: list[dict[str, Any]] = field(default_factory=list)     # the sites they defended, by map, most first
+    operators: list[dict[str, Any]] = field(default_factory=list)  # their picks, by side, most first
 
     @property
     def headline(self) -> str:
@@ -55,7 +64,8 @@ class Scout:
     def sheets(self) -> dict[str, list[dict[str, Any]]]:
         """The report's tables, by name, to send to the team: the maps first (the veto plan, then the meetings'
         maps), then the players, then every meeting; a table with nothing in it is left out."""
-        tables = {"Map veto": self.veto, "Maps": self.maps, "Their players": self.theirs, "Your players": self.ours,
+        tables = {"Map veto": self.veto, "Maps": self.maps, "Their sites": self.sites,
+                  "Their operators": self.operators, "Their players": self.theirs, "Your players": self.ours,
                   "Meetings": self.meetings}
         return {name: rows for name, rows in tables.items() if rows}
 
@@ -77,6 +87,69 @@ def _players(db: StatsDB, ids: list[str], me: str, same_side: bool) -> list[dict
              "K/D": round(r["kd"], 2) if r["kd"] is not None else None,
              "EPS": round(r["eps"]) if r["eps"] is not None else None,
              "KOST %": round(r["kost"]) if r["kost"] is not None else None, "Entry +/-": r["entry"]} for r in rows]
+
+
+def _share(hits: int, tries: int, what: str) -> str:
+    """"58% of attack rounds (21 of 36)"."""
+    return f"{round(100 * hits / tries)}% of {what} ({hits} of {tries})"
+
+
+def _tendencies(db: StatsDB, games: list[dict], me: str) -> tuple[list[str], list[dict], list[dict]]:
+    """What a team tends to do, from the meetings `games` (with your team in each): lines saying it, the sites they
+    defended and the operators they picked."""
+    if not games:
+        return [], [], []
+    theirs = {g["match_id"]: 1 - g["team"] for g in games}
+    ids = list(theirs)
+    marks = ", ".join("?" * len(ids))
+    rounds = [r for r in db.query(f"""SELECT match_id, team, side, won, planted, opening FROM team_rounds
+                                      WHERE match_id IN ({marks}) AND won IS NOT NULL""", ids)
+              if r["team"] == theirs[r["match_id"]]]
+    lines = []
+    sides = {side: [r for r in rounds if r["side"] == side] for side in ("attack", "defense")}
+    if all(sides.values()):
+        attack, defense = ((sum(r["won"] for r in sides[s]), len(sides[s])) for s in ("attack", "defense"))
+        gap = compare((sum(r["won"] for r in sides["attack"] if r["match_id"] == m),
+                       sum(1 for r in sides["attack"] if r["match_id"] == m),
+                       sum(r["won"] for r in sides["defense"] if r["match_id"] == m),
+                       sum(1 for r in sides["defense"] if r["match_id"] == m)) for m in ids)
+        stronger = ("" if not gap.confidence else
+                    f" They're {'clearly' if gap.confidence == 'clear' else 'likely'} stronger on "
+                    f"{'attack' if gap.gap > 0 else 'defense'}.")
+        lines.append(f"They won {_share(*attack, 'their attack rounds')} and {_share(*defense, 'defense rounds')}."
+                     + stronger)
+    if duels := [r for r in rounds if r["opening"] is not None]:
+        lost = [r for r in duels if not r["opening"]]
+        after = (f" When they lose it they still win {_share(sum(r['won'] for r in lost), len(lost), 'those rounds')}."
+                 if lost else "")
+        lines.append(f"They win the opening duel in {_share(sum(r['opening'] for r in duels), len(duels), 'rounds')}."
+                     + after)
+    if attacks := sides["attack"]:
+        lines.append(f"On attack they plant in {_share(sum(r['planted'] for r in attacks), len(attacks), 'rounds')}.")
+    defended = db.query(f"""SELECT m.map, t.site, COUNT(*) AS rounds, SUM(t.won = 0) AS held
+                            FROM round_players t JOIN matches m ON m.match_id = t.match_id
+                            WHERE t.player_key = ? AND t.side = 'attack' AND t.site IS NOT NULL AND t.won IS NOT NULL
+                              AND t.match_id IN ({marks})
+                            GROUP BY m.map, t.site ORDER BY m.map, rounds DESC, t.site""", [me, *ids])
+    sites = [{"Map": r["map"] or "—", "Site": r["site"], "Rounds": r["rounds"], "Held %": round(100 * r["held"] /
+                                                                                            r["rounds"])}
+             for r in defended]
+    for map_name in dict.fromkeys(s["Map"] for s in sites):
+        on_map = [s for s in sites if s["Map"] == map_name]
+        top = on_map[0]
+        lines.append(f"On {map_name} they defended {top['Site']} most: {top['Rounds']} of "
+                     f"{sum(s['Rounds'] for s in on_map)} rounds, holding {top['Held %']}%.")
+    picks = db.query(f"""SELECT t.side, t.operator, COUNT(*) AS rounds, SUM(t.won) AS won
+                         FROM round_players t JOIN match_players me
+                           ON me.match_id = t.match_id AND me.player_key = ? AND me.team != t.team
+                         WHERE t.match_id IN ({marks}) AND t.operator IS NOT NULL AND t.won IS NOT NULL
+                         GROUP BY t.side, t.operator ORDER BY t.side, rounds DESC, t.operator""", [me, *ids])
+    operators = [{"Side": (r["side"] or "—").title(), "Operator": r["operator"], "Rounds": r["rounds"],
+                  "Round win %": round(100 * r["won"] / r["rounds"])} for r in picks]
+    for side in ("Attack", "Defense"):
+        if top := [o["Operator"] for o in operators if o["Side"] == side][:3]:
+            lines.append(f"Their most picked on {side.lower()}: {', '.join(top)}.")
+    return lines, sites, operators
 
 
 def same_team(a: str | None, b: str | None) -> bool:
@@ -146,6 +219,7 @@ def scout(db: StatsDB, opponent: str, before: str | None = None, leave_out: str 
     ids = [g["match_id"] for g in games]
     report.ours = _players(db, ids, me, same_side=True)
     report.theirs = _players(db, ids, me, same_side=False)
+    report.tendencies, report.sites, report.operators = _tendencies(db, games, me)
     if team:
         pool = map_pool(db, team, min(3, len(team)))  # 3 of a roster on one side make it the team's match (as Team board)
         report.veto, report.pick_ban = _veto(pool, report.maps), veto_hint(pool)
