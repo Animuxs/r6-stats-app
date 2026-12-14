@@ -185,6 +185,16 @@ class TestEverydayQuestions(unittest.TestCase):
         for question in ("how many players have an ace?", "how many players have played Ash?"):  # a stat counted
             self.assertNotIn("Your stats have", self.answer(question), question)
 
+    def test_whos_on_my_team_before_its_known_which_one_is_you(self):  # was: a page and a setting the app hasn't
+        from sample_data import SAMPLE_MATCH
+        db = StatsDB(":memory:")
+        db.import_match("m1", dict(SAMPLE_MATCH, recording_player=None))
+        reply = answer_anything("who's on my team?", db)
+        db.close()
+        self.assertIn("Add a match you recorded", reply.text)
+        self.assertNotIn("Player Analytics", reply.text)
+        self.assertEqual([page for page, _ in reply.links], ["dashboard"])
+
     def test_maps_not_played_says_why(self):  # was: your best map
         reply = answer_anything("which maps haven't we played?", self.db)
         self.assertIn("map pool", reply.text)
@@ -452,6 +462,20 @@ class TestOpponents(unittest.TestCase):
                          ["Northgate Esports"])
         self.assertIn("northgate", self.vocab.aliases)
         self.assertNotIn("esports", self.vocab.aliases)  # many teams' names have it
+
+    def test_a_word_of_an_opponents_name_means_them_written_as_a_name(self):  # was: "at night" -> Night Owls
+        vocab = Vocab(players={"me": "Me"}, me="me", rosters={}, maps=[], operators=[], match_types=[],
+                      opponents=["Night Owls", "Rising Phoenix", "Northgate Esports", "Trade Union"])
+        vocab.build_aliases()
+        for question in ("what's my K/D at night", "is my K/D rising?", "how often am I traded", "my night kd"):
+            self.assertEqual(interpret(question, vocab).opponents, [], question)
+        for question, team in (("my K/D vs night", "Night Owls"), ("how did we do against rising?", "Rising Phoenix"),
+                               ("our record when we played northgate", "Northgate Esports"),
+                               ("Northgate tendencies", "Northgate Esports"),
+                               ("northgate's best map", "Northgate Esports"),
+                               ("what did we lose to night on", "Night Owls"), ("my K/D vs night owls", "Night Owls"),
+                               ("did we beat Northgat", "Northgate Esports")):  # a typo of it, written as a name
+            self.assertEqual(interpret(question, vocab).opponents, [team], question)
 
     def test_who_did_we_play_last(self):  # was: every opponent
         newest = next(m for m in self.db.match_list(self.vocab.me) if m.get("player"))

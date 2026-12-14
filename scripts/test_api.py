@@ -155,6 +155,34 @@ class TestApi(unittest.TestCase):
             with self.subTest(host=host):
                 self.assertEqual(self.client.get("/api/v1/health", headers={"Host": host}).status_code, 200)
 
+    def test_another_sites_page_cant_send_replays(self):  # was: a form from any site, parsed
+        """A browser sends a form from another site without asking the API first, and says it's from another site."""
+        upload = {"files": ("round.rec", b"not a replay", "application/octet-stream")}
+        reached = mock.patch.object(api, "r6_dissect_available", return_value=False)  # the route answers 503
+        with reached:
+            for site, origin, status in (("cross-site", "https://evil.example", 403), ("cross-site", "null", 403),
+                                         ("cross-site", "http://localhost:5173", 503),  # the web client on its own
+                                         ("same-origin", "https://example-5173.app.github.dev", 503),  # through Vite
+                                         ("same-site", "http://localhost:8501", 503),  # a page on this computer
+                                         ("", "", 503)):  # Unity, scripts, a browser too old to say
+                with self.subTest(site=site, origin=origin):
+                    headers = {k: v for k, v in (("Sec-Fetch-Site", site), ("Origin", origin)) if v}
+                    response = self.client.post("/api/v1/replays/parse", files=upload, headers=headers)
+                    self.assertEqual(response.status_code, status, response.text)
+        response = self.client.post("/api/v1/seasons/S1/rosters", json={"team": "Planted", "players": ["Planted"]},
+                                    headers={"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"})
+        self.assertEqual((response.status_code, response.headers.get("access-control-allow-origin")), (403, None))
+        self.assertEqual(self.client.get("/api/v1/seasons/S1/summary").json()["tracked_players"], {})
+
+    def test_what_is_refused_says_so_to_the_web_client(self):  # was: a network error, the reason hidden
+        web = {"Origin": "http://localhost:5173"}
+        for response, status in ((self.client.get("/api/v1/seasons", headers={**web, "Host": "box.lan:8000"}), 400),
+                                 (self.client.post("/api/v1/seasons/S1/rosters", content="{}",
+                                                   headers={**web, "Content-Type": "text/plain"}), 415)):
+            with self.subTest(status=status):
+                self.assertEqual(response.status_code, status)
+                self.assertEqual(response.headers.get("access-control-allow-origin"), web["Origin"])
+
     def test_a_catalogs_logos_and_colors_are_checked(self):
         catalog = {"schools": [{"name": "North", "logo_url": "http://tracker.example/pixel.png", "color": "red;}",
                                 "teams": [{"name": "R6", "logo_url": "https://cdn.example/r6.png",

@@ -875,10 +875,12 @@ and has no authentication, so do not expose it to an untrusted network.
 Web pages on other sites can't change anything through it either. It answers only
 requests addressed to `127.0.0.1`, `localhost` or `[::1]` (`R6_API_HOSTS` adds
 names, comma-separated), so a site can't reach it by pointing its own name at your
-computer, and it takes changes only as JSON (or a form, to upload replays), which
-a browser won't send from another site without asking the API first. A school
-catalog is imported only as `application/json`. A catalog's logos are kept only as
-`https://` links and its colors only as `#rrggbb`.
+computer. It takes changes only as JSON, which a browser won't send from another
+site without asking the API first, or as a form, to upload replays, which it
+refuses when the browser says a page on another site sent it (but the web
+client's own, on port 5173). A school catalog is imported only as
+`application/json`. A catalog's logos are kept only as
+`https://` links and its colors only as `#rrggbb` (a `#rgb` one is written out).
 
 `parser.py` finds the r6-dissect binary via `$R6_DISSECT_BIN`, then `PATH`,
 then `r6-dissect.exe` (Windows) or `r6-dissect` at the repo root, then

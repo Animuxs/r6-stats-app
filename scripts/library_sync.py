@@ -48,7 +48,7 @@ SUFFIX = ".r6library"
 FOLDER_NAME = "R6 Match Stats library"  # made in the folder picked, so the app's files keep to themselves
 MAX_BYTES = 200 * 1024 * 1024  # a library unpacked: many times what thousands of matches take
 _MAX_TEXT = 1000  # characters in any one value of a match's rows (a replay folder's path is the longest)
-_NEEDED = {"matches": {"match_id", "rounds"}, "match_players": {"match_id", "player_key"},
+_NEEDED = {"matches": {"match_id", "rounds"}, "match_players": {"match_id", "player_key", "player"},
            "round_players": {"match_id"}, "team_rounds": {"match_id"}}
 _NOT_ONE = "That isn't a library file from R6 Match Stats."
 

@@ -517,21 +517,24 @@ def missing_rounds(rec_paths: list[str], raw: dict[str, Any], warnings: list[str
 
 def viewer_rounds(raw: dict[str, Any]) -> dict[str, Any]:
     """r6-dissect's JSON with positions, cut down to what the replay viewer (viewer/replay-viewer.js)
-    draws: each round's map, site, number, teams, players (name, team, operator) and positions; and
-    `ours`, the team of the player who recorded the replay (0 or 1; None if the replay doesn't say)."""
+    draws: each round's map, site, number, place, teams, players (name, team, operator) and positions; and
+    `ours`, the team of the player who recorded the replay (0 or 1; None if the replay doesn't say). A round's
+    place is where it is in the match, from 1, as the stats count them (the Coach's "Round 2"): the game's number
+    for it is more in a replay begun partway through a match, or one with a round missing."""
     rounds = raw.get("rounds") if isinstance(raw.get("rounds"), list) else [raw]
-    rounds = [r for r in rounds if isinstance(r, dict) and isinstance(r.get("positions"), dict)]
-    recorder = _recording_player(rounds)
+    placed = [(place, r) for place, r in enumerate(rounds, 1)
+              if isinstance(r, dict) and isinstance(r.get("positions"), dict)]
+    recorder = _recording_player([r for _, r in placed])
     ours = None
     out = []
-    for r in rounds:
+    for place, r in placed:
         players = [p for p in r.get("players") or [] if isinstance(p, dict)]
         for p in players:
             if recorder and p.get("username") == recorder and p.get("teamIndex") in (0, 1):
                 ours = p["teamIndex"]
         game_map = r.get("map")
         out.append({"map": {"name": game_map.get("name")} if isinstance(game_map, dict) else game_map,
-                    "site": r.get("site"), "roundNumber": r.get("roundNumber"),
+                    "site": r.get("site"), "roundNumber": r.get("roundNumber"), "place": place,
                     "teams": r.get("teams"), "positions": r["positions"],
                     "players": [{"username": p.get("username"), "teamIndex": p.get("teamIndex"),
                                  "operator": {"name": _operator_name(p)}} for p in players]})

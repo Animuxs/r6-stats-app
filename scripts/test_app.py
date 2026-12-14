@@ -283,6 +283,13 @@ class TestSchoolCatalog(unittest.TestCase):
         self.assertEqual(schools[0]["teams"][0]["roster"], ["Ash", "Thermite"])
         self.assertEqual([team["name"] for team in schools[0]["teams"]], ["Varsity"])
 
+    def test_a_short_color_is_written_out(self):  # was: #f80 dropped
+        schools = necc_data.normalize_school_catalog({"schools": [{"name": "North", "color": "#f80", "teams": [
+            {"name": "R6", "primary_color": "#1A2b3C"}, {"name": "B", "primary_color": "#ff8000a0"},
+            {"name": "C", "primary_color": "orange"}, {"name": "D", "primary_color": "#f8"}]}]})
+        self.assertEqual(schools[0]["primary_color"], "#ff8800")
+        self.assertEqual([t["primary_color"] for t in schools[0]["teams"]], ["#1A2b3C", None, None, None])
+
     def test_the_configured_feed(self):
         """The school feed a deployment can set (NECC_R6_DATA_URL): HTTPS only, at most 2 MB, JSON."""
         catalog = {"schools": [{"name": "North University", "teams": [{"name": "Varsity", "roster": ["Ash"]}]}]}

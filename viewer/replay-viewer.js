@@ -10,6 +10,8 @@
  *                    // ours (0 or 1), if known, is which of its teams is yours
  *     ourNames,      // names your team plays under, to tell which team is yours when ours isn't given
  *     view,          // "replay" (default), "trails" or "heat"
+ *     round,         // the first match's round to open on: its place in the match, from 1, as the stats count
+ *                    // them (round 2 of a replay begun in the game's round 3 is the game's round 4)
  *   })
  *
  * Your team is drawn in cool colours as circles, the other team in warm colours as diamonds; each
@@ -106,6 +108,12 @@
     return match;
   }
 
+  // the round a match opens on: the one at `place` in it (from 1, as the stats count them: the Coach's "Round 2",
+  // which the game numbers more in a replay begun partway through the match), else its first
+  function startRound(match, place) {
+    return Math.max(0, match.rounds.findIndex((r) => r.at === place));
+  }
+
   function readRound(r, i, match) {
     const pos = r.positions;
     const ops = new Map((r.players || []).map((p) => [p.username, p.operator?.name || ""])); // names are the replay's: a Map, so "constructor" is just a name
@@ -133,7 +141,8 @@
     const winner = (r.teams || []).findIndex((t) => t.won);
     const planted = events.find((e) => e.type === "DefuserPlantComplete");
     const score = [0, 1].map((t) => r.teams?.[t]?.startingScore);
-    return { n: (r.roundNumber ?? i) + 1, site: r.site || "", roles: [0, 1].map((t) => r.teams?.[t]?.role || ""), winner,
+    // n: the game's number for it, from 1; at: its place in the match, from 1, as the stats count them
+    return { n: (r.roundNumber ?? i) + 1, at: r.place ?? i + 1, site: r.site || "", roles: [0, 1].map((t) => r.teams?.[t]?.role || ""), winner,
       wonBy: winner >= 0 ? WON_BY[r.teams[winner].winCondition] || "" : "", score: score.every(Number.isFinite) ? score : null,
       clock, action: jumps[0] ?? null, planted: planted ? planted.t : null, end, players, events, warnings: pos.warnings || [] };
   }
@@ -505,8 +514,7 @@
       Object.assign(this.s, loadPrefs());
       this.hits = [];
       this.build();
-      // opts.round: the round to open on (its number, from 1, as the stats count them), else the first
-      if (first) this.selectRound(0, Math.max(0, first.rounds.findIndex((r) => r.n === opts.round)));
+      if (first) this.selectRound(0, startRound(first, opts.round));
       this.render();
     }
 
@@ -1428,6 +1436,6 @@
 
   window.R6Replay = {
     mount(element, opts) { return new Viewer(element, opts || {}); },
-    _test: { posAt, lastAt, findMap, levelOf, inZone, calloutAt, readMatch, geometry, timeline, heatCount, heatPixels, facing, inPhase, key, readPrefs },
+    _test: { posAt, lastAt, findMap, levelOf, inZone, calloutAt, readMatch, startRound, geometry, timeline, heatCount, heatPixels, facing, inPhase, key, readPrefs },
   };
 })();

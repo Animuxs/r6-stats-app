@@ -515,6 +515,17 @@ _KNOWN_WORDS = set(_COMMON) | {loose(p) for p, _ in _PHRASES}
 _TEAM_WORDS = {"esports", "gaming", "team", "club", "academy", "university", "college", "school", "high", "varsity",
                "black", "gold", "white", "blue", "green", "purple", "orange", "silver", "state", "united", "squad",
                "clan", "crew", "official"}
+# what comes before a team that's named: "vs night", "against northgate", "when we played storm", "lost to them"
+_BEFORE_OPPONENT = re.compile(r"\b(vs|v|versus|against|beat|beats|beating|beaten|play|plays|playing|played|face|faces|"
+                              r"facing|faced|scout|scouting|(lost|lose|loses|losing) to)\W*$")
+
+
+def _as_name(question: str, start: int, typed: str) -> bool:
+    """Whether the word at `start` of the question, as typed, is written as a name: capitalised ("Night"), possessive
+    ("night's"), or after "vs", "against", "played"... ("vs night"). Otherwise a word of a team's name can just be a
+    word: "my K/D at night" isn't about Night Owls."""
+    return typed[:1].isupper() or typed.endswith(("'s", "’s")) or \
+        _BEFORE_OPPONENT.search(fold(question[:start])) is not None
 
 
 @dataclass
@@ -550,6 +561,7 @@ class Vocab:
     events: list[str] = field(default_factory=list)  # the leagues and tournaments they were for
     opponents: list[str] = field(default_factory=list)  # the teams you've played against, by name
     other_names: dict[str, str] = field(default_factory=dict)  # a name a player had before (or one linked) -> key
+    partial: set[str] = field(default_factory=set)  # aliases that are a word of an opponent's name: see _as_name
 
     @classmethod
     def from_db(cls, db: StatsDB) -> "Vocab":
@@ -605,16 +617,17 @@ class Vocab:
                 if len(loose(name)) >= 3 and loose(name) not in _KNOWN_WORDS and \
                         not any(kind != "event" for kind, _ in aliases.get(loose(name), [])):
                     aliases[loose(name)] = [("event", name)]
-        # a word of an opponent's name only it has ("Northgate" for Northgate Esports), unless it's anything else's
+        # a word of an opponent's name only it has ("Northgate" for Northgate Esports), unless it's anything else's,
+        # when it's written as a name (_as_name)
         words: dict[str, set[str]] = {}
         for team in self.opponents:
             for word in team.split():
                 if len(loose(word)) >= 4 and loose(word) not in _KNOWN_WORDS | _TEAM_WORDS:
                     words.setdefault(loose(word), set()).add(team)
-        for word, teams in words.items():
-            if len(teams) == 1 and word not in aliases:
-                add(word, "opponent", next(iter(teams)))
-        self.aliases = aliases
+        partial = [word for word, teams in words.items() if len(teams) == 1 and word not in aliases]
+        for word in partial:
+            add(word, "opponent", next(iter(words[word])))
+        self.aliases, self.partial = aliases, set(partial)
 
     def display(self, kind: str, value: str) -> str:
         return self.players.get(value, value) if kind == "player" else value
@@ -633,6 +646,8 @@ class Vocab:
                 typed = question[start:end].rstrip(".?!")
                 text = re.sub(r"(?:'s|’s|'|’)$", "", typed)
                 candidates = self.aliases.get(loose(text), [])
+                if candidates and loose(text) in self.partial and not _as_name(question, start, typed):
+                    continue  # just a word here: "night" in "my K/D at night"
                 if candidates:
                     before = re.findall(r"[a-z]+", fold(question[:start]))[-1:]
                     kind, value, note = self._pick(candidates, text, possessive=text != typed,
@@ -651,7 +666,11 @@ class Vocab:
             word = _one_vs(loose(re.sub(r"(?:'s|’s)$", "", token)))  # "1vs5" is a clutch's size, not a name
             if used[i] or len(word) < 4 or word in _KNOWN_WORDS or re.fullmatch(r"[\d/\-.:+%]+", token):
                 continue
-            close = difflib.get_close_matches(word, list(self.aliases), n=1, cutoff=0.8) if len(word) >= 5 else []
+            close = []
+            if len(word) >= 5:  # a word of an opponent's name only where it's written as a name ("traded": no team)
+                named = _as_name(question, start, token)
+                close = difflib.get_close_matches(word, [a for a in self.aliases if named or a not in self.partial],
+                                                  n=1, cutoff=0.8)
             if close:
                 kind, value, _ = self._pick(self.aliases[close[0]], token)
                 found.append(Entity(kind, value, self.display(kind, value), start, end))

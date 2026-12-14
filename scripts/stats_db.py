@@ -665,12 +665,13 @@ class StatsDB:
         return [key, *(folded for folded, (_, k) in self._names().items() if k == key and folded != key)]
 
     def goals(self, player: str) -> dict[str, float]:
-        """A player's goals (by any name they played under): {stat key: target} (Players sets them)."""
-        every = self._every_goal()
-        for key in self._goal_keys(self.key_of(player)):
-            if isinstance(mine := every.get(key), dict) and mine:
-                return {k: float(v) for k, v in mine.items() if isinstance(v, (int, float))}
-        return {}
+        """A player's goals, set under any name they played under: {stat key: target} (Players sets them). For a stat
+        with a goal under two names, the one under their key."""
+        every, found = self._every_goal(), {}
+        for key in reversed(self._goal_keys(self.key_of(player))):
+            if isinstance(mine := every.get(key), dict):
+                found.update((k, float(v)) for k, v in mine.items() if isinstance(v, (int, float)))
+        return found
 
     def save_goal(self, player: str, stat: str, target: float | None) -> None:
         """Set a player's goal for a stat, or clear it with None. They're kept under the player's key: any set under
@@ -869,12 +870,13 @@ class StatsDB:
         return self._conn.execute("SELECT COALESCE(MAX(stamp), '') FROM sync_stamps").fetchone()[0]
 
     def _records(self) -> dict[str, dict[str, dict[str, Any]]]:
-        """{kind: {key: value}} for what's here now: a match's value is {"rounds", "players"} (its casefolded
-        players, sorted), the others' their SYNCED fields."""
+        """{kind: {key: value}} for what's here now: a match's value is {"rounds", "players"} (its players as its
+        replay names them, sorted: the same on every PC, whatever each counts them as), the others' their SYNCED
+        fields."""
         found: dict[str, dict[str, dict[str, Any]]] = {kind: {} for kind in SYNCED}
-        for r in self._conn.execute("SELECT m.match_id, m.rounds, (SELECT group_concat(player_key, ',') FROM"
-                                    " (SELECT player_key FROM match_players p WHERE p.match_id = m.match_id"
-                                    " ORDER BY player_key)) AS players FROM matches m"):
+        for r in self._conn.execute("SELECT m.match_id, m.rounds, (SELECT group_concat(player, ',') FROM"
+                                    " (SELECT player FROM match_players p WHERE p.match_id = m.match_id"
+                                    " ORDER BY player)) AS players FROM matches m"):
             found["match"][r["match_id"]] = {"rounds": r["rounds"], "players": r["players"] or ""}
         for r in self._conn.execute("SELECT match_id, note, vod FROM match_notes WHERE note != '' OR vod != ''"):
             found["note"][r["match_id"]] = {"note": r["note"], "vod": r["vod"]}
@@ -951,7 +953,7 @@ class StatsDB:
             players = version["players"]
             return version["rounds"], version["stamp"], players.count(",") + bool(players), players
 
-        player_at = theirs_columns["match_players"].index("player_key") if "match_players" in theirs_columns else 0
+        player_at = theirs_columns["match_players"].index("player") if "match_players" in theirs_columns else 0
         rounds_at = theirs_columns["matches"].index("rounds") if "matches" in theirs_columns else 0
         with self._conn:
             for match_id, theirs in library.get("match", {}).items():

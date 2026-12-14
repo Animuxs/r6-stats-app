@@ -45,20 +45,24 @@ def _host_name(value: str) -> str:
 # comma-separated (an IPv6 address in brackets, as in a URL), for a deployment that serves the API under its own.
 ALLOWED_HOSTS = frozenset(_host_name(h.strip()) for h in ["127.0.0.1", "localhost", "[::1]",
                                                            *os.environ.get("R6_API_HOSTS", "").split(",")]) - {""}
+# the web client's pages when it's run on its own (npm run dev), calling the API at 127.0.0.1:8000
+WEB_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
 
 
 class LocalOnly:
-    """Answers only requests addressed to one of `hosts`, and takes a change only as JSON (or as a form, to upload
-    replays). A web page on another site can send a POST without the browser asking the API first (CORS) only when
-    it's typed as something else, or as nothing, which FastAPI before 0.132 still read as JSON: refused, whichever
-    FastAPI this runs on. It goes by the type, not the page's Origin, so the web client works wherever it's opened
-    from (through a Codespaces port, say)."""
+    """Answers only requests addressed to one of `hosts`. Takes a change only as JSON (or as a form, to upload
+    replays), and not from a page on another site unless it's one of `origins`. A browser sends a form, or a POST
+    typed as something else or as nothing (which FastAPI before 0.132 read as JSON), from another site without
+    asking the API first (CORS): so a change is refused from another site by what the browser says of where it's
+    from (Sec-Fetch-Site), and one typed as neither from anywhere, whichever FastAPI this runs on. It doesn't go by
+    the page's Origin alone, so the web client works wherever it's opened from (through a Codespaces port, say:
+    Vite passes its requests on, from the same site)."""
 
     SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
     BODY_TYPES = frozenset({"application/json", "multipart/form-data"})
 
-    def __init__(self, app: ASGIApp, hosts: Iterable[str]):
-        self.app, self.hosts = app, frozenset(hosts)
+    def __init__(self, app: ASGIApp, hosts: Iterable[str], origins: Iterable[str] = ()):
+        self.app, self.hosts, self.origins = app, frozenset(hosts), frozenset(origins)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in ("http", "websocket"):
@@ -66,24 +70,32 @@ class LocalOnly:
             refused = None
             if _host_name(headers.get("host", "")) not in self.hosts:
                 refused = PlainTextResponse("Invalid host header", status_code=400)
-            elif scope.get("method", "GET") not in self.SAFE_METHODS \
-                    and headers.get("content-type", "").partition(";")[0].strip().lower() not in self.BODY_TYPES:
-                refused = PlainTextResponse("Send it as JSON (or replays as a form upload)", status_code=415)
+            elif scope.get("method", "GET") not in self.SAFE_METHODS:
+                refused = self._refused_change(headers)
             if refused is not None:
                 await refused(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 
+    def _refused_change(self, headers: Headers) -> PlainTextResponse | None:
+        """Why a change (a POST) isn't taken, or None if it is."""
+        if headers.get("sec-fetch-site") == "cross-site" and headers.get("origin") not in self.origins:
+            return PlainTextResponse("A page on another site can't change anything here", status_code=403)
+        if headers.get("content-type", "").partition(";")[0].strip().lower() not in self.BODY_TYPES:
+            return PlainTextResponse("Send it as JSON (or replays as a form upload)", status_code=415)
+        return None
+
 
 app = FastAPI(title="R6 Match Intelligence API", version="1.0.0")
+app.add_middleware(LocalOnly, hosts=ALLOWED_HOSTS, origins=WEB_ORIGINS)
+# added last, so it's the outermost: what LocalOnly refuses says so to the web client too
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=list(WEB_ORIGINS),
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
-app.add_middleware(LocalOnly, hosts=ALLOWED_HOSTS)
 
 
 class MatchLogRequest(BaseModel):

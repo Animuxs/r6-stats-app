@@ -32,8 +32,13 @@ def _logo(value: Any) -> str | None:
 
 
 def _color(value: Any) -> str | None:
-    """`value` if it's a #rrggbb color, else None (it goes into a page's styles)."""
-    return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else None
+    """`value` as a #rrggbb color (#rgb written out in full: what every client reads), else None (it goes into a
+    page's styles)."""
+    found = re.fullmatch(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})", value) if isinstance(value, str) else None
+    if not found:
+        return None
+    digits = found[1]
+    return "#" + (digits if len(digits) == 6 else "".join(c * 2 for c in digits))
 
 
 def _roster(team: dict[str, Any]) -> list[str]:

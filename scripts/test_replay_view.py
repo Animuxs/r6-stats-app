@@ -60,7 +60,7 @@ class TestViewerData(unittest.TestCase):
         data = viewer_data()
         self.assertEqual(data["ours"], 0, "Bolt recorded it, on team 0")
         r = data["rounds"][0]
-        self.assertEqual(set(r), {"map", "site", "roundNumber", "teams", "positions", "players"})
+        self.assertEqual(set(r), {"map", "site", "roundNumber", "place", "teams", "positions", "players"})
         self.assertEqual(r["map"], {"name": "BankY10"}, "the map's 64-bit id is left out: JavaScript can't hold it")
         self.assertEqual(r["players"][0], {"username": "Ace", "teamIndex": 0, "operator": {"name": "Mira"}})
 
@@ -73,6 +73,13 @@ class TestViewerData(unittest.TestCase):
         nobody = positions_round()
         nobody["recordingPlayerID"] = 99
         self.assertIsNone(replay_parser.viewer_rounds(nobody)["ours"])
+
+    def test_each_round_has_its_place_in_the_match_as_the_stats_count_them(self):  # was: only the game's number
+        late = [positions_round(n) for n in (2, 3, 4)]  # recording began in round 3
+        del late[1]["positions"]  # one the viewer can't draw: still a round of the match
+        data = replay_parser.viewer_rounds({"rounds": late})
+        self.assertEqual([(r["roundNumber"], r["place"]) for r in data["rounds"]], [(2, 1), (4, 3)])
+        self.assertEqual(replay_parser.viewer_rounds(positions_round(5))["rounds"][0]["place"], 1)
 
 
 class TestParsePositions(unittest.TestCase):

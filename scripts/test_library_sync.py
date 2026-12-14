@@ -184,6 +184,18 @@ class TestMerging(PCs):
         self.assertEqual((self.laptop.key_of("Ana"), self.laptop.links()), ("ana", []))
         self.assertEqual(self.laptop.players(), {"ana": "Ana", "ana2": "Ana2", "a2": "a2"})
 
+    def test_a_link_on_one_pc_changes_none_of_the_matches_on_another(self):
+        """A link changes which player a name counts for on each PC, not its matches: syncing it says so."""
+        self.add(self.desk, 20, a1="Ana")
+        self.add(self.desk, 21, a1="Ana2", **{"p-a1": "p-other"})  # another account
+        self.both_ways()
+        self.desk.link_players("Ana", "Ana2")
+        laptop = read(write(self.laptop.library(), key=KEY), key=KEY)  # from before the laptop has the link
+        self.assertEqual(self.desk.merge_library(laptop)["match"], 0)
+        changed = self.laptop.merge_library(read(write(self.desk.library(), key=KEY), key=KEY))
+        self.assertEqual((changed["match"], changed["link"]), (0, 1))
+        self.assertEqual(mine(self.desk), mine(self.laptop))
+
     def test_a_match_waiting_to_be_checked_here_is_taken_by_the_one_confirmed_elsewhere(self):
         self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
         self.laptop.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
@@ -213,6 +225,14 @@ class TestLibraryFiles(PCs):
         self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
         self.desk.save_note("demo-match-0001", "a note")
         good = unpacked(write(self.desk.library(), key=KEY))
+
+        def without_names(body: dict) -> None:
+            at = body["columns"]["match_players"].index("player")
+            body["columns"]["match_players"].pop(at)
+            for match in body["match"].values():
+                for row in match.get("match_players", []):
+                    row.pop(at)
+
         breakages = {
             "a row the wrong length": lambda b: b["match"]["demo-match-0001"]["match_players"][0].pop(),
             "a value that's a list": lambda b: b["match"]["demo-match-0001"]["matches"][0].__setitem__(1, [1]),
@@ -220,6 +240,7 @@ class TestLibraryFiles(PCs):
             "no stamp": lambda b: b["note"]["demo-match-0001"].pop("stamp"),
             "a javascript link": lambda b: b["note"]["demo-match-0001"].__setitem__("vod", "javascript:alert(1)"),
             "no columns": lambda b: b.pop("columns"),
+            "no players' names": without_names,  # what copies of a match are ranked by
             "a goal that isn't a number": lambda b: b.__setitem__(
                 "goals", {"kanto": {"stamp": "x", "removed": False, "goals": {"kd": "1"}}}),
             "a link to names other than its own": lambda b: b.__setitem__(
