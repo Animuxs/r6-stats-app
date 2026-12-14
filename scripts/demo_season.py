@@ -145,6 +145,7 @@ def _match(rng: random.Random, index: int) -> tuple[str, dict[str, Any]]:
         "final_score": score,
         "recording_player": YOU,
         "played_at": f"{played:%Y-%m-%d %H:%M:%S}",
+        "regulation": 12,  # first to 7: overtime after 12 rounds
         "players": [{"name": n, "team": 0 if n in ROSTER else 1,
                      "operator_history": [r["operators"][n] for r in rounds]} for n in rosters[0] + rosters[1]],
         "rounds": rounds,

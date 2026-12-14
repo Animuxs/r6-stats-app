@@ -57,7 +57,9 @@ def _team_stats(summary: dict, key: str) -> None:
                "**Got back to even** counts those rounds where both teams later had the same number alive, won or "
                "not; **won the round anyway** counts those it won. **After a lost round**: how often the team "
                "bounced back and won the very next round of the map. **First round**: the map's first round, from the "
-               "replays that have every round; **won the map** counts the maps won after it.")
+               "replays that have every round; **won the map** counts the maps won after it. **Overtime**: the "
+               "maps that went past their regulation rounds (6 in Ranked, 12 when it's first to 7), from the replays "
+               "that say how many.")
     if s["maps_without_rounds"]:
         st.caption(f"{s['maps_without_rounds']} of these maps were read by an earlier version and their replays are "
                    "gone, so their rounds aren't in the round numbers.")

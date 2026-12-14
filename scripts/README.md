@@ -207,6 +207,10 @@ Dashboard:
     - **first round**: how often the team wins the map's first round, and how
       often it goes on to win the map after winning it and after losing it
       (from the replays that have every round of the map);
+    - **overtime**: how often the team won the maps that went past their
+      regulation rounds (6 in Ranked, 12 when it's first to 7), and their
+      overtime rounds, from the replays that say how many. Matches added by an
+      earlier version count theirs with **Count** on **Match History**;
     - **man down**: how often the team went two or more players down, and of
       those rounds, how often it got back to even numbers (win or lose) and
       how often it won;
@@ -304,10 +308,11 @@ It understands:
   round"), an evening's numbers ("how did Typhoon do last night"), summaries
   ("how am I doing") and match lists ("my last 5 matches", "show my losses");
 - **round situations**: how your team does after planting, on retakes, man
-  down, after the opening duel, in the round after a won or lost one and in
-  the first round ("our retake %", "post-plant win rate", "do we bounce back
-  after losing a round?", "how do we do after losing the first round?"),
-  on a map or side or over your last N matches.
+  down, after the opening duel (the 4v5 or 5v4 it leaves), in the round after
+  a won or lost one, in the first round and in overtime ("our retake %",
+  "post-plant win rate", "do we bounce back after losing a round?", "how do
+  we do after losing the first round?", "how often do we win a 4v5?", "our
+  overtime record"), on a map or side or over your last N matches.
 
 It always says how it read the question, and when it guesses (a misspelled
 name, or a name that's both a player and an operator) it says so. It works with

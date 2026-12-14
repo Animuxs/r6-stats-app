@@ -2,9 +2,10 @@
 older_matches.py
 ================
 What the matches added by an earlier version lack, which their replays read again give: their rounds' opening duels
-(data version 5) and their players' clutch attempts (6). StatsDB.to_fill lists them and StatsDB.fill_in counts one;
-this counts them all in one click wherever that's offered: Match History for every one, Team Analytics for the ones
-its opening duel numbers leave out. Nothing else about a match changes: its players and numbers stay as confirmed.
+(data version 5), their players' clutch attempts (6) and their rounds before overtime (7). StatsDB.to_fill lists them
+and StatsDB.fill_in counts one; this counts them all in one click wherever that's offered: Match History for every
+one, Team Analytics for the ones its opening duel numbers leave out. Nothing else about a match changes: its players
+and numbers stay as confirmed.
 """
 
 from __future__ import annotations
@@ -16,12 +17,14 @@ from session import Session
 from sources import match_label
 
 # what each of StatsDB.to_fill's flags says a match lacks
-LACKS = {"openings": "opening duels", "clutch_attempts": "clutch attempts"}
+LACKS = {"openings": "opening duels", "clutch_attempts": "clutch attempts", "overtime": "overtime rounds"}
 
 
 def lacking(rows: list[dict]) -> str:
-    """What these matches (StatsDB.to_fill's rows) lack between them: "opening duels and clutch attempts"."""
-    return " and ".join(what for key, what in LACKS.items() if any(r[key] for r in rows))
+    """What these matches (StatsDB.to_fill's rows) lack between them: "opening duels, clutch attempts and overtime
+    rounds"."""
+    said = [what for key, what in LACKS.items() if any(r[key] for r in rows)]
+    return ", ".join(said[:-1]) + " and " + said[-1] if len(said) > 1 else "".join(said)
 
 
 def _open_here(rows: list[dict]) -> list[dict]:

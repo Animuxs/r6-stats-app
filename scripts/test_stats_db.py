@@ -115,12 +115,54 @@ class TestImport(unittest.TestCase):
             self.assertEqual(normalize_from_r6_dissect({"rounds": [rnd]})["match_type"], shown, raw)
 
     def test_a_database_from_an_earlier_version_still_takes_matches(self):
-        self.db._conn.executescript(  # an earlier schema: a matches column since dropped
-            "DROP TABLE matches; CREATE TABLE matches (match_id TEXT PRIMARY KEY, source TEXT NOT NULL, "
-            "files INTEGER NOT NULL, played_at TEXT, map TEXT, mode TEXT, match_type TEXT, team0 TEXT, team1 TEXT, "
-            "score0 INTEGER, score1 INTEGER, rounds INTEGER NOT NULL, recorder TEXT, imported_at TEXT NOT NULL);")
-        self.assertEqual(self.db.import_match("demo", SAMPLE_MATCH), SAMPLE_MATCH["match_id"])
-        self.assertEqual(self.db.summary()["matches"], 1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stats.db"
+            with StatsDB(path) as db:
+                db._conn.executescript(  # an earlier schema: a matches column since dropped, and none added since
+                    "DROP TABLE matches; CREATE TABLE matches (match_id TEXT PRIMARY KEY, source TEXT NOT NULL, "
+                    "files INTEGER NOT NULL, played_at TEXT, map TEXT, mode TEXT, match_type TEXT, team0 TEXT, "
+                    "team1 TEXT, score0 INTEGER, score1 INTEGER, rounds INTEGER NOT NULL, recorder TEXT, "
+                    "imported_at TEXT NOT NULL); UPDATE stats_meta SET value = '6' WHERE key = 'data';")
+            with StatsDB(path) as db:
+                self.assertEqual(db.import_match("demo", SAMPLE_MATCH), SAMPLE_MATCH["match_id"])
+                self.assertEqual(db.summary()["matches"], 1)
+
+    def test_regulation_rounds_from_the_replay(self):
+        """How many rounds come before overtime, as the replay says (roundsPerMatch), or None when it doesn't."""
+        for said, kept in ((12, 12), (6, 6), (None, None), (0, None), (-1, None), (True, None), ("12", None)):
+            rnd = raw_round(0, 0, 0, [], {})
+            if said is not None:
+                rnd["roundsPerMatch"] = said
+            self.assertEqual(normalize_from_r6_dissect({"rounds": [rnd]})["regulation"], kept, said)
+        self.db.import_match("Match-0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0", regulation=12))
+        self.db.import_match("Match-1", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m1"))  # the replay doesn't say
+        self.assertEqual({r["match_id"]: r["regulation"] for r in self.db.query("SELECT * FROM matches")},
+                         {"m0": 12, "m1": 0})
+        self.assertEqual(self.db.to_fill(), [])  # known, or known not to be said
+
+    def test_a_database_from_before_overtime_was_counted(self):
+        """Its matches have no regulation rounds (NULL), and to_fill lists them until fill_in counts each from its
+        replay read again, touching nothing else."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stats.db"
+            with StatsDB(path) as db:
+                db.import_match("Match-0", dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0"), files=1)
+                db._conn.executescript(  # as data version 6 left it
+                    "ALTER TABLE matches DROP COLUMN regulation; UPDATE stats_meta SET value = '6' WHERE key = 'data';")
+            for _ in range(2):  # the column is added once
+                with StatsDB(path) as db:
+                    self.assertEqual(db.query("SELECT regulation FROM matches"), [{"regulation": None}])
+                    self.assertEqual([(r["match_id"], r["openings"], r["clutch_attempts"], r["overtime"])
+                                      for r in db.to_fill()], [("m0", 0, 0, 1)])
+            with StatsDB(path) as db:
+                before = {t: db.query(f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in ("match_players", "round_players",
+                                                                                       "team_rounds")}
+                replay = dict(copy.deepcopy(SAMPLE_MATCH), match_id="m0", regulation=12)
+                self.assertEqual(db.fill_in("m0", dict(replay, match_id="m1")), 0)  # not it
+                self.assertEqual(db.fill_in("m0", replay), 1)  # only the match had something to count
+                self.assertEqual((db.to_fill(), db.fill_in("m0", replay)), ([], 0))  # once
+                self.assertEqual(db.query("SELECT regulation FROM matches"), [{"regulation": 12}])
+                self.assertEqual({t: db.query(f"SELECT * FROM {t} ORDER BY 1, 2, 3") for t in before}, before)
 
     def test_team_rounds(self):
         a, b = ["a1", "a2", "a3", "a4", "a5"], ["b1", "b2", "b3", "b4", "b5"]

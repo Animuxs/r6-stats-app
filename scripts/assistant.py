@@ -37,17 +37,19 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
+from collections.abc import Callable
 from typing import Any
 
 import assistant_knowledge as kb
 import assistant_tasks
 import chart_engine
-from ask_engine import (_MONTH, _SITUATION, METRIC_WORDS, METRICS, TIME_DIMS, Answer, Query, Vocab, _aggregate,
-                        _clean, _find_metrics, _norm, ask, fmt, fold, interpret, my_team, named_team, operator_table,
-                        rate, suggestions, team_report, team_summary)
+from ask_engine import (_MONTH, _SITUATION, METRIC_WORDS, METRICS, TIME_DIMS, Answer, Query, Vocab, _aggregate, _and,
+                        _clean, _find_metrics, _norm, _plural, ask, fmt, fold, interpret, my_team, named_team,
+                        operator_table, rate, suggestions, team_report, team_summary)
 import recap
 import scouting
 from map_pool import map_pool, veto_hint
+from matchday_data import MatchdayWorkspace, fixture_when, head_to_head
 from menu import TITLES
 from metrics_engine import round_eps
 import player_profile
@@ -125,6 +127,7 @@ _BAN = re.compile(r"\b(ban|bans|banning|veto|vetoes|vetoing|avoid|dodge|pick|pic
 _BAN_LOOSE = re.compile(r"\b(ban|veto|pick) (suggestions?|advice|ideas?)\b|\bwhat (should|do) (we|i) (ban|pick|veto)\b")
 _NOT_MAPS = re.compile(r"\b(on (attack|defen[cs]e)|attack|defen[cs]e|operators?|ops?|as)\b")
 _TIME_OF_DAY = re.compile(r"\b(morning|afternoon|evening|night|late|what time|time of day|which day|what day|"
+                          r"(by|per|each|what|which) hour|hour by hour|hours? of the day|"
                           r"weekdays?|weekends?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|"
                           r"sundays?|day of the week|when (do|did) (i|we) play (best|better|worst|worse))\b")
 _CONSISTENT = re.compile(r"\b(consistent|consistency|inconsistent|steady|streaky|up and down|reliable|variance|"
@@ -135,6 +138,9 @@ _IMPROVING = re.compile(r"\b(improv\w* the most|most improved|who\W*s improving|
 _DECLINE = re.compile(r"\b(worse|slump|slumping|cold streak|falling off|fallen off|dropping off|declin\w*|slipping)\b")
 _BENCH = re.compile(r"\b(bench|benched|sit out|sits out|weakest link|liability|dead weight|"
                     r"holding (us|me|the team) back|worst (player|teammate) on (my|our|the) team)\b")
+# "what should our lineup be?", "who should start?" (not "who should I play with": a duo)
+_LINEUP = re.compile(r"\b(line ?ups?|starting (five|5|lineup|roster)|(best|strongest) (five|5|stack|squad|roster)|"
+                     r"who should (start|play)( for us| next| tonight)?$)")
 _LAST_RESULT = re.compile(r"\b(did (we|i) (win|lose|won|lost)( (our|my|the) last| last)|"
                           r"how did (our|my|the) last (match|game) go|result of (our|my|the) last (match|game)|"
                           r"^how was (the|our|my|that) (last )?(match|game)$|"
@@ -660,29 +666,61 @@ def _round_best(question: str, db: StatsDB, vocab: Vocab, q: Query | None) -> Re
                  suggestions=["How many aces do I have?", "My most kills in a match"])
 
 
-def _bench(db: StatsDB, vocab: Vocab) -> Reply:
-    """"Who should I bench?": your side's players by EPS, lowest first, with the numbers behind it."""
-    if not vocab.me:
-        return Reply("I need to know which player is you first: add a match you recorded.", "stats", answered=False)
+def _side_players(db: StatsDB, vocab: Vocab) -> list[dict]:
+    """Your side's players with two matches or more: name, matches, EPS, K/D and KOST, lowest EPS first."""
     rows = db.query(
-        f"""SELECT MAX(t.player) AS player, {METRICS['matches'].match_sql} AS matches, {METRICS['eps'].match_sql} AS eps,
+        f"""SELECT t.player_key AS key, MAX(t.player) AS player, {METRICS['matches'].match_sql} AS matches,
+                   {METRICS['eps'].match_sql} AS eps,
                    {METRICS['kd'].match_sql} AS kd, {METRICS['kost'].match_sql} AS kost
             FROM match_players t JOIN matches m ON m.match_id = t.match_id
             WHERE EXISTS (SELECT 1 FROM match_players s WHERE s.match_id = t.match_id AND s.player_key = ?
                           AND s.team = t.team)
             GROUP BY t.player_key HAVING COUNT(*) >= 2""", [vocab.me])
-    rows = [r for r in rows if r["eps"] is not None]
+    return sorted((r for r in rows if r["eps"] is not None), key=lambda r: r["eps"])
+
+
+def _side_table(rows: list[dict]) -> list[dict]:
+    return [{"Player": r["player"], "Matches": r["matches"], "EPS": round_eps(r["eps"]), "K/D": round(r["kd"], 2),
+             "KOST": f"{r['kost']:.0f}%"} for r in rows]
+
+
+_YOU_FIRST = "I need to know which player is you first: add a match you recorded."
+
+
+def _bench(db: StatsDB, vocab: Vocab) -> Reply:
+    """"Who should I bench?": your side's players by EPS, lowest first, with the numbers behind it."""
+    if not vocab.me:
+        return Reply(_YOU_FIRST, "stats", answered=False)
+    rows = _side_players(db, vocab)
     if len(rows) < 2:
         return Reply("I need at least two of your side's players with two matches each to compare.", "stats")
-    rows.sort(key=lambda r: r["eps"])
-    table = [{"Player": r["player"], "Matches": r["matches"], "EPS": round_eps(r["eps"]), "K/D": round(r["kd"], 2),
-              "KOST": f"{r['kost']:.0f}%"} for r in rows]
+    table = _side_table(rows)
     low = table[0]
     average = round_eps(sum(r["eps"] * r["matches"] for r in rows) / sum(r["matches"] for r in rows))
     return Reply(f"On the numbers, **{low['Player']}** has had the lowest EPS on your side: {low['EPS']} over "
                  f"{low['Matches']} matches (your side's average is {average}). One number isn't the whole story: "
                  f"role, KOST and trades matter too.", "stats", rows=table, columns=list(table[0]),
                  suggestions=[f"Analyze {low['Player']}", f"Is {low['Player']} improving?"], subject=low["Player"])
+
+
+def _lineup(db: StatsDB, vocab: Vocab) -> Reply:
+    """"What should our lineup be?": your side's five best by EPS, and who that leaves out."""
+    if not vocab.me:
+        return Reply(_YOU_FIRST, "stats", answered=False)
+    rows = _side_players(db, vocab)[::-1]  # best first
+    if len(rows) < 5:
+        return Reply(f"Only {_plural(len(rows), 'player')} on your side {'has' if len(rows) == 1 else 'have'} two "
+                     "matches or more, so there aren't five to pick from yet.", "stats",
+                     rows=_side_table(rows), columns=list(_side_table(rows)[0]) if rows else [])
+    table = _side_table(rows)
+    names = ["you" if r["key"] == vocab.me else r["player"] for r in rows]
+    five, out = names[:5], names[5:]
+    text = f"On the numbers, your strongest five by EPS: **{_and(five, 4)}**."
+    if out:
+        text += f" That leaves out {_and(out)}."
+    text += " Roles, maps and who plays well together matter too: Build a team on Team Analytics to compare lineups."
+    return Reply(text, "stats", rows=table, columns=list(table[0]), links=[("teams", "Build a team")],
+                 suggestions=["Who do I win most with?", "Who should I bench?"])
 
 
 def _duos(question: str, db: StatsDB, vocab: Vocab) -> Reply:
@@ -773,14 +811,23 @@ _PARTS_OF_DAY = [("Morning", 5, 12), ("Afternoon", 12, 17), ("Evening", 17, 22),
 _WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 
+def _hour(hour: int) -> str:
+    """An hour as the app shows times: 21 -> "9 PM", 0 -> "12 AM"."""
+    return f"{hour % 12 or 12} {'AM' if hour < 12 else 'PM'}"
+
+
+_HOURS = [_hour((h + 5) % 24) for h in range(24)]  # in the order they're played: 5 AM to past midnight
+
+
 def _when_best(question: str, db: StatsDB, vocab: Vocab) -> Reply:
-    """How a player does by time of day, or by day of the week."""
+    """How a player does by time of day, by the hour ("my K/D by hour"), or by day of the week."""
     key = _subject_key(question, vocab)
     if not key:
         return Reply("Name a player and I'll see when they play best.", "stats", answered=False)
     text = _norm(question)
     by_day = bool(re.search(r"\b(which day|what day|weekdays?|weekends?|\w+days|day of the week)\b", text)) and \
         not re.search(r"\b(time of day|morning|afternoon|evening|night)\b", text)
+    by_hour = not by_day and bool(re.search(r"\bhours?\b", text))
     groups: dict[str, list[dict[str, Any]]] = {}
     for m in _per_match(db, key):
         try:
@@ -789,12 +836,14 @@ def _when_best(question: str, db: StatsDB, vocab: Vocab) -> Reply:
             continue
         if by_day:
             label = _WEEKDAYS[(when.weekday() + 1) % 7]
+        elif by_hour:
+            label = _hour(when.hour)
         else:
             hour = when.hour if when.hour >= 5 else when.hour + 24
             label = next(name for name, start, end in _PARTS_OF_DAY if start <= hour < end)
         groups.setdefault(label, []).append(m)
     rows, scores = [], {}
-    for label in (_WEEKDAYS if by_day else [p[0] for p in _PARTS_OF_DAY]):
+    for label in (_WEEKDAYS if by_day else _HOURS if by_hour else [p[0] for p in _PARTS_OF_DAY]):
         ms = groups.get(label)
         if not ms:
             continue
@@ -810,7 +859,8 @@ def _when_best(question: str, db: StatsDB, vocab: Vocab) -> Reply:
     fair = [r for r in rows if r["Matches"] >= 2] or rows
     worst = bool(re.search(r"\b(worst|worse)\b", text)) and len(fair) > 1  # "when do I play worst?"
     best = (min if worst else max)(fair, key=lambda r: scores[r["When"]])
-    text = (f"{who} {'play' if who == 'You' else 'plays'} {'worst' if worst else 'best'} {'on' if by_day else 'in the'} "
+    text = (f"{who} {'play' if who == 'You' else 'plays'} {'worst' if worst else 'best'} "
+            f"{'on' if by_day else 'at' if by_hour else 'in the'} "
             f"**{best['When'] + ('s' if by_day else '')}**: EPS {best['EPS']}, K/D {best['K/D']} over {best['Matches']} "
             f"match{'es' if best['Matches'] != 1 else ''}.")
     if len(fair) < 2:
@@ -999,9 +1049,9 @@ class Asked:
     is worked out when a handler first needs it, so "hi" never opens the stats or reads the question."""
 
     def __init__(self, question: str, db: StatsDB, vocab: Vocab | None, now: datetime | None, page: str | None,
-                 here: str | None = None):
+                 here: str | None = None, fixtures: Callable[[], list[dict]] | None = None):
         self.db, self.now, self.page, self.here = db, now, page, here  # here: the Dashboard's match, if it's open
-        self._vocab = vocab
+        self._vocab, self._fixtures = vocab, fixtures  # fixtures: reads Match day's, only once a question needs them
         self.rephrase(question)
 
     def rephrase(self, question: str) -> None:
@@ -1014,6 +1064,16 @@ class Asked:
     @cached_property
     def matches(self) -> int:
         return self.db.summary()["matches"]
+
+    @cached_property
+    def fixtures(self) -> list[dict] | None:
+        """Match day's matches to come, soonest first; None where they can't be read (Ask, a team board)."""
+        if self._fixtures is None:
+            return None
+        try:
+            return MatchdayWorkspace(self._fixtures()).upcoming((self.now or datetime.now()).date())
+        except (OSError, ValueError):  # a saved schedule that can't be read, or a team's it can't reach
+            return None
 
     @cached_property
     def vocab(self) -> Vocab | None:
@@ -1107,10 +1167,30 @@ def _on_open_page(a: Asked) -> Reply | None:
         return reply
 
 
+def _schedule(a: Asked) -> Reply | None:
+    """The next match from Match day's fixtures, your record against that team, and what's after it."""
+    fixtures = a.fixtures
+    if fixtures is None:
+        return None
+    if not fixtures:
+        return Reply("There's no match coming up on Match day. Add your next one there and I'll tell you when it is.",
+                     "guide", links=[("matchday", "Match day")])
+    first = fixtures[0]
+    kind = f" ({first['kind']})" if first.get("kind") else ""
+    text = f"Your next match: **{first['opponent']}**, {fixture_when(first)}{kind}."
+    if a.matches and (record := head_to_head(a.db, first["opponent"])):
+        text += f" {record}."
+    if later := [f"{f['opponent']} ({fixture_when(f, zone=False)})" for f in fixtures[1:]]:
+        text += f" After that: {_and(later)}."
+    rows = [{"Opponent": f["opponent"], "When": fixture_when(f), "Type": f.get("kind", "")} for f in fixtures[:10]]
+    return Reply(text, "guide", rows=rows, columns=["Opponent", "When", "Type"], links=[("matchday", "Match day")],
+                 suggestions=[f"Scout {first['opponent']}"])
+
+
 def _on_schedule(a: Asked) -> Reply | None:
-    """Match day has the schedule; the stats don't."""
+    """Match day's schedule, where the chat can read it; else where to find it (the stats don't have it)."""
     if _SCHEDULE.search(a.text):
-        return _topic_reply(kb.topic("matchday"), a.question)
+        return _schedule(a) or _topic_reply(kb.topic("matchday"), a.question)
 
 
 def _on_define(a: Asked) -> Reply | None:
@@ -1129,15 +1209,111 @@ def _on_recap(a: Asked) -> Reply | None:
         return _session_recap(a.db, a.vocab)
 
 
+# "who's on my team?", "how many players are tracked?" (not "how many players have an ace": a stat's count)
+_ROSTER = re.compile(r"\bhow many (players|people|teammates|accounts)\b|"
+                     r"\bwho('?s| is| are)? (on|in) (my|our) (team|roster|squad|stats)\b|\bwho are my teammates\b|"
+                     r"\bwho (do|did|have) (i|we) (play|played) with\b(?! (the )?(most|best|least))|"
+                     r"\b(list|show)( me)? (all |the |my )?(players|teammates)\b")
+# "which maps haven't we played?": the maps played are known, but not the season's map pool
+_UNPLAYED = re.compile(r"\b(which|what) maps? (have|did) (we|i) (not|never) played?\b|"
+                       r"\b(which|what) maps? (haven'?t|didn'?t) (we|i) played?\b|"
+                       r"\bmaps? (we|i)( have|'?ve)? (never|not) played?\b|\bmaps? (we|i) (haven'?t|didn'?t) played?\b|"
+                       r"\bunplayed maps?\b|\bmaps? (we|i)( still)? (need|have) to play\b")
+# "who kills me the most?", "how many times has Kanto killed me?": who killed whom isn't kept across matches
+# (not "who killed the most": the most kills; nor "how many times have I killed 3 in a round")
+_KILLED_BY = re.compile(r"\bwho (kills|killed|has killed|frags|fragged) (me|us) (the )?most\b|"
+                        r"\bwho do (i|we) kill (the )?most\b|\b(my|our) (nemesis|arch ?enemy)\b|"
+                        r"\bhow (many times|often) (has|did|have|does|do) (\w+ ){1,3}(killed|kill|fragged|frag) "
+                        r"(me|us)\b")
+
+
+def _roster(a: Asked) -> Reply:
+    """The players in the stats: you, the teammates you've played with (most matches first) and how many others."""
+    vocab = a.vocab
+    if not vocab.me:
+        names = sorted(vocab.players.values(), key=str.casefold)
+        return Reply(f"Your stats have {_plural(len(names), 'player')}: {_and(names)}. Set which one is you on "
+                     "Player Analytics to see your teammates.", "stats", links=[("players", "Player Analytics")])
+    rows = a.db.query(
+        """SELECT o.player_key AS key, COUNT(DISTINCT o.match_id) AS matches FROM match_players me
+           JOIN match_players o ON o.match_id = me.match_id AND o.team = me.team AND o.player_key != me.player_key
+           WHERE me.player_key = ? GROUP BY o.player_key ORDER BY matches DESC, o.player_key""", [vocab.me])
+    others = len(vocab.players) - 1 - len(rows)
+    table = [{"Teammate": _name(vocab, r["key"]), "Matches together": r["matches"]} for r in rows]
+    who = ["you", _plural(len(rows), "teammate")] + ([_plural(others, "opponent")] if others > 0 else [])
+    text = f"Your stats have {_plural(len(vocab.players), 'player')}: {_and(who)}."
+    if table:
+        most = table[0]
+        text += f" You've played most with **{most['Teammate']}** ({_plural(most['Matches together'], 'match')})."
+    if vocab.rosters:
+        teams = [f"{team} ({_plural(len(keys), 'player')})" for team, keys in sorted(vocab.rosters.items())]
+        text += f" Teams you've built: {_and(teams)}."
+    return Reply(text, "stats", rows=table[:20], columns=["Teammate", "Matches together"] if table else [],
+                 links=[("teams", "Build a team on Team Analytics")], suggestions=["Who do I win most with?"])
+
+
+def _unplayed_maps(a: Asked) -> Reply:
+    """The maps played, fewest first: which aren't played at all depends on the season's map pool, which the stats
+    don't have."""
+    kind, key = a.who
+    whose = key if kind == "player" else a.vocab.me
+    played = a.db.query(
+        "SELECT m.map AS map, COUNT(DISTINCT m.match_id) AS matches FROM matches m"
+        + (" JOIN match_players t ON t.match_id = m.match_id AND t.player_key = ?" if whose else "")
+        + " WHERE m.map IS NOT NULL AND m.map != '' GROUP BY m.map ORDER BY matches, m.map", [whose] if whose else [])
+    if not played:
+        return Reply("None of your matches has its map yet, so I can't tell which maps you've played.", "stats",
+                     answered=False)
+    least = [r for r in played if r["matches"] == played[0]["matches"]]
+    text = (f"I don't know this season's map pool, so I can't name the maps you haven't played. You've played "
+            f"{_plural(len(played), 'map')}; the least played: {_and([r['map'] for r in least[:5]])} "
+            f"({_plural(played[0]['matches'], 'match')}{' each' if len(least) > 1 else ''}).")
+    return Reply(text, "stats", rows=[{"Map": r["map"], "Matches": r["matches"]} for r in played],
+                 columns=["Map", "Matches"], links=[("teams", "Map pool on Team Analytics")],
+                 suggestions=["What's my best map?", "What should we ban?"])
+
+
+def _killed_by() -> Reply:
+    return Reply("Your stats keep how many kills each player gets, not who they killed, so I can't count who kills "
+                 "whom across matches. For one match, the Dashboard's **Matchups** shows the kills each way between "
+                 "every two players.", "stats", answered=False, links=[("dashboard", "Matchups on the Dashboard")],
+                 suggestions=["Who has the most kills?", "Compare me and my best teammate"])
+
+
+def _on_roster(a: Asked) -> Reply | None:
+    if a.matches and _ROSTER.search(a.text) and not a.clean_metrics and not (
+            a.q and (a.q.operators or a.q.maps or a.q.conditions)):  # "how many players have played Ash?"
+        return _roster(a)
+
+
+def _on_unplayed_maps(a: Asked) -> Reply | None:
+    if a.matches and _UNPLAYED.search(a.text):
+        return _unplayed_maps(a)
+
+
+def _on_killed_by(a: Asked) -> Reply | None:
+    if a.matches and _KILLED_BY.search(a.text):
+        return _killed_by()
+
+
 _SPECIFIC = 14  # a guide's phrase this long ("add my teammates") is about the app even beside a stat's words
 
 
+# "how do we do in game days?", "how did Kanto play on Bank?": how someone does, a stat, not how to use the app
+# ("how do I play Ash?" asks for advice: the game guide's)
+_HOW_THEY_DO = re.compile(r"\bhow (did|does|has|have) (we|i|you|they|he|she|my team|our team|\w+) (do|done|play|played|"
+                          r"perform|performed|fare|fared|go|been doing|been playing)\b|"
+                          r"\bhow do (we|i|they|my team|our team) (do|perform|fare)\b|"
+                          r"\bhow (are|is|am) (we|i|they|my team|our team|\w+) (doing|playing|performing)\b")
+
+
 def _on_app_guide(a: Asked) -> Reply | None:
-    """The app: "how do I add my matches?" (but "how many kills do I have" is a stat)."""
+    """The app: "how do I add my matches?" (but "how many kills do I have" and "how do we do in scrims" are stats)."""
     if (topic := kb.guide(a.question)) and (
             topic.key in ("about", "privacy") or kb.takes_it_away(a.question)
             or kb._score(topic, kb._norm(a.question)) >= _SPECIFIC
-            or not (a.stats_kind and (a.clean_metrics or a.q.kind in ("rank", "compare", "count")))):
+            or not ((a.stats_kind and (a.clean_metrics or a.q.kind in ("rank", "compare", "count")))
+                    or (a.matches and _HOW_THEY_DO.search(kb._norm(a.question))))):
         return _topic_reply(topic, a.question)
 
 
@@ -1206,6 +1382,11 @@ def _on_situation(a: Asked) -> Reply | None:
 def _on_bench(a: Asked) -> Reply | None:
     if _BENCH.search(a.text):
         return _bench(a.db, a.vocab)
+
+
+def _on_lineup(a: Asked) -> Reply | None:
+    if a.matches and _LINEUP.search(a.text) and not _HOW_TO.search(a.text):
+        return _lineup(a.db, a.vocab)
 
 
 def _on_opponents(a: Asked) -> Reply | None:
@@ -1296,17 +1477,20 @@ def _ask_or_guess(a: Asked) -> Reply:
 HANDLERS = (
     _on_empty, _on_small_talk, _on_arithmetic, _on_task, _on_whats_new, _on_this_page, _rephrase_how_was,
     _on_open_page, _on_page_name, _on_schedule,
-    _on_define, _on_recap, _on_app_guide, _on_nothing_yet, _on_chart, _on_scout, _on_goals, _on_analysis,
-    _on_streak, _on_situation, _on_bench, _on_opponents, _on_round_best, _on_last_played, _on_first_played,
+    _on_define, _on_recap, _on_roster, _on_unplayed_maps, _on_killed_by, _on_app_guide, _on_nothing_yet, _on_chart,
+    _on_scout, _on_goals, _on_analysis,
+    _on_streak, _on_situation, _on_bench, _on_lineup, _on_opponents, _on_round_best, _on_last_played, _on_first_played,
     _on_duo, _on_pick, _on_ban, _on_improving, _on_consistent, _on_time_of_day, _on_average, _on_game_guide,
 )
 
 
 def answer_anything(question: str, db: StatsDB, *, vocab: Vocab | None = None, now: datetime | None = None,
-                    page: str | None = None, here: str | None = None) -> Reply:
+                    page: str | None = None, here: str | None = None,
+                    fixtures: Callable[[], list[dict]] | None = None) -> Reply:
     """An answer to anything: the first of HANDLERS that answers, else the Ask engine or a best guess. here: the
-    match the Dashboard shows (for "this match"), if it's the page asked from."""
-    asked = Asked((question or "").strip(), db, vocab, now, page, here)
+    match the Dashboard shows (for "this match"), if it's the page asked from; fixtures: reads Match day's
+    fixtures, for "when's our next match?" (called only for that)."""
+    asked = Asked((question or "").strip(), db, vocab, now, page, here, fixtures)
     reply = next((r for handler in HANDLERS if (r := handler(asked)) is not None), None) or _ask_or_guess(asked)
     reply.question = asked.question
     return reply
@@ -1357,7 +1541,7 @@ class Conversation:
         self.state = state if state is not None else {}
 
     def reply(self, message: str, db: StatsDB, *, page: str | None = None, now: datetime | None = None,
-              here: str | None = None) -> Reply:
+              here: str | None = None, fixtures: Callable[[], list[dict]] | None = None) -> Reply:
         message = (message or "").strip()
         last = self.state.get("last_question")
         if last and _WHY.match(message):
@@ -1368,7 +1552,7 @@ class Conversation:
                          links=[("ask", "Open it on Ask")], question=message, resolved=last)
         vocab = Vocab.from_db(db) if db.summary()["matches"] else None
         resolved = self.resolve(message, vocab) if vocab else message
-        reply = answer_anything(resolved, db, vocab=vocab, now=now, page=page, here=here)
+        reply = answer_anything(resolved, db, vocab=vocab, now=now, page=page, here=here, fixtures=fixtures)
         if resolved != message:
             reply.question, reply.resolved = message, resolved
         if reply.kind in ("stats", "analysis") and reply.answered:

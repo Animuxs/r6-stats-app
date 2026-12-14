@@ -14,9 +14,9 @@ from unittest import mock
 import assistant_knowledge as kb
 import demo_season
 import player_profile
-from ask_engine import Vocab, ask, interpret
+from ask_engine import Vocab, ask, interpret, my_team, team_summary
 from assistant import Conversation, answer_anything
-from stats_db import StatsDB, nice_time
+from stats_db import StatsDB, nice_day, nice_time
 
 
 class TestEverydayQuestions(unittest.TestCase):
@@ -121,6 +121,205 @@ class TestEverydayQuestions(unittest.TestCase):
         reply = self.answer(f"my best round on {best['map']} as {best['operator']} in {month}")
         self.assertTrue(reply.startswith(f"Your most kills in a round: **{best['kills']}**"), reply)
         self.assertIn(f"on {best['map']} as {best['operator']}", reply)
+
+    def test_3k_and_4k_rounds(self):  # was: EPS, and "you played 12 matches"
+        threes = self.db.query("SELECT player_key, SUM(kills = 3) AS n FROM round_players GROUP BY player_key "
+                               "ORDER BY n DESC LIMIT 1")[0]
+        answer = ask("who has the most 3ks?", self.db, vocab=self.vocab)
+        self.assertEqual(answer.query.metrics, ["triples"])
+        self.assertIn(f"the most 3K rounds: {threes['n']}", answer.headline)
+        fours = self.db.query("SELECT SUM(kills = 4) AS n FROM round_players WHERE player_key = ?",
+                              [self.vocab.me])[0]["n"]
+        answer = ask("how many 4ks do I have?", self.db, vocab=self.vocab)
+        self.assertEqual((answer.query.kind, answer.query.metrics), ("count", ["quads"]))
+        self.assertTrue(answer.headline.startswith(f"You have {fours} 4K round"), answer.headline)
+        self.assertEqual(ask("my triple kills", self.db, vocab=self.vocab).query.metrics, ["triples"])
+
+    def test_after_planting_is_the_post_plant(self):  # was: "once we've planted" not read
+        post_plant = self.answer("how often do we win after planting?")
+        self.assertTrue(post_plant.startswith("After planting,"), post_plant)
+        self.assertEqual(self.answer("how often do we win once we've planted?"), post_plant)
+
+    def test_how_often_first_kill_is_the_opening_duel(self):  # was: the number of entry kills
+        self.assertEqual(ask("how often do I get the first kill?", self.db, vocab=self.vocab).query.metrics,
+                         ["entry_rate"])
+        self.assertEqual(ask("what % of my rounds do I get first blood?", self.db, vocab=self.vocab).query.metrics,
+                         ["entry_rate"])
+        self.assertEqual(ask("how many first kills do I have?", self.db, vocab=self.vocab).query.metrics,
+                         ["entry_kills"])
+        team = self.answer("what percentage of rounds do we get the first kill?")
+        self.assertIn("won the opening duel in", team)
+
+    def test_how_do_we_do_in_game_days_is_stats(self):  # was: how to set a match's type
+        reply = answer_anything("how do we do in game day matches?", self.db)
+        self.assertEqual(reply.kind, "stats")
+        self.assertIn("in game day matches", reply.text)
+        self.assertEqual(answer_anything("how do I add my matches?", self.db).kind, "guide")
+
+    def test_wins_vs_losses_side_by_side(self):  # was: only the wins
+        answer = ask("what's my k/d in wins vs losses?", self.db, vocab=self.vocab)
+        self.assertEqual(answer.query.group, "result")
+        self.assertRegex(answer.headline, r"^Your K/D: \d\.\d\d in wins and \d\.\d\d in losses\.$")
+        team = ask("how do we play in wins compared to losses?", self.db, vocab=self.vocab)  # was: a crash
+        self.assertIsNone(team.query.stage)
+        self.assertTrue(team.headline.startswith("Your team's K/D: "), team.headline)
+        self.assertIn("in losses", ask("our kost when we win vs when we lose", self.db, vocab=self.vocab).headline)
+        self.assertIsNone(ask("how many wins and losses do I have?", self.db, vocab=self.vocab).query.group)
+        self.assertEqual(ask("my kd in wins", self.db, vocab=self.vocab).query.won, 1)
+
+    def test_a_play_in_is_named_as_one(self):  # was: "how do we play in wins" read as the play-ins
+        for question in ("how did we do in the play-in?", "our kd in the play ins", "play-in stage kd"):
+            self.assertEqual(interpret(question, self.vocab).stage, "Play-ins", question)
+        self.assertIsNone(interpret("how do we play in scrims?", self.vocab).stage)
+
+    def test_best_defense_site(self):  # was: a summary of defense
+        answer = ask("what's our best defense site?", self.db, vocab=self.vocab)
+        self.assertEqual((answer.query.group, answer.query.side), ("site", "defense"))
+
+    def test_whos_on_my_team(self):  # was: who has the best EPS
+        players = len(self.vocab.players)
+        for question in ("how many players are tracked?", "who's on my team?", "who are my teammates?"):
+            reply = answer_anything(question, self.db)
+            self.assertTrue(reply.text.startswith(f"Your stats have {players} players: you and "), question)
+            self.assertEqual(reply.columns, ["Teammate", "Matches together"], question)
+        for question in ("how many players have an ace?", "how many players have played Ash?"):  # a stat counted
+            self.assertNotIn("Your stats have", self.answer(question), question)
+
+    def test_maps_not_played_says_why(self):  # was: your best map
+        reply = answer_anything("which maps haven't we played?", self.db)
+        self.assertIn("map pool", reply.text)
+        self.assertIn(f"You've played {len(self.vocab.maps)} maps", reply.text)
+        self.assertEqual(len(reply.rows), len(self.vocab.maps))
+
+    def test_killed_is_a_kill_and_got_killed_a_death(self):  # was: EPS, and the opponents' kills
+        for question, metric, theirs in (("who killed the most?", "kills", False),
+                                         ("how many times did I get killed?", "deaths", False),
+                                         ("how many times was I killed on Bank?", "deaths", False),
+                                         ("how many enemies did I kill?", "kills", False),
+                                         ("how many kills do the enemies have?", "kills", True)):
+            query = interpret(question, self.vocab)
+            self.assertEqual((query.metrics, query.who == "opponents"), ([metric], theirs), question)
+
+    def test_when_is_our_next_match(self):  # was: how Match day works
+        from matchday_data import demo_workspace
+
+        today = datetime(2026, 3, 2, 12)
+        fixtures = demo_workspace(today.date()).fixtures
+        reply = Conversation({}).reply("when's our next match?", self.db, now=today, fixtures=lambda: fixtures)
+        self.assertTrue(reply.text.startswith("Your next match: **Metro Tech**, Wed, Mar 04 · 19:00"), reply.text)
+        self.assertIn("After that: Northgate Esports", reply.text)
+        self.assertEqual([r["Opponent"] for r in reply.rows], ["Metro Tech", "Northgate Esports", "Harbor State"])
+        later = answer_anything("who do we play next?", self.db, now=today + timedelta(days=5), fixtures=lambda: fixtures)
+        self.assertTrue(later.text.startswith("Your next match: **Harbor State**"), later.text)  # the others are past
+        self.assertIn("no match coming up", answer_anything("what's our schedule?", self.db, fixtures=lambda: []).text)
+
+        def unreadable():
+            raise OSError("no team server")
+
+        for reader in (None, unreadable):  # Ask's Match day guide where the schedule can't be read
+            self.assertTrue(answer_anything("when do we play next?", self.db, fixtures=reader).text
+                            .startswith("**Match day**"))
+        read = mock.Mock(return_value=fixtures)
+        answer_anything("what's my K/D?", self.db, fixtures=read)
+        read.assert_not_called()  # only read for the schedule
+
+    def test_who_do_we_play_best_against_is_an_opponent(self):  # was: your team's best player
+        for question in ("who do we play best against?", "who do I play worst against?"):
+            self.assertEqual(ask(question, self.db, vocab=self.vocab).query.group, "opponent", question)
+        self.assertIn("win most with", self.answer("who do we play best with?"))
+
+    def test_who_killed_whom_isnt_kept(self):  # was: a K/D comparison
+        for question in ("how many times has Kanto killed me?", "who kills me the most?"):
+            reply = answer_anything(question, self.db)
+            self.assertFalse(reply.answered, question)
+            self.assertIn("**Matchups**", reply.text, question)
+            self.assertEqual(reply.links[0][0], "dashboard", question)
+        for question in ("who killed the most?", "how many times have I killed 3 in a round?"):  # the kills counted
+            self.assertNotIn("**Matchups**", self.answer(question), question)
+
+    def test_a_4v5_is_the_round_after_the_opening_duel(self):  # was: the matches won
+        players = self.vocab.rosters[my_team(self.vocab, self.db)]
+        s = team_summary(self.db, players, 3)
+        down, up = f"({s['first_death_won']} of {s['first_death']})", f"({s['first_blood_won']} of {s['first_blood']})"
+        for question in ("how many times did we win a 4v5?", "how often do we win 4v5s", "our 4 v 5 win rate"):
+            headline = ask(question, self.db, vocab=self.vocab).headline
+            self.assertTrue(headline.startswith("Down 4v5 after losing the opening duel, "), (question, headline))
+            self.assertLess(headline.index(down), headline.index(up), question)  # every match, not just those won
+        self.assertTrue(ask("how do we do in 5v4s?", self.db, vocab=self.vocab).headline.startswith("Up 5v4"))
+
+    def test_by_the_hour(self):  # was: your stats, every hour together
+        def hour(h):
+            return f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}"
+
+        played = sorted({int(m["played_at"][11:13]) for m in self.mine}, key=lambda h: (h - 5) % 24)
+        for question in ("my K/D by hour", "what hour do I play best?", "how do we do by hour"):
+            reply = answer_anything(question, self.db)
+            self.assertEqual([r["When"] for r in reply.rows], [hour(h) for h in played], question)
+            self.assertEqual(sum(r["Matches"] for r in reply.rows), len(self.mine), question)
+            self.assertIn(" best at **", reply.text, question)
+        self.assertIn(" best in the **", self.answer("what time of day do I play best?"))  # a part of the day
+
+    def test_how_to_set_a_lineup_is_the_guide(self):  # was: your stats
+        for question in ("how do I set a lineup?", "how do i set our lineup", "how do I set up a roster?"):
+            self.assertTrue(self.answer(question).startswith("**Team Analytics**"), question)
+        self.assertIn("strongest five", self.answer("what should our lineup be?"))  # the lineup itself
+
+    def test_a_ranking_in_wins_beside_losses(self):  # was: everyone over every match, and a note
+        answer = ask("who has the best K/D in wins vs losses?", self.db, vocab=self.vocab)
+        self.assertTrue(answer.query.by_result)
+        self.assertIsNone(answer.query.won)
+        self.assertEqual(answer.columns[:4], ["Player", "K/D", "K/D in wins", "K/D in losses"])
+        self.assertIn(". In wins: ", answer.headline)
+        mine = next(r for r in answer.rows if r["Player"] == self.vocab.players[self.vocab.me])
+        alone = ask("my K/D in wins vs losses", self.db, vocab=self.vocab).headline  # the same numbers, as yours
+        self.assertIn(f"{mine['K/D in wins']:.2f} in wins and {mine['K/D in losses']:.2f} in losses", alone)
+        best = max(answer.rows, key=lambda r: r["K/D in wins"])
+        self.assertIn(f"{best['K/D in wins']:.2f})", answer.headline.split("In wins: ")[1].split(";")[0])
+        # a win rate in wins is always 100%: by K/D; and a trend keeps its own grouping
+        rate = ask("who has the best win rate in wins vs losses?", self.db, vocab=self.vocab)
+        self.assertEqual(rate.query.metrics, ["kd"])
+        self.assertTrue(any("always 100%" in n for n in rate.notes))
+        self.assertEqual(ask("my best map in wins vs losses", self.db, vocab=self.vocab).query.metrics, ["kd"])
+        # ...but a round win rate in wins isn't: an operator's rounds won in the matches won, and in those lost
+        operators = ask("my best operator in wins vs losses", self.db, vocab=self.vocab)
+        self.assertEqual(operators.query.metrics[0], "win_rate")
+        self.assertEqual(operators.columns[1:4], ["Round win %", "Round win % in wins", "Round win % in losses"])
+        self.assertFalse(any("always 100%" in n for n in operators.notes))
+        trend = ask("my K/D over time in wins vs losses", self.db, vocab=self.vocab)
+        self.assertFalse(trend.query.by_result)
+        self.assertTrue(any("question of its own" in n for n in trend.notes))
+
+    def test_a_time_with_no_matches_says_when_the_nearest_were(self):  # was: none found, and nothing more
+        newest, oldest = self.mine[0]["played_at"], self.mine[-1]["played_at"]
+        later = datetime.strptime(newest[:10], "%Y-%m-%d") + timedelta(days=60)
+        for question in ("how did I do last week?", "how many kills did I get yesterday?", "top players last week"):
+            headline = ask(question, self.db, now=later, vocab=self.vocab).headline
+            self.assertTrue(headline.endswith(f"last match before then was {nice_day(newest)}."), (question, headline))
+        month_before = datetime.strptime(oldest[:10], "%Y-%m-%d") - timedelta(days=31)
+        headline = ask(f"how did I do in {month_before:%B}?", self.db, now=later, vocab=self.vocab).headline
+        self.assertTrue(headline.endswith(f"Your next match after then was {nice_day(oldest)}."), headline)
+
+    def test_overtime(self):  # was: your stats, every round together
+        ours = "CASE WHEN score0 > score1 THEN 1 ELSE 0 END"
+        maps = self.db.query(f"SELECT COUNT(*) AS n, SUM({ours}) AS won, SUM(score0 + score1 - regulation) AS rounds "
+                             "FROM matches WHERE score0 + score1 > regulation")[0]
+        won = self.db.query("SELECT COUNT(*) AS n FROM team_rounds r JOIN matches m USING (match_id) "
+                            "WHERE r.team = 0 AND r.won = 1 AND r.round > m.regulation")[0]["n"]
+        self.assertGreater(maps["n"], 0)
+        for question in ("how do we do in overtime?", "our OT record", "how many overtime rounds have we won?"):
+            headline = ask(question, self.db, vocab=self.vocab).headline
+            self.assertIn(f"overtime on {round(100 * maps['n'] / len(self.mine))}% ({maps['n']} of {len(self.mine)}) "
+                          f"of maps", headline, question)
+            self.assertIn(f"({maps['won']} of {maps['n']}) of them", headline, question)
+            self.assertIn(f"({won} of {maps['rounds']}) of the overtime rounds", headline, question)
+        self.assertEqual(ask("my K/D over time", self.db, vocab=self.vocab).query.kind, "trend")  # not overtime
+        with StatsDB(":memory:") as db:  # a match added before overtime was counted
+            demo_season.load(db)
+            with db._conn:
+                db._conn.execute("UPDATE matches SET regulation = NULL WHERE match_id = 'demo-season-01'")
+            notes = ask("how do we do in overtime?", db).notes
+            self.assertIn("1 match here was added before overtime was counted: count it in one click on Match "
+                          "History.", notes)
 
 
 class TestFollowUps(unittest.TestCase):
@@ -247,6 +446,12 @@ class TestOpponents(unittest.TestCase):
 
     def test_who_carries_is_one_of_yours(self):  # was: anyone, opponents too
         self.assertEqual(ask("who carries?", self.db, vocab=self.vocab).query.who, "my_team")
+
+    def test_an_opponent_by_a_word_of_its_name(self):  # was: the opponent left out, every match counted
+        self.assertEqual(interpret("how many deaths did I have against northgate", self.vocab).opponents,
+                         ["Northgate Esports"])
+        self.assertIn("northgate", self.vocab.aliases)
+        self.assertNotIn("esports", self.vocab.aliases)  # many teams' names have it
 
     def test_who_did_we_play_last(self):  # was: every opponent
         newest = next(m for m in self.db.match_list(self.vocab.me) if m.get("player"))

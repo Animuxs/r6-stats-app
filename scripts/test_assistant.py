@@ -250,6 +250,15 @@ class TestEverydayQuestions(unittest.TestCase):
         self.assertIn(f"**{lowest['Player']}** has had the lowest EPS", reply.text)
         self.assertEqual(self.answer("who is the weakest link on our team").text, reply.text)
 
+    def test_lineup_is_the_best_five_by_eps(self):
+        reply = self.answer("what should our lineup be?")
+        self.assertEqual([r["EPS"] for r in reply.rows], sorted((r["EPS"] for r in reply.rows), reverse=True))
+        five = ["you" if r["Player"].casefold() == self.db.me().casefold() else r["Player"] for r in reply.rows[:5]]
+        self.assertTrue(reply.text.startswith(f"On the numbers, your strongest five by EPS: **{', '.join(five[:4])} "
+                                              f"and {five[4]}**."), reply.text)
+        self.assertEqual(self.answer("who should start").text, reply.text)
+        self.assertIn("win most with", self.answer("who should I play with").text)  # a duo, not the five
+
     def test_slump_leads_with_the_biggest_drop(self):
         reply = self.answer("who's in a slump")
         self.assertEqual(reply.rows[0]["Change"], min(r["Change"] for r in reply.rows))

@@ -85,7 +85,8 @@ class AskTab(Tab):
             if (asked or self.session.pop("ask_now", False)) and question.strip():
                 self.session.set("ask_last", question.strip())
             if last := self.session.get("ask_last"):
-                reply = answer_anything(last, db, vocab=vocab, page="ask")
+                reply = answer_anything(last, db, vocab=vocab, page="ask",
+                                        fixtures=lambda: self.session.matchday.fixtures)
                 self.show_reply(reply, me)
                 if reply.answered:
                     pin_button(self.session, "ask_pin", panel("ask", last))
