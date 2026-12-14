@@ -1,8 +1,6 @@
 <title>R6 Match Stats Web</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="R6 Pro League-style match stats from Rainbow Six Siege replays, in your browser.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
 /* Layout: one column command-center page. A header with the team's league, shared navigation, and a working
    match report under them, in the Windows app's own dark navy, cyan and gold. */
@@ -341,7 +339,6 @@ body.matchday-off #matchday-panel {display:none;}
 
 <script>/*@@CONFIG@@*/</script>
 <script>/*@@WASM_EXEC@@*/</script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 (() => {
   "use strict";
@@ -445,16 +442,18 @@ body.matchday-off #matchday-panel {display:none;}
     const key = ROUND.test(stem) ? stem.replace(ROUND, "") : (folder || stem);
     (map[key] ||= new Map()).has(name) || map[key].set(name, file);
   }
+  const TOO_MANY = "That's more replays than a browser tab can hold. Pick one match folder at a time.";
+  const tooMany = (count, total) => count > 400 || total > 2_500_000_000;
   async function collect(entries) {
     const map = {};
     let total = 0, count = 0;
     for (const { path, file } of entries) {
       if (/\.zip$/i.test(path)) {
-        if (!window.JSZip) throw new Error("Zip files need an internet connection the first time. Choose the .rec files instead.");
-        const zip = await window.JSZip.loadAsync(file);
-        for (const entry of Object.values(zip.files)) {
-          if (entry.dir || !/\.rec$/i.test(entry.name)) continue;
-          const blob = await entry.async("blob");
+        const recs = (await window.R6Unzip.entries(file)).filter((e) => !e.dir && /\.rec$/i.test(e.name));
+        // the sizes the zip gives, checked before anything is unpacked (unzip.js holds each file to its size)
+        if (tooMany(count + recs.length, total + recs.reduce((sum, e) => sum + e.size, 0))) throw new Error(TOO_MANY);
+        for (const entry of recs) {
+          const blob = await entry.blob();
           addFile(map, `${path.replace(/\.zip$/i, "")}/${entry.name}`, blob);
           total += blob.size; count++;
         }
@@ -463,7 +462,7 @@ body.matchday-off #matchday-panel {display:none;}
       }
     }
     if (!count) throw new Error("No Siege replay files (.rec) were found there.");
-    if (count > 400 || total > 2_500_000_000) throw new Error("That's more replays than a browser tab can hold. Pick one match folder at a time.");
+    if (tooMany(count, total)) throw new Error(TOO_MANY);
     const out = {};
     for (const key of Object.keys(map).sort().reverse()) {
       out[key] = [...map[key].entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, file]) => ({ name, file }));

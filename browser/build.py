@@ -10,7 +10,7 @@ It writes two versions to browser/dist/:
 
 - R6MatchStats.html: one file to open in any browser by double-clicking it, nothing to install.
   Everything is inside it (the replay parser, the app's stats code, the Liquipedia and NECC event
-  lists, the demo match, the replay viewer and its maps) except Python itself (Pyodide), which it
+  lists, the demo match, the replay viewer and its maps, the fonts) except Python itself (Pyodide), which it
   loads from jsDelivr the first time.
 - share/: the same page for hosts that only allow a page's own files (no fetching from other sites),
   with the parser and Pyodide as files next to it. Point --pyodide at a folder holding Pyodide's
@@ -39,7 +39,7 @@ IMAGE_TYPES = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg"}
 sys.path[:0] = [str(SCRIPTS), str(HERE)]
 
 import events  # noqa: E402
-from presentation import TOKENS_CSS, MATCHDAY_CSS
+from presentation import TOKENS_CSS, MATCHDAY_CSS, font_css  # noqa: E402
 from app_info import APP_VERSION, RELEASES_URL  # noqa: E402
 
 PYODIDE_VERSION = "0.27.7"
@@ -50,10 +50,16 @@ PYODIDE_OPTIONAL = ("tzdata-2024.1-py2.py3-none-any.whl",)  # time zones for Mat
 PYTHON = {name: SCRIPTS / name for name in ("parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py",
                                            "stats_db.py", "operator_stats.py", "team_tables.py", "season_stats.py", "ask_engine.py", "demo_season.py", "matchday_data.py",
                                            "scouting.py", "map_pool.py", "spreadsheet.py", "season_export.py", "table_text.py",
-                                           "player_profile.py", "chart_engine.py")}
+                                           "player_profile.py", "chart_engine.py", "confidence.py")}
 PYTHON["bridge.py"] = HERE / "bridge.py"
 LIGHT_EVENT_KEYS = ("id", "name", "source", "tier", "kind", "organizer", "location", "region", "mode", "start", "end",
                     "prize_usd", "team_count", "teams", "url", "website")
+
+
+def fonts() -> str:
+    """The app's bundled fonts as @font-face rules with each file inside, so the page draws them offline too."""
+    folder = SCRIPTS / "static" / "fonts"
+    return font_css(lambda name: "data:font/woff2;base64," + base64.b64encode((folder / name).read_bytes()).decode())
 
 
 def replay_viewer() -> dict:
@@ -110,9 +116,9 @@ def page(share: bool, wasm: bytes, stdlib: bytes = b"", version: str = APP_VERSI
     settings = json.dumps(config(share, wasm, stdlib, version), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     html = (template.replace("/*@@CONFIG@@*/", f"window.R6 = {settings};")
             .replace("/*@@WASM_EXEC@@*/", goroot_exec.replace("</", "<\\/"))
-            .replace("/*@@THEME@@*/", TOKENS_CSS + MATCHDAY_CSS)
+            .replace("/*@@THEME@@*/", fonts() + TOKENS_CSS + MATCHDAY_CSS)
             .replace("/*@@WORKSPACE@@*/", "\n".join((HERE / name).read_text(encoding="utf-8") for name in ("team_profiles.js", "team_crypto.js", "workspace.js")).replace("</", "<\\/")))
-    for script in (HERE / "pictures.js", HERE / "tables.js", HERE / "matchday.js", HERE / "players.js", HERE / "charts.js",
+    for script in (HERE / "unzip.js", HERE / "pictures.js", HERE / "tables.js", HERE / "matchday.js", HERE / "players.js", HERE / "charts.js",
                    VIEWER / "replay-viewer.js", HERE / "replays.js"):
         html += "<script>" + script.read_text(encoding="utf-8").replace("</", "<\\/") + "</script>"
     if share:  # the host wraps the page in its own document
