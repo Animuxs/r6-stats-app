@@ -18,7 +18,7 @@ $env:R6_DESKTOP = "1"
 python -m uvicorn api:app --app-dir scripts --host 127.0.0.1 --port 8000
 ```
 
-The API answers only requests addressed to `127.0.0.1` or `localhost`. To point the
+The API answers only requests addressed to `127.0.0.1`, `localhost` or `[::1]`. To point the
 client's API URL at another address, set `R6_API_HOSTS` on the API to that address's
 host name (comma-separated for several).
 

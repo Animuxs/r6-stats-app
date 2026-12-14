@@ -708,13 +708,16 @@ class StatsDB:
         return found
 
     def copy_of(self, match_id: str) -> dict[str, Any] | None:
-        """Where match `match_id` was added from and how many rounds it has ({"source", "rounds"}), checked or still
-        waiting to be; None when it isn't in your stats."""
+        """Match `match_id` as your stats hold it, checked or still waiting to be: the replay folder it was added from,
+        its round files and rounds, whether it's waiting, and the players counted from it (none while it waits)
+        ({"source", "files", "rounds", "waiting", "players"}); None when it isn't in your stats."""
         for prefix in ("", "review_"):
-            row = self._conn.execute(f"SELECT source, rounds FROM {prefix}matches WHERE match_id = ?",
+            row = self._conn.execute(f"SELECT source, files, rounds FROM {prefix}matches WHERE match_id = ?",
                                      (match_id,)).fetchone()
             if row:
-                return dict(row)
+                players = [] if prefix else [r[0] for r in self._conn.execute(
+                    "SELECT player FROM match_players WHERE match_id = ?", (match_id,))]
+                return dict(row, waiting=bool(prefix), players=players)
         return None
 
     def round_files(self) -> list[dict[str, Any]]:

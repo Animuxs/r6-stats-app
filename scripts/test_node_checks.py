@@ -17,7 +17,10 @@ def node_has(module: str) -> bool:
     """Whether this computer's Node has `module` (node:sqlite came in Node 22.5, without a flag in 22.13)."""
     if not NODE:
         return False
-    done = subprocess.run([NODE, "-e", f"require('{module}')"], capture_output=True, timeout=30)
+    try:  # a Node that won't start or hangs skips the check, not every test in this file
+        done = subprocess.run([NODE, "-e", f"require('{module}')"], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
     return done.returncode == 0
 
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import functools
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,8 @@ except ImportError:  # the API's packages aren't installed (they're only in requ
 import season_stats
 from sample_data import SAMPLE_MATCH, TEAM0
 
+LOG = "/api/v1/seasons/S1/matches/log"
+
 
 @unittest.skipIf(api is None, "FastAPI isn't installed (pip install -r scripts/requirements-api.txt)")
 class TestApi(unittest.TestCase):
@@ -34,6 +37,13 @@ class TestApi(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.db = db
         self.client = TestClient(api.app, base_url="http://127.0.0.1:8000")  # the address the API runs at
+
+    @staticmethod
+    def first_round() -> dict:
+        """SAMPLE_MATCH with only its first round: a copy read before the match was over."""
+        short = copy.deepcopy(SAMPLE_MATCH)
+        short["rounds"] = short["rounds"][:1]
+        return short
 
     def test_bundled_necc_directory_without_configuration(self):
         with mock.patch.dict("os.environ", {"NECC_R6_DATA_URL": ""}):
@@ -116,19 +126,32 @@ class TestApi(unittest.TestCase):
         self.assertEqual(schools[0]["teams"][0]["roster"], ["Émile"])
 
     def test_another_sites_request_is_refused(self):
-        """A web page can send a request without the browser asking the API first (CORS) when it isn't JSON, and
-        can reach it under its own name by pointing that name at 127.0.0.1 (DNS rebinding). Neither gets in."""
-        catalog = json.dumps({"schools": [{"name": "Planted School", "teams": []}]})
-        for content_type in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", ""):
+        """A web page can send a POST without the browser asking the API first (CORS) only when it isn't typed as JSON
+        (FastAPI before 0.132 read one with no type at all as JSON), and can reach the API under its own name by
+        pointing that name at 127.0.0.1 (DNS rebinding). Neither changes anything."""
+        roster = json.dumps({"team": "Planted", "players": ["Planted Player"]})
+        for content_type, refused in (("text/plain", 415), ("application/x-www-form-urlencoded", 415), ("", 415),
+                                      ("multipart/form-data; boundary=x", 422)):  # a form is never read as JSON
             with self.subTest(content_type=content_type):
-                response = self.client.post("/api/v1/schools/catalog", content=catalog,
-                                            headers={"Content-Type": content_type, "Origin": "https://evil.example"})
-                self.assertEqual(response.status_code, 415)
+                headers = {"Origin": "https://evil.example", **({"Content-Type": content_type} if content_type else {})}
+                response = self.client.post("/api/v1/seasons/S1/rosters", content=roster, headers=headers)
+                self.assertEqual(response.status_code, refused)
+        self.assertEqual(self.client.get("/api/v1/seasons/S1/summary").json()["tracked_players"], {})
+        # the web client, opened here or through a forwarded port (Vite passes its requests on); Unity and scripts
+        for origin in ("http://localhost:5173", "https://example-5173.app.github.dev", ""):
+            with self.subTest(origin=origin):
+                response = self.client.post("/api/v1/seasons/S1/rosters", json={"team": "Varsity", "players": ["Ash"]},
+                                            headers={"Origin": origin} if origin else {})
+                self.assertEqual(response.status_code, 200, response.text)
+        catalog = json.dumps({"schools": [{"name": "Planted School", "teams": []}]})
+        response = self.client.post("/api/v1/schools/catalog", content=catalog,
+                                    headers={"Content-Type": "multipart/form-data; boundary=x"})
+        self.assertEqual(response.status_code, 415)  # read as it comes, a catalog is only ever taken as JSON
         self.assertFalse(api._catalog_path().exists())  # nothing saved
-        for host in ("rebind.evil.example", "rebind.evil.example:8000", "127.0.0.1.evil.example"):
+        for host in ("rebind.evil.example", "rebind.evil.example:8000", "127.0.0.1.evil.example", "[::1"):
             with self.subTest(host=host):
                 self.assertEqual(self.client.get("/api/v1/seasons", headers={"Host": host}).status_code, 400)
-        for host in ("127.0.0.1:8000", "localhost:8000", "localhost"):
+        for host in ("127.0.0.1:8000", "localhost:8000", "localhost", "[::1]:8000", "[::1]"):
             with self.subTest(host=host):
                 self.assertEqual(self.client.get("/api/v1/health", headers={"Host": host}).status_code, 200)
 
@@ -159,28 +182,39 @@ class TestApi(unittest.TestCase):
         """A match saved from the web or Unity client goes into the stats database too (Players, the Coach, Ask,
         Team Analytics, Match History), with only the players picked, as confirming it in the app does."""
         from stats_db import StatsDB
-        body = {"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:2]}, "source": "Match-2026-10-01_20-00-00-1"}
-        response = self.client.post("/api/v1/seasons/S1/matches/log", json=body)
+        response = self.client.post(LOG, json={"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:2]}})
         self.assertEqual(response.status_code, 200, response.text)
         with StatsDB(self.db) as db:
             self.assertEqual(db._conn.execute("SELECT match_id, source FROM matches").fetchall()[0][:],
-                             (response.json()["stats_match_id"], "Match-2026-10-01_20-00-00-1"))
+                             (response.json()["stats_match_id"], "api:" + SAMPLE_MATCH["match_id"]))
             kept = {r[0] for r in db._conn.execute("SELECT player FROM match_players")}
         self.assertEqual(kept, set(TEAM0[:2]))
-        again = self.client.post("/api/v1/seasons/S1/matches/log", json=body)  # saving it twice keeps one
+        # saved again with fewer players picked: still one match, and the season keeps everyone counted, so do these
+        again = self.client.post(LOG, json={"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:1]}})
         self.assertEqual(again.status_code, 200, again.text)
         with StatsDB(self.db) as db:
             self.assertEqual(db._conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0], 1)
+            self.assertEqual({r[0] for r in db._conn.execute("SELECT player FROM match_players")}, set(TEAM0[:2]))
+
+    def test_matches_uploaded_under_one_name_both_count(self):
+        """Uploads not named <match>-R01.rec all parse under one name ("uploaded"). A client that sends it back as
+        where the match came from doesn't get one match replacing the other: the API files each match itself."""
+        from stats_db import StatsDB
+        other = dict(copy.deepcopy(SAMPLE_MATCH), match_id="another-match-0002")
+        for match in (SAMPLE_MATCH, other):
+            response = self.client.post(LOG, json={"match": match, "source": "uploaded",
+                                                   "rosters": {"Varsity": TEAM0[:2]}})
+            self.assertEqual(response.status_code, 200, response.text)
+        with StatsDB(self.db) as db:
+            self.assertEqual(sorted(r[0] for r in db._conn.execute("SELECT match_id FROM matches")),
+                             ["another-match-0002", SAMPLE_MATCH["match_id"]])
 
     def test_a_fuller_copy_already_in_the_stats_is_kept(self):
         """The season counts the match; the stats keep the copy from the folder that holds more of it, not a 400."""
         from stats_db import StatsDB
         with StatsDB(self.db) as db:
             db.import_match("Full-folder", SAMPLE_MATCH, players=TEAM0)
-        short = copy.deepcopy(SAMPLE_MATCH)
-        short["rounds"] = short["rounds"][:1]
-        response = self.client.post("/api/v1/seasons/S1/matches/log",
-                                    json={"match": short, "rosters": {"Varsity": TEAM0[:2]}, "source": "Part"})
+        response = self.client.post(LOG, json={"match": self.first_round(), "rosters": {"Varsity": TEAM0[:2]}})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIsNone(response.json()["stats_match_id"])
         self.assertIn("Full-folder", response.json()["stats_note"])
@@ -188,19 +222,50 @@ class TestApi(unittest.TestCase):
         with StatsDB(self.db) as db:
             self.assertEqual([r[0] for r in db._conn.execute("SELECT source FROM matches")], ["Full-folder"])
 
-    def test_a_match_the_app_added_keeps_its_replay_folder(self):
-        """Saved again from a client that doesn't say where it read it, the match stays tied to its folder (Match
-        History reads it again from there), with the players picked now."""
+    def test_a_copy_waiting_to_be_checked(self):
+        """An earlier version added matches with everyone in them, to check. A shorter copy saved from a client
+        leaves a fuller waiting one as it is; a copy as full checks it, with only the players picked."""
         from stats_db import StatsDB
         with StatsDB(self.db) as db:
-            db.import_match("Match-2026-10-01_20-00-00-1", SAMPLE_MATCH, players=TEAM0)
-        response = self.client.post("/api/v1/seasons/S1/matches/log",
-                                    json={"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:2]}})
+            db.import_match("Match-2026-10-01_20-00-00-1", SAMPLE_MATCH)  # everyone in it
+            with db._conn:
+                db._move(SAMPLE_MATCH["match_id"], to_review=True)
+        response = self.client.post(LOG, json={"match": self.first_round(), "rosters": {"Varsity": TEAM0[:2]}})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("Check earlier matches", response.json()["stats_note"])
+        with StatsDB(self.db) as db:
+            self.assertEqual(db.copy_of(SAMPLE_MATCH["match_id"])["rounds"], len(SAMPLE_MATCH["rounds"]))
+        response = self.client.post(LOG, json={"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:2]}})
         self.assertEqual(response.status_code, 200, response.text)
         with StatsDB(self.db) as db:
-            self.assertEqual([r[0] for r in db._conn.execute("SELECT source FROM matches")],
-                             ["Match-2026-10-01_20-00-00-1"])
-            self.assertEqual({r[0] for r in db._conn.execute("SELECT player FROM match_players")}, set(TEAM0[:2]))
+            held = db.copy_of(SAMPLE_MATCH["match_id"])
+        self.assertEqual((held["waiting"], held["source"]), (False, "Match-2026-10-01_20-00-00-1"))
+        self.assertEqual(set(held["players"]), set(TEAM0[:2]))
+
+    def test_a_match_the_app_added_keeps_its_replay_folder(self):
+        """Saved again from a client (which doesn't say where it read it), the match stays tied to its replay folder
+        and round files (Match History reads it again from there, and a file the parser skipped isn't a new round),
+        and keeps the players counted from it."""
+        from stats_db import StatsDB
+        files = len(SAMPLE_MATCH["rounds"]) + 1  # one round file couldn't be read
+        with StatsDB(self.db) as db:
+            db.import_match("Match-2026-10-01_20-00-00-1", SAMPLE_MATCH, files=files, players=TEAM0[2:4])
+        response = self.client.post(LOG, json={"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:2]}})
+        self.assertEqual(response.status_code, 200, response.text)
+        with StatsDB(self.db) as db:
+            held = db.copy_of(SAMPLE_MATCH["match_id"])
+        self.assertEqual((held["source"], held["files"]), ("Match-2026-10-01_20-00-00-1", files))
+        self.assertEqual(set(held["players"]), set(TEAM0[:4]))
+
+    def test_a_busy_stats_database_is_a_503_and_saving_again_adds_it(self):
+        body = {"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:2]}}
+        with mock.patch.object(api, "StatsDB", side_effect=sqlite3.OperationalError("database is locked")):
+            response = self.client.post(LOG, json=body)
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Save the match again", response.json()["detail"])
+        again = self.client.post(LOG, json=body)  # the season skips the rounds it saved the first time
+        self.assertEqual(again.status_code, 200, again.text)
+        self.assertEqual(again.json()["stats_match_id"], SAMPLE_MATCH["match_id"])
 
     def test_picked_players_who_didnt_play_are_a_400(self):
         response = self.client.post("/api/v1/seasons/S1/matches/log",
