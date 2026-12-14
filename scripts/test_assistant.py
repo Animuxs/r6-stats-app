@@ -119,6 +119,12 @@ class TestAnswers(unittest.TestCase):
         self.assertEqual(mine.columns, ["Stat", "Fabian", "Average"])
         focus = self.answer("what should I work on?")
         self.assertNotIn("**Strengths**", focus.text)  # only what to work on
+        # and the Coach's: gaps in their own matches, each with what it's over, and a link to the rounds behind them
+        self.assertIn("**From the Coach**", focus.text)
+        self.assertIn("(28 of 69 rounds)", focus.text)
+        self.assertNotIn("**From the Coach**", mine.text)  # the full analysis links to it instead
+        self.assertEqual(focus.links[0][0], "coach")
+        self.assertEqual(mine.links[0][2], {"player": self.db.key_of(self.db.me())})
         self.assertIn("Sacri's analysis", self.answer("analyze Sacri").text)
         team = self.answer("analyze my team")
         self.assertIn("Lakeside Varsity: team analysis", team.text)

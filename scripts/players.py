@@ -168,6 +168,8 @@ class PlayersTab(Tab):
                     "K/D": st.column_config.NumberColumn(format="%.2f")})
             else:
                 st.caption("No teams with names of their own yet: custom and league matches name them.")
+        st.page_link("coach.py", label=f"What {p.name} should work on, with the rounds that show it, on Coach",
+                     icon=":material/sports:", query_params={"player": p.key})
         st.page_link("charts.py", label="Chart any of these over time on Charts", icon=":material/insights:")
 
     def names(self, p, labels: dict[str, str]) -> None:

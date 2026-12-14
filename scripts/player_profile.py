@@ -58,7 +58,7 @@ class Profile:
         return fmt(self.stats.get(key), METRICS[key].kind)
 
 
-def _only(alias: str, match_ids: list[str] | None) -> tuple[str, list[str]]:
+def only_matches(alias: str, match_ids: list[str] | None) -> tuple[str, list[str]]:
     """What keeps a query to match_ids: the " AND ... IN (...)" for its WHERE, on the table called `alias`, and its
     parameters. Nothing for None (every match), and no match at all for none."""
     if match_ids is None:
@@ -75,13 +75,13 @@ def _match_stats(db: StatsDB, where: str, params: list[Any], keys: list[str]) ->
 
 def stats_for(db: StatsDB, key: str, match_ids: list[str] | None = None) -> dict[str, Any]:
     """A player's numbers over every match they're in (or only `match_ids`)."""
-    only, ids = _only("t", match_ids)
+    only, ids = only_matches("t", match_ids)
     return _match_stats(db, "t.player_key = ?" + only, [key, *ids], COMPARE)
 
 
 def form(db: StatsDB, key: str, count: int = FORM_MATCHES, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """The player's newest matches, newest first: when, the map, the result and their numbers."""
-    only, ids = _only("t", match_ids)
+    only, ids = only_matches("t", match_ids)
     rows = db.query(
         f"""SELECT m.match_id, m.played_at, m.map, m.score0, m.score1, t.team, t.won, t.kills, t.deaths,
                    t.assists, t.rounds, t.rating
@@ -117,7 +117,7 @@ def form_trend(rows: list[dict[str, Any]]) -> str | None:
 def maps(db: StatsDB, key: str, min_matches: int = MIN_MAP_MATCHES,
          match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """Each map the player has played at least min_matches times, best win rate first (then K/D)."""
-    only, ids = _only("t", match_ids)
+    only, ids = only_matches("t", match_ids)
     rows = db.query(
         f"""SELECT m.map AS map, {METRICS['matches'].match_sql} AS matches, {METRICS['win_rate'].match_sql} AS win_rate,
                    {METRICS['kd'].match_sql} AS kd, {METRICS['eps'].match_sql} AS eps
@@ -131,7 +131,7 @@ def maps(db: StatsDB, key: str, min_matches: int = MIN_MAP_MATCHES,
 
 def operators(db: StatsDB, key: str, limit: int = 5, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """The operators the player picks most, with how they do on each."""
-    only, ids = _only("t", match_ids)
+    only, ids = only_matches("t", match_ids)
     rows = db.query(
         f"""SELECT t.operator AS operator, t.side AS side, COUNT(*) AS rounds,
                    {METRICS['win_rate'].round_sql} AS win_rate, {METRICS['kd'].round_sql} AS kd
@@ -143,7 +143,7 @@ def operators(db: StatsDB, key: str, limit: int = 5, match_ids: list[str] | None
 
 def sides(db: StatsDB, key: str, match_ids: list[str] | None = None) -> dict[str, dict[str, Any]]:
     """The player's attack and defense: rounds, round win %, K/D and KOST on each."""
-    only, ids = _only("t", match_ids)
+    only, ids = only_matches("t", match_ids)
     rows = db.query(
         f"""SELECT t.side AS side, COUNT(*) AS rounds, {METRICS['win_rate'].round_sql} AS win_rate,
                    {METRICS['kd'].round_sql} AS kd, {METRICS['kost'].round_sql} AS kost
@@ -203,7 +203,7 @@ def bests(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[dic
     """The player's best single matches (most kills, best EPS, ...), and their career totals of
     the rare things (aces, clutches): [{"label", "value", "match_id", "when", "map"}]. A best of
     nothing (no entry kills in any match) isn't one, so it's left out."""
-    only, ids = _only("t", match_ids)
+    only, ids = only_matches("t", match_ids)
     out = []
     for label, order, shown in _BESTS:
         rows = db.query(
@@ -242,7 +242,7 @@ def bests(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[dic
 def against(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
     """The player's record and K/D against each team they've played, by name (not "Team A" or "Blue"),
     most played first."""
-    only, ids = _only("t", match_ids)
+    only, ids = only_matches("t", match_ids)
     rows = db.query(
         f"""SELECT {DIMS['opponent'].sql} AS opponent, {METRICS['matches'].match_sql} AS matches,
                    {METRICS['wins'].match_sql} AS wins, {METRICS['losses'].match_sql} AS losses,
@@ -288,7 +288,7 @@ def goal_progress(db: StatsDB, key: str, match_ids: list[str] | None = None) -> 
 
 def results(db: StatsDB, key: str, match_ids: list[str] | None = None) -> list[int | None]:
     """The player's results, newest first: 1 won, 0 lost, None a draw (what streaks() reads)."""
-    only, ids = _only("t", match_ids)
+    only, ids = only_matches("t", match_ids)
     return [r["won"] for r in db.query(f"SELECT t.won FROM match_players t JOIN matches m ON m.match_id = t.match_id "
                                        f"WHERE t.player_key = ?{only} ORDER BY m.played_at DESC, m.match_id",
                                        [key, *ids])]
@@ -402,7 +402,7 @@ class Shared:
 
 def shared(db: StatsDB, a: str, b: str, match_ids: list[str] | None = None) -> Shared:
     """The matches two players were both in (of match_ids, if given), split into teammates and opponents."""
-    only, ids = _only("x", match_ids)
+    only, ids = only_matches("x", match_ids)
     rows = db.query(
         f"""SELECT x.match_id, x.team = y.team AS same, x.won AS won
             FROM match_players x JOIN match_players y ON y.match_id = x.match_id AND y.player_key = ?

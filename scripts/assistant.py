@@ -43,6 +43,7 @@ from typing import Any
 import assistant_knowledge as kb
 import assistant_tasks
 import chart_engine
+import coaching
 from ask_engine import (_MONTH, _SITUATION, METRIC_WORDS, METRICS, TIME_DIMS, Answer, Query, Vocab, _aggregate, _and,
                         _clean, _find_metrics, _norm, _plural, ask, fmt, fold, interpret, my_team, named_team,
                         operator_table, rate, suggestions, team_report, team_summary)
@@ -313,6 +314,9 @@ def analyze_player(db: StatsDB, vocab: Vocab, key: str, focus: bool = False) -> 
     else:
         parts.append("**What to work on**\n- Nothing is far below the average. To climb further, pick your "
                      "weakest map below and practice it.")
+    if focus and (found := coaching.report(db, key).focus):
+        parts.append(f"**From the Coach** (gaps in {'your' if you else 'their'} own matches that aren't chance)\n"
+                     + _bullet([f"**{f.title}**: {f.detail} {f.practice}" for f in found]))
 
     # form: the last five matches against the ones before
     played = [m for m in db.match_list(key) if m.get("player")]
@@ -355,7 +359,8 @@ def analyze_player(db: StatsDB, vocab: Vocab, key: str, focus: bool = False) -> 
              "Average": fmt(lobby.get(k), METRICS[k].kind)} for k in ("eps", "kd", "kpr", "kost", "survival", "hs")]
     first = "my" if you else name + "'s"
     return Reply("\n\n".join(parts), "analysis", rows=rows, columns=["Stat", name, "Average"],
-                 links=[("operators", "Operator Analytics"), ("teams", "Map pool on Team Analytics")],
+                 links=[("coach", "Coach: what to work on, with the matches behind it", {"player": key}),
+                        ("operators", "Operator Analytics"), ("teams", "Map pool on Team Analytics")],
                  suggestions=[f"How has {first} K/D changed over {'my' if you else 'their'} last 10 matches?",
                               f"{'My' if you else name + chr(39) + 's'} best operators", "Analyze my team"])
 

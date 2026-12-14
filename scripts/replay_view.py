@@ -123,11 +123,14 @@ def viewer_match(name: str, data: dict, row: dict | None = None, label: str = ""
     return {"id": name, "label": label or match_label(name, row), "data": {"rounds": data.get("rounds", [])}, "ours": ours}
 
 
-def page(matches: list[dict], view: str = "replay", accent: str | None = None, empty: str = EMPTY) -> str:
-    """The viewer as a page of its own: `matches` are viewer_match()es, `view` the one it opens on."""
+def page(matches: list[dict], view: str = "replay", accent: str | None = None, empty: str = EMPTY,
+         round_number: int | None = None) -> str:
+    """The viewer as a page of its own: `matches` are viewer_match()es, `view` the one it opens on, `round_number`
+    the first match's round it opens on (from 1; None or one it hasn't, the first)."""
     catalog = maps()
     options = {"maps": catalog, "images": images_for(matches, catalog), "matches": matches,
-               "view": view if view in VIEWS else "replay", "stageHeight": STAGE_HEIGHT, "emptyMessage": empty}
+               "view": view if view in VIEWS else "replay", "stageHeight": STAGE_HEIGHT, "emptyMessage": empty,
+               "round": round_number}
     theme = f":root{{--accent:{accent};}}" if accent and re.fullmatch(r"#[0-9a-fA-F]{6}", accent) else ""
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>"

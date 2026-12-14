@@ -27,6 +27,7 @@ from stats_db import StatsDB
 _SEASON = "r6_season"
 _LAST_MATCH = "r6_last_match"
 _OPEN_MATCH = "open_match"
+_WATCH_ROUND = "watch_round"
 _TEAM_CHOICE = "team_choice"
 _TEAM_TOKEN = "team_token"
 _TEAM_PERSON = "team_person"
@@ -89,6 +90,14 @@ class Session:
     def match_to_open(self) -> str | None:
         """The match another tab asked the Dashboard to open, once (None if none was)."""
         return self._state.pop(_OPEN_MATCH, None)
+
+    def watch_round(self, name: str, round_number: int) -> None:
+        """Ask Round replay to open round `round_number` (from 1) of the match from replay folder `name`."""
+        self._state[_WATCH_ROUND] = (name, round_number)
+
+    def round_to_watch(self) -> tuple[str, int] | None:
+        """The (match, round) another tab asked Round replay to open, once (None if none was)."""
+        return self._state.pop(_WATCH_ROUND, None)
 
     @property
     def last_match(self) -> dict[str, Any] | None:

@@ -29,6 +29,7 @@ MENU: dict[str, tuple[MenuPage, ...]] = {
          MenuPage("ask", "Ask", ":material/chat:"),
          MenuPage("charts", "Charts", ":material/insights:")),
     "Stats": (MenuPage("players", "Players", ":material/person:"),
+              MenuPage("coach", "Coach", ":material/sports:"),
               MenuPage("history", "Match History", ":material/history:"),
               MenuPage("teams", "Team Analytics", ":material/groups:"),
               MenuPage("operators", "Operator Analytics", ":material/target:"),
