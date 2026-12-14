@@ -133,6 +133,8 @@ Dashboard:
   matches: a player's game days, one tournament, the playoffs, one map. **Goals**
   on a profile: pick a stat and a target ("K/D 1.20") and see how the last 10
   matches measure up; ask the assistant "my goals" too.
+  **Next milestones** under it: the next round number of kills, wins, clutches
+  and more, and about how many matches away each is at the player's pace.
   **Player card** downloads a profile as a PNG in your Team Theme's color, to
   post in a team chat; **Export stats** gives its numbers, form, maps, operators
   and opponents as an Excel workbook (a sheet each), a CSV, or a copy for a sheet
@@ -143,6 +145,15 @@ Dashboard:
   them. **Other names** on a profile lists their names and links one the replays
   can't tell is theirs (a second account, say) under **Same player as**; **Unlink**
   undoes it. Links go to your other PCs with your library.
+- **Coach**: the few things a player should work on next. Each one is a gap in
+  their own matches (a stat against their usual, a side, a map or an operator)
+  too big to be chance, with how many matches and rounds it's from, the matches
+  behind it and what to practice; a match's rounds open in **Round replay**.
+  With fewer than three matches, or a gap that could be chance, it says so
+  instead of guessing. Ask the assistant "what should I work on?" too.
+- **Team chemistry** on **Team Analytics**: the duos and trios on your team who
+  win more rounds together than without each other, with how many rounds it's
+  from and whether the gap is clear or could be chance.
 - **The assistant**: the **Assistant** button in the bottom-right corner of every
   page opens a chat (see below). Turn it off with the **Assistant** switch in the
   sidebar.

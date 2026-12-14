@@ -256,7 +256,8 @@ class TestWelcome(AppCase):
         from menu import TITLES
         told = " ".join(line for _, lines in welcome.WHATS_NEW.values() for line in lines)
         told += " ".join(text for _, _, text in welcome.TOUR)
-        pages = {"Export & share", "Display & accessibility", "Sync & devices", "Privacy & offline", "Team Analytics"}
+        pages = {"Export & share", "Display & accessibility", "Sync & devices", "Privacy & offline", "Team Analytics",
+                 "Coach", "Match day", "Players"}
         bold = set(re.findall(r"\*\*([^*]+)\*\*", told))
         for page in pages:
             self.assertIn(page, bold)  # told about

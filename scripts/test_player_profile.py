@@ -60,6 +60,30 @@ class TestDemoSeason(unittest.TestCase):
         self.assertEqual(sum(both.together_record), 12)
         self.assertIsNotNone(both.together_win_rate)
 
+    def test_next_milestones(self):
+        """Each is the next step past their career total, the fewest matches away first."""
+        found = pp.milestones(self.db, self.me.upper())  # any spelling
+        self.assertEqual(len(found), pp.SHOWN_MILESTONES)
+        totals = self.db.query("SELECT COUNT(*) AS matches, SUM(kills) AS kills FROM match_players WHERE player_key = ?",
+                               [self.db.key_of(self.me)])[0]
+        every = {m.key: m for m in pp.milestones(self.db, self.me, count=len(pp.MILESTONES))}
+        self.assertEqual(len(every), len(pp.MILESTONES))
+        kills = every["kills"]
+        self.assertEqual((kills.total, kills.per_match), (totals["kills"], totals["kills"] / totals["matches"]))
+        self.assertEqual(kills.target, min(s for s in pp.STEPS if s > totals["kills"]))
+        self.assertEqual(every["matches"].matches_away, every["matches"].to_go)  # one match a match
+        away = [m.matches_away for m in found]
+        self.assertEqual(away, sorted(away))
+        self.assertTrue(all(0 <= m.progress < 1 for m in every.values()))
+        self.assertEqual(pp.milestones(self.db, "nobody at all"), [])
+
+    def test_a_milestone_in_words(self):
+        m = pp.Milestone("kills", "kills", 913, 1000, 9.7)
+        self.assertEqual(m.text, "1,000 kills: 913, 87 to go (about 9 matches at this pace)")
+        self.assertAlmostEqual(m.progress, 413 / 500)
+        self.assertEqual(pp.Milestone("clutches", "clutches won", 0, 10, 0.0).text, "10 clutches won: 0, 10 to go")
+        self.assertEqual(pp.Milestone("kills", "kills", 99, 100, 5).matches_away, 1)
+
     def test_unknown_player(self):
         p = pp.profile(self.db, "nobody at all")
         self.assertEqual(p.matches, 0)

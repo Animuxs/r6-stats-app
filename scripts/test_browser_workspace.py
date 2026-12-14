@@ -5,7 +5,10 @@ import copy
 import io
 import json
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 import zipfile
 from pathlib import Path
@@ -556,3 +559,60 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertEqual(self.entry["data"].get("recorder"), original)
         self.state["demo"] = True
         self.assertNotEqual(self.run_engine()["me"], self.entry["players"][1])
+
+
+class TestOffline(unittest.TestCase):
+    """The page loads nothing from other sites but Python itself: its fonts are inside it, and it opens zips."""
+
+    def test_no_fonts_or_scripts_from_other_sites(self):
+        for path in [BROWSER / "index.html", *BROWSER.glob("*.js")]:
+            text = path.read_text(encoding="utf-8")
+            for site in ("fonts.googleapis.com", "fonts.gstatic.com", "cdnjs.cloudflare.com", "JSZip"):
+                self.assertNotIn(site, text, path.name)
+
+    def test_the_fonts_are_inside_the_page(self):
+        import build
+        from presentation import FONT_CSS
+        fonts = build.fonts()
+        self.assertEqual(fonts.count("@font-face"), FONT_CSS.count("@font-face"))
+        self.assertEqual(fonts.count("url('data:font/woff2;base64,"), fonts.count("@font-face"))
+        self.assertNotIn("app/static", fonts)
+        source = (BROWSER / "build.py").read_text(encoding="utf-8")
+        self.assertIn('"/*@@THEME@@*/", fonts() +', source)
+        self.assertLess(source.index('"unzip.js"'), source.index('"replays.js"'))
+        self.assertIn("R6Unzip.entries", (BROWSER / "index.html").read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_zips(self):
+        """browser/test_unzip.cjs reads a zip of stored and deflated files, and refuses broken ones."""
+        files = {"Match-1/R01.rec": "round one " * 500, "Match-1/": "", "Match-1/R02.rec": "round two",
+                 "notes é.txt": "stored"}
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            good = io.BytesIO()
+            with zipfile.ZipFile(good, "w") as z:
+                for name, text in files.items():
+                    method = zipfile.ZIP_STORED if name.endswith((".txt", "/")) else zipfile.ZIP_DEFLATED
+                    z.writestr(zipfile.ZipInfo(name), text, compress_type=method)
+            data = good.getvalue()
+            (out / "good.zip").write_bytes(data)
+            (out / "expected.json").write_text(json.dumps(
+                [{"name": n, "dir": n.endswith("/"), "size": len(t.encode()), "text": t} for n, t in files.items()]))
+            central = data.index(b"PK\x01\x02")
+
+            def patched(at: int, value: int, size: int = 4) -> bytes:
+                return data[:at] + value.to_bytes(size, "little") + data[at + size:]
+            broken = {
+                "cut.zip": data[: len(data) // 2],
+                "text.zip": b"not a zip at all",
+                "bigger.zip": patched(central + 24, 10),  # unpacks to more than it says
+                "smaller.zip": patched(central + 24, 10 ** 6),  # unpacks to less than it says
+                "past-the-end.zip": patched(central + 42, len(data) + 100),  # a file past the end of the zip
+                "locked.zip": patched(central + 8, 1, 2),  # password-protected
+                "squeezed.zip": patched(central + 10, 12, 2),  # bzip2
+            }
+            for name, content in broken.items():
+                (out / name).write_bytes(content)
+            done = subprocess.run([shutil.which("node"), str(BROWSER / "test_unzip.cjs"), folder],
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)

@@ -25,11 +25,12 @@ from streamlit.testing.v1 import AppTest
 import app_info
 import parser as replay_parser
 import season_stats
+from tab import PAGES
 
 SCRIPTS = Path(__file__).parent
 APP = str(SCRIPTS / "app.py")
-PAGES = re.findall(r'st\.Page\("(\w+\.py)"', (SCRIPTS / "app.py").read_text(encoding="utf-8"))
-TABS = [p for p in PAGES if p != "dock.py"]  # the docked view is its own app (?view=dock), below
+# every page in the menu (menu.py builds it from tab.PAGES); the docked view is its own app (?view=dock), below
+TABS = [p for p in PAGES.values() if p != "dock.py"]
 # the players and teams of the "season with replays": the awkward names a real season has
 ODD_NAMES = ["O'Brien", 'Quote"d', "Ünïcødé", "🔥Blaze", "x" * 40, "Robert'); DROP TABLE players;--"]
 CHOICES_PER_WIDGET = 4  # options tried per picker: the first, the last and two between
@@ -301,6 +302,75 @@ class TestMatchHistoryActions(unittest.TestCase):
         self.assertEqual(len(at.dataframe[0].value), 2)
 
 
+class TestCoachTab(unittest.TestCase):
+    """Coach: findings with how sure each is, the matches behind them, and their rounds opened in Round replay."""
+
+    def test_the_demo_seasons_findings(self):
+        at = SITUATIONS[2].start(self)  # the demo season
+        at.switch_page("coach.py").run()
+        self.assertFalse(problems(at))
+        self.assertEqual([s.value for s in at.subheader], ["What to work on"])
+        texts = [m.value for m in at.markdown]
+        self.assertTrue(any(t.startswith("**Try this:**") for t in texts))
+        self.assertTrue(any(t in (":green-badge[Clear]", ":orange-badge[Likely]") for t in texts))
+        # its matches are made up: nothing to play back, so no rounds are offered, but the match opens
+        self.assertFalse([p.key for p in at.pills if p.key.startswith("coach_focus")])
+        next(b for b in at.button if str(b.key).startswith("coach_open_")).click().run()
+        self.assertFalse(problems(at))
+        self.assertEqual(at.title[0].value, "Dashboard")
+
+    def test_opened_for_a_player(self):
+        """?player=... (an answer's or a profile's link) opens that player, then leaves the address."""
+        at = SITUATIONS[3].start(self)  # a season with replays and teams
+        at.query_params["player"] = "KANTO"  # any spelling
+        at.switch_page("coach.py").run()
+        self.assertFalse(problems(at))
+        self.assertEqual(at.selectbox(key="coach_player").value, "kanto")
+        self.assertNotIn("player", at.query_params)
+
+    def test_a_round_opens_in_round_replay(self):
+        at = SITUATIONS[3].start(self)
+        at.switch_page("coach.py").run()
+        pills = next(p for p in at.pills if p.key.startswith("coach_") and p.options[0].startswith("Round "))
+        number = int(pills.options[-1].removeprefix("Round "))
+        pills.set_value(number).run()
+        self.assertFalse(problems(at))
+        self.assertEqual(at.title[0].value, "Round replay")
+        name, asked = at.selectbox(key="replay_match").value, at.session_state["replay_round"]
+        self.assertEqual(asked, (name, number))
+        at.switch_page("coach.py").run()  # and back: nothing left picked
+        self.assertIsNone(at.pills(key=pills.key).value)
+        self.assertEqual(at.title[0].value, "Coach")
+
+
+class TestTeamChemistry(unittest.TestCase):
+    """Team Analytics: a built team's duos and trios, and what it says when its lineup never changes."""
+
+    def show(self) -> AppTest:
+        at = SITUATIONS[2].start(self)  # the demo season, its team saved
+        at.switch_page("teams.py").run()
+        next(b for b in at.button if b.label == "Show team stats").click().run()
+        self.assertFalse(problems(at))
+        self.assertIn("Chemistry", [s.value for s in at.subheader])
+        return at
+
+    def test_the_same_five_every_round(self):
+        at = self.show()
+        self.assertTrue(any("had the same players in" in c.value for c in at.caption))
+
+    def test_lineups_that_change(self):
+        from test_chemistry import season
+
+        team = season(10, [("abc", 10, 8), ("acd", 5, 2), ("bcd", 5, 1)])
+        with mock.patch("chemistry.chemistry", return_value={2: team.groups(2), 3: team.groups(3)}):
+            at = self.show()
+        duos = next(d.value for d in at.dataframe if d.value.columns[0] == "Players")  # the first tab's
+        self.assertEqual(list(duos.columns), ["Players", "Rounds together", "Matches", "Round win % together",
+                                              "Without them together", "Difference"])
+        self.assertEqual(duos.iloc[0].tolist(), ["A + B", 100, 10, 80, 30, "Clear: better together"])
+        self.assertIn("Clear: worse together", duos["Difference"].tolist())
+
+
 class TestPlayersTab(unittest.TestCase):
     """Players: one player's profile, then a second player under Compare with."""
 
@@ -312,6 +382,8 @@ class TestPlayersTab(unittest.TestCase):
         numbers = next(c.value for c in at.code if c.value.startswith("Stat\tValue\n")).split("\n")[1:]
         self.assertEqual([n.split("\t")[0] for n in numbers][:2], ["EPS", "K/D"])  # the profile, to export
         self.assertEqual(numbers[0].split("\t")[1], at.metric[0].value)
+        self.assertIn("**Next milestones**", [m.value for m in at.markdown])
+        self.assertEqual(at.get("progress")[0].proto.text, "10 headshot kills: 9, 1 to go (about 1 match at this pace)")
         at.selectbox(key="players_second").select_index(1).run()
         self.assertFalse(problems(at))
         table = at.dataframe[0].value

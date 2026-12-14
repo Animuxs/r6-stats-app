@@ -76,15 +76,15 @@ class DisplayTab(Tab):
 
     def layout(self, now: Display) -> None:
         st.subheader("Where things are")
-        self._radio("Menu", POSITIONS, now.menu, "menu", format_func=_MENU_PLACES.get)
+        self._radio("Menu", POSITIONS, now.menu, "menu", format_func=_MENU_PLACES.__getitem__)
         self._radio("Page width", WIDTHS, now.width, "width",
                     help="Centered keeps lines shorter on a wide screen.")
         self._radio("Assistant button", CORNERS, now.assistant, "assistant")
         pages = list(TITLES)
-        st.selectbox("Open the app on", pages, index=pages.index(now.start), format_func=TITLES.get,
+        st.selectbox("Open the app on", pages, index=pages.index(now.start), format_func=TITLES.__getitem__,
                      key=KEYS["start"], on_change=self._changed)
         st.multiselect("Take out of the menu", [p for p in pages if p not in KEPT], default=list(now.hidden),
-                       format_func=TITLES.get, key=KEYS["hidden"], on_change=self._changed,
+                       format_func=TITLES.__getitem__, key=KEYS["hidden"], on_change=self._changed,
                        placeholder="Pages you don't use",
                        help="They're still a link away on other pages, and the assistant still opens them.")
 

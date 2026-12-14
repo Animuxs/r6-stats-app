@@ -41,8 +41,32 @@ class TestDemoSeason(unittest.TestCase):
     def test_the_report_to_send(self):
         report = scouting.scout(self.db, "Metro Tech")
         sheets = report.sheets()
-        self.assertEqual(list(sheets), ["Maps", "Your players", "Meetings"])  # no players of theirs: left out
+        # no players of theirs, so neither they nor their operators: left out
+        self.assertEqual(list(sheets), ["Maps", "Their sites", "Your players", "Meetings"])
         self.assertIs(sheets["Meetings"], report.meetings)
+
+    def test_their_tendencies(self):
+        """Their sides, opening duels and plants are their team's rounds; their sites, your attack rounds."""
+        report = scouting.scout(self.db, "Metro Tech")
+        me = self.db.me().casefold()
+        theirs = self.db.query("""SELECT r.side, r.won, r.planted, r.opening FROM team_rounds r
+                                  JOIN match_players t ON t.match_id = r.match_id AND t.player_key = ?
+                                  JOIN matches m ON m.match_id = r.match_id
+                                  WHERE m.team1 = 'Metro Tech' AND r.team != t.team AND r.won IS NOT NULL""", [me])
+        attack = [r for r in theirs if r["side"] == "attack"]
+        defense = [r for r in theirs if r["side"] == "defense"]
+        won = sum(r["won"] for r in attack)
+        self.assertTrue(report.tendencies[0].startswith(
+            f"They won {round(100 * won / len(attack))}% of their attack rounds ({won} of {len(attack)}) and "
+            f"{round(100 * sum(r['won'] for r in defense) / len(defense))}% of defense rounds"))
+        duels = [r for r in theirs if r["opening"] is not None]
+        self.assertIn(f"({sum(r['opening'] for r in duels)} of {len(duels)})", report.tendencies[1])
+        self.assertIn(f"({sum(r['planted'] for r in attack)} of {len(attack)})", report.tendencies[2])
+        # the sites they defended are the ones of your attack rounds, every one counted once
+        self.assertEqual(sum(s["Rounds"] for s in report.sites), len(defense))
+        for line in report.tendencies[3:]:
+            self.assertRegex(line, r"^On .+ they defended .+ most: \d+ of \d+ rounds, holding \d+%\.$")
+        self.assertEqual(report.operators, [])  # the demo keeps only Lakeside Varsity's players
 
     def test_the_map_veto(self):
         team = self.db.rosters()[demo_season.TEAM]
@@ -74,7 +98,9 @@ class TestDemoSeason(unittest.TestCase):
         from assistant import answer_anything
 
         reply = answer_anything("scout Metro Tech", self.db)
-        self.assertEqual(reply.text, scouting.scout(self.db, "Metro Tech").headline)
+        report = scouting.scout(self.db, "Metro Tech")
+        self.assertEqual(reply.text.split("\n\n"), [report.headline, "**Their tendencies**\n"
+                                                    + "\n".join(f"- {line}" for line in report.tendencies)])
         self.assertEqual(reply.links, [("matchday", "Their full scouting report on Match day")])
         self.assertEqual(answer_anything("how do I scout a team", self.db).kind, "guide")
 
@@ -90,6 +116,10 @@ class TestBothSides(unittest.TestCase):
         self.assertEqual({p["Player"] for p in report.theirs}, theirs)
         self.assertNotIn("Fabian", {p["Player"] for p in report.theirs})
         self.assertIn("Last: ", report.headline)  # no date to give
+        picks = {(o["Side"], o["Operator"]): o["Rounds"] for o in report.operators}  # theirs only, every round
+        self.assertEqual(sum(picks.values()), sum(p["rounds"] for p in db.query(
+            "SELECT COUNT(*) AS rounds FROM round_players WHERE team = 1 AND operator IS NOT NULL")))
+        self.assertTrue(any(line.startswith("Their most picked on attack: ") for line in report.tendencies))
         db.close()
 
     def test_ranked_enemy_team_isnt_a_team(self):
