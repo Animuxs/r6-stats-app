@@ -15,8 +15,7 @@ from itertools import combinations
 from typing import Iterable
 
 from confidence import Difference, compare
-from player_profile import only_matches
-from stats_db import StatsDB
+from stats_db import StatsDB, only_matches
 
 SIZES = (2, 3)  # duos and trios
 MIN_ROUNDS = 12  # rounds together before a group is shown at all

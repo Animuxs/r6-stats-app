@@ -12,6 +12,7 @@ from pathlib import Path
 from metrics_engine import compute_match_metrics
 from parser import normalize_from_r6_dissect
 from sample_data import SAMPLE_MATCH, TEAM0, TEAM1
+import stats_db
 from stats_db import (MAX_NOTE, MAX_TYPE, BadLink, BadNote, NotAdded, StatsDB, clean_vod, nice_day, nice_time,
                       played_at_from_folder, team_rounds)
 
@@ -752,6 +753,28 @@ class TestMatchNotes(unittest.TestCase):
         self.assertEqual(self.db.notes(), {})
         self.db.import_match("Match-0", match, files=1)
         self.assertEqual((self.db.notes(), self.db.types()), ({}, []))  # removing it took them too
+
+
+class TestQueryHelpers(unittest.TestCase):
+    def test_only_matches(self):
+        db = StatsDB(":memory:")
+        self.addCleanup(db.close)
+        db.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH, files=9)
+        ids = [r["match_id"] for r in db.query("SELECT match_id FROM matches")]
+
+        def count(match_ids):
+            only, params = stats_db.only_matches("m", match_ids)
+            return db.query(f"SELECT COUNT(*) AS n FROM matches m WHERE 1{only}", params)[0]["n"]
+
+        self.assertEqual(stats_db.only_matches("m", None), ("", []))  # every match: no filter at all
+        self.assertEqual((count(None), count(ids), count([]), count(["no such match"])), (1, 1, 0, 0))
+
+    def test_match_result(self):
+        row = {"team": 1, "won": 1, "score0": 5, "score1": 7}
+        self.assertEqual(stats_db.match_result(row), "Won 7-5")
+        self.assertEqual(stats_db.match_result(row | {"team": 0, "won": 0}), "Lost 5-7")
+        self.assertEqual(stats_db.match_result(row | {"score0": None}), "Won")
+        self.assertEqual(stats_db.match_result(row | {"won": None, "score1": 5}), "Draw 5-5")
 
 
 if __name__ == "__main__":

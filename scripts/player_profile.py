@@ -20,7 +20,7 @@ from collections.abc import Callable
 
 from ask_engine import DIMS, METRICS, fmt, named_team, rate, table_value
 from confidence import MIN_MATCHES, compare
-from stats_db import StatsDB, nice_day
+from stats_db import StatsDB, match_result, nice_day, only_matches
 
 # the profile's headline numbers, in the order they're shown
 HEADLINE = ["eps", "kd", "kpr", "hs", "kost", "survival", "entry", "win_rate"]
@@ -60,14 +60,6 @@ class Profile:
         return fmt(self.stats.get(key), METRICS[key].kind)
 
 
-def only_matches(alias: str, match_ids: list[str] | None) -> tuple[str, list[str]]:
-    """What keeps a query to match_ids: the " AND ... IN (...)" for its WHERE, on the table called `alias`, and its
-    parameters. Nothing for None (every match), and no match at all for none."""
-    if match_ids is None:
-        return "", []
-    return f" AND {alias}.match_id IN ({', '.join('?' * len(match_ids)) or 'NULL'})", list(match_ids)
-
-
 def _match_stats(db: StatsDB, where: str, params: list[Any], keys: list[str]) -> dict[str, Any]:
     select = ", ".join(f"{METRICS[k].match_sql} AS {k}" for k in keys)
     rows = db.query(f"SELECT {select} FROM match_players t JOIN matches m ON m.match_id = t.match_id WHERE {where}",
@@ -91,10 +83,7 @@ def form(db: StatsDB, key: str, count: int = FORM_MATCHES, match_ids: list[str] 
             WHERE t.player_key = ?{only} ORDER BY m.played_at DESC, m.match_id DESC LIMIT ?""", [key, *ids, count])
     out = []
     for r in rows:
-        mine, theirs = (r["score0"], r["score1"]) if r["team"] == 0 else (r["score1"], r["score0"])
-        result = {1: "Won", 0: "Lost"}.get(r["won"], "Draw")
-        out.append({"Played": nice_day(r["played_at"]), "Map": r["map"] or "—",
-                    "Result": f"{result} {mine}-{theirs}" if mine is not None and theirs is not None else result,
+        out.append({"Played": nice_day(r["played_at"]), "Map": r["map"] or "—", "Result": match_result(r),
                     "K-D-A": f"{r['kills']}-{r['deaths']}-{r['assists']}",
                     "K/D": round(r["kills"] / r["deaths"], 2) if r["deaths"] else float(r["kills"]),
                     "EPS": round(100 * r["rating"]), "match_id": r["match_id"]})

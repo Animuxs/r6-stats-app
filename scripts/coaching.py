@@ -19,8 +19,7 @@ from dataclasses import dataclass
 
 from ask_engine import OPPONENT_SQL, fmt
 from confidence import Difference, compare
-from player_profile import only_matches
-from stats_db import StatsDB, nice_day
+from stats_db import StatsDB, match_result, nice_day, only_matches
 
 RECENT_MATCHES = 10     # "lately": at most this many of the newest matches...
 MIN_TREND_MATCHES = 6   # ...and no more than half of them, so there's as much to compare against
@@ -66,6 +65,7 @@ class Stat:
     share: bool = True               # a share of the tries (a %), else a count per try (kills per round)
     min_tries: int = 20              # each side of a comparison has at least this many tries
     vs_team: bool = True             # compared with teammates (not the team's round wins: they share those)
+    a_hit: str = "kill"              # what one hit is, for a count per try: "9 kills in 12 rounds"
 
     def show(self, rate: float | None) -> str:
         return fmt(None if rate is None else rate * 100, "pct") if self.share else fmt(rate, "ratio")
@@ -74,7 +74,7 @@ class Stat:
         """The numbers behind a rate: "5 of 12 opening duels", "9 kills in 12 rounds"."""
         if self.share:
             return f"{hits:.0f} of {_count(tries, self.a_try)}"
-        return f"{_count(hits, 'kill')} in {_count(tries, self.a_try)}"
+        return f"{_count(hits, self.a_hit)} in {_count(tries, self.a_try)}"
 
 
 def _count(n: float, thing: str) -> str:
@@ -132,11 +132,7 @@ class Match:
 
     @classmethod
     def of(cls, row: dict) -> Match:
-        mine, theirs = (row["score0"], row["score1"]) if row["team"] == 0 else (row["score1"], row["score0"])
-        result = "Draw" if mine == theirs else "Won" if (mine or 0) > (theirs or 0) else "Lost"
-        if mine is not None and theirs is not None:
-            result += f" {mine}-{theirs}"
-        return cls(row["match_id"], row["source"], row["played_at"], row["map"], row["opponent"], result,
+        return cls(row["match_id"], row["source"], row["played_at"], row["map"], row["opponent"], match_result(row),
                    100 * (row["rating"] or 0), row["rounds"] or 0)
 
     @property
@@ -226,8 +222,8 @@ class Coach:
         """A player's (any name they've had) rounds from the stats database: every match they're in, or `match_ids`."""
         key = db.key_of(key)
         only, ids = only_matches("t", match_ids)
-        rows = db.query(f"""SELECT t.match_id, t.team, t.rating, t.rounds, m.source, m.played_at, m.map, m.score0,
-                                   m.score1, {OPPONENT_SQL} AS opponent
+        rows = db.query(f"""SELECT t.match_id, t.team, t.won, t.rating, t.rounds, m.source, m.played_at, m.map,
+                                   m.score0, m.score1, {OPPONENT_SQL} AS opponent
                             FROM match_players t JOIN matches m ON m.match_id = t.match_id
                             WHERE t.player_key = ?{only} ORDER BY m.played_at, m.match_id""", [key, *ids])
         rounds = [Round(**r) for r in db.query(

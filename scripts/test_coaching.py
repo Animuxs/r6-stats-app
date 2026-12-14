@@ -176,5 +176,22 @@ class TestDemoSeason(unittest.TestCase):
         self.assertEqual(coaching.report(self.db, self.me, []).matches, 0)
 
 
+class TestMatchTitle(unittest.TestCase):
+    def row(self, **changes) -> dict:
+        return {"match_id": "m1", "source": None, "played_at": "2026-09-25 20:00:00", "map": "Bank",
+                "opponent": "Rivals", "team": 1, "won": 1, "score0": 5, "score1": 7, "rating": 1.1, "rounds": 12,
+                **changes}
+
+    def test_the_result_is_the_players_own_with_the_score_from_their_side(self):
+        self.assertEqual(Match.of(self.row()).result, "Won 7-5")
+        self.assertEqual(Match.of(self.row(team=0, won=0)).result, "Lost 5-7")
+
+    def test_a_match_without_its_score_still_says_who_won(self):
+        """It used to be "Draw" when the replay had no score: the result comes from the player's own row, as on
+        every other page."""
+        self.assertEqual(Match.of(self.row(score0=None, score1=None)).result, "Won")
+        self.assertEqual(Match.of(self.row(won=None, score0=6, score1=6)).result, "Draw 6-6")
+
+
 if __name__ == "__main__":
     unittest.main()

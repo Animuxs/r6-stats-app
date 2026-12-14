@@ -299,6 +299,22 @@ def nice_time(stamp: str | None) -> str:
     return f"{nice_day(stamp)}, {d.hour % 12 or 12}:{d:%M} {'AM' if d.hour < 12 else 'PM'}"
 
 
+def only_matches(alias: str, match_ids: list[str] | None) -> tuple[str, list[str]]:
+    """What keeps a query to match_ids: the " AND ... IN (...)" for its WHERE, on the table called `alias`, and its
+    parameters. Nothing for None (every match), and no match at all for none."""
+    if match_ids is None:
+        return "", []
+    return f" AND {alias}.match_id IN ({', '.join('?' * len(match_ids)) or 'NULL'})", list(match_ids)
+
+
+def match_result(row: dict) -> str:
+    """"Won 7-5" for a match_players row joined to its match (team, won, score0, score1): the player's own
+    result, as every page says it, with the score from their side when there is one."""
+    result = {1: "Won", 0: "Lost"}.get(row["won"], "Draw")
+    mine, theirs = (row["score0"], row["score1"]) if row["team"] == 0 else (row["score1"], row["score0"])
+    return f"{result} {mine}-{theirs}" if mine is not None and theirs is not None else result
+
+
 def nice_day(stamp: str | None) -> str:
     """"2026-09-25..." -> "Sep 25" (with the year when it isn't this year); "2026-09" -> "Sep 2026"."""
     text = stamp or ""
