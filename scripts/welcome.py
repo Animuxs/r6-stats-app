@@ -26,6 +26,19 @@ _OPEN, _STEP, _SEEN = "welcome_open", "welcome_step", "welcome_version"
 # What's new in each version (its first two numbers), newest first: a title and a few lines. A version without an
 # entry (a fix) shows nothing.
 WHATS_NEW: dict[str, tuple[str, list[str]]] = {
+    "1.12": ("A coach that shows its work, and more on who you play with and against", [
+        "**Coach**: the few things to work on next, each from a gap in your own matches that's too big to be "
+        "chance (with how many matches and rounds it's from), the matches behind it, and what to practice. "
+        "Click a round to watch it in **Round replay**. Ask the assistant “what should I work on?” for the same.",
+        "**Team chemistry** on **Team Analytics**: the duos and trios who win more rounds together than apart, "
+        "and whether the gap is clear or could be chance.",
+        "**Their tendencies** in the scouting report on **Match day**: how they do on attack and defense, in "
+        "opening duels and with the plant, the sites they defend, and the operators they play.",
+        "**Next milestones** on **Players**: your next round number of kills, wins, clutches and more, and about "
+        "how many matches away each one is.",
+        "**The browser edition works offline** once Python has loaded: its fonts and its zip reader are inside "
+        "the page, so it fetches nothing else from other sites.",
+    ]),
     "1.11": ("Your stats on every PC, out to any spreadsheet, and the app the way you read best", [
         "**Sync & devices**: pick a folder in your own OneDrive, Google Drive, Dropbox or iCloud, and every PC you "
         "use the app on keeps one collection of matches, notes, teams and goals. It's encrypted with a passphrase "
