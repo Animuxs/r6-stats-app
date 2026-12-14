@@ -10,6 +10,7 @@ import re
 import streamlit as st
 
 import match_types
+from chemistry import SIZES, Group, chemistry
 import older_matches
 import team_finder
 from ask_engine import rate, situation_table, team_report, team_summary
@@ -27,6 +28,7 @@ ROSTER_SIZE = 5   # players on the field
 MAX_ROSTER = 10   # a team's whole roster, subs and all
 NEW = "New team"
 YOU = "\x00you"  # the map pool's "you" (a team can't be named this)
+VERDICT = {"clear": "Clear", "likely": "Likely"}  # how sure a duo's or trio's difference is (confidence.py)
 
 
 def _fmt_eps(eps: int | None) -> str:
@@ -90,6 +92,41 @@ def _openings_hint(maps: int, key: str) -> None:
                           "are."):
         older_matches.count(older, f"openings_{key}")
         st.rerun()
+
+
+def _chemistry_rows(groups: list[Group]) -> list[dict]:
+    def pct(value: float | None) -> int | None:
+        return None if value is None else round(100 * value)
+
+    return [{"Players": " + ".join(g.names), "Rounds together": g.difference.a.tries, "Matches": g.matches,
+             "Round win % together": pct(g.together), "Without them together": pct(g.apart),
+             "Difference": ("Always together" if g.always else
+                            f"{VERDICT[g.difference.confidence]}: {'better' if g.better else 'worse'} together"
+                            if g.difference.confidence else "Could be chance")} for g in groups]
+
+
+def _chemistry(team: str, found: dict[int, list[Group]]) -> None:
+    """Which of a team's duos and trios ({size: groups}) win more rounds together than the team does without them
+    together."""
+    st.subheader("Chemistry")
+    if not any(found.values()):
+        st.caption("No two of them have played enough rounds together yet.")
+        return
+    if all(g.always for groups in found.values() for g in groups):
+        st.caption(md(f"Every one of {team}'s rounds here had the same players in, so there's nothing to compare "
+                      "a duo with. Chemistry shows once some matches have a sub or another lineup."))
+        return
+    st.caption("Each duo's and trio's round win % when they all played, against the team's other rounds here. "
+               "Only a difference marked Clear (about 95% sure) or Likely (about 90%) is unlikely to be chance: "
+               "the more rounds, the surer.")
+    for size, tab in zip(SIZES, st.tabs(["Duos", "Trios"])):
+        with tab:
+            if found[size]:
+                st.dataframe(_chemistry_rows(found[size]), hide_index=True, column_config={
+                    "Round win % together": st.column_config.NumberColumn(format="%d%%"),
+                    "Without them together": st.column_config.NumberColumn(format="%d%%")})
+            else:
+                st.caption("None with enough rounds together yet.")
 
 
 def _names(choice: str) -> list[str]:
@@ -363,7 +400,8 @@ class TeamsTab(Tab):
                 else:
                     rows = match_types.season("built", every)
                     with self.stats() as db:
-                        report = team_report(db, team, need, [r["match_id"] for r in rows])
+                        ids = [r["match_id"] for r in rows]
+                        report, together = team_report(db, team, need, ids), chemistry(db, teams[team], need, ids)
                     _team_stats(report["summary"], "built")
                     if report["missing"] and len(rows) == len(every):
                         st.warning(f"Not found in {md(team)}'s matches: {md(', '.join(report['missing']))}. "
@@ -374,6 +412,7 @@ class TeamsTab(Tab):
                     st.caption("**EPS** here is from the matches they played for this team; a match where a player was on "
                                "the other side isn't included for them. **All-time EPS** is from every match they've "
                                "played. Both are rounds-weighted averages of their per-match EPS.")
+                    _chemistry(team, together)
                     st.subheader("Matches")
                     match_types.matches_table(rows)
                     dl, track = st.columns([1, 2])

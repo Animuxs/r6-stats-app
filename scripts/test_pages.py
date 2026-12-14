@@ -343,6 +343,34 @@ class TestCoachTab(unittest.TestCase):
         self.assertEqual(at.title[0].value, "Coach")
 
 
+class TestTeamChemistry(unittest.TestCase):
+    """Team Analytics: a built team's duos and trios, and what it says when its lineup never changes."""
+
+    def show(self) -> AppTest:
+        at = SITUATIONS[2].start(self)  # the demo season, its team saved
+        at.switch_page("teams.py").run()
+        next(b for b in at.button if b.label == "Show team stats").click().run()
+        self.assertFalse(problems(at))
+        self.assertIn("Chemistry", [s.value for s in at.subheader])
+        return at
+
+    def test_the_same_five_every_round(self):
+        at = self.show()
+        self.assertTrue(any("had the same players in" in c.value for c in at.caption))
+
+    def test_lineups_that_change(self):
+        from test_chemistry import season
+
+        team = season(10, [("abc", 10, 8), ("acd", 5, 2), ("bcd", 5, 1)])
+        with mock.patch("chemistry.chemistry", return_value={2: team.groups(2), 3: team.groups(3)}):
+            at = self.show()
+        duos = next(d.value for d in at.dataframe if d.value.columns[0] == "Players")  # the first tab's
+        self.assertEqual(list(duos.columns), ["Players", "Rounds together", "Matches", "Round win % together",
+                                              "Without them together", "Difference"])
+        self.assertEqual(duos.iloc[0].tolist(), ["A + B", 100, 10, 80, 30, "Clear: better together"])
+        self.assertIn("Clear: worse together", duos["Difference"].tolist())
+
+
 class TestPlayersTab(unittest.TestCase):
     """Players: one player's profile, then a second player under Compare with."""
 
