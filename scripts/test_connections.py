@@ -17,12 +17,13 @@ from unittest import mock
 
 import streamlit as st
 
+import app_info
 import connections
 import desktop_settings
 import replay_view
 import updates
 from connections import CONNECTIONS, NEVER_SENT, OFFLINE_NOTE, offline, remote, set_offline
-from presentation import render_styles
+from presentation import FONT_CSS, FONT_FILES, render_styles
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -102,16 +103,37 @@ class TestWhatGoesOnline(unittest.TestCase):
                  if not p.name.startswith("test_") and online.search(p.read_text(encoding="utf-8"))}
         self.assertEqual(found, {"app_info", "events", "necc_data", "rosters"})
 
-    def test_the_web_fonts_are_left_out_offline(self):
+    def test_the_fonts_come_with_the_app(self):
+        """Every font a page uses is one of the app's own files, with its license, so no page loads one from another
+        site, online or offline; and every file there is used."""
+        fonts = SCRIPTS / "static" / "fonts"
+        urls = re.findall(r"url\('([^']+)'\)", FONT_CSS)
+        self.assertTrue(urls)
+        self.assertEqual(sorted(url.removeprefix("app/static/fonts/") for url in urls),
+                         sorted(path.name for path in fonts.glob("*.woff2")))
+        for path in fonts.glob("*.woff2"):
+            self.assertEqual(path.read_bytes()[:4], b"wOF2", path.name)
+        for family in FONT_FILES:
+            self.assertIn("SIL Open Font License", (fonts / f"OFL-{family.replace(' ', '')}.txt").read_text(
+                encoding="utf-8"), family)
         with mock.patch.object(st, "markdown") as shown:
-            render_styles("x", fonts=False)
             render_styles("x")
-        without, with_fonts = (call.args[0] for call in shown.call_args_list)
-        self.assertNotIn("fonts.googleapis", without)
-        self.assertIn("fonts.googleapis", with_fonts)
-        self.assertTrue(without.endswith("x</style>"))  # the display settings still last
-        self.assertNotIn("fonts.googleapis", replay_view.page([], fonts=False))
-        self.assertIn("fonts.googleapis", replay_view.page([]))
+        css, viewer = shown.call_args.args[0], replay_view.page([])
+        self.assertTrue(css.startswith("<style>" + FONT_CSS) and css.endswith("x</style>"))  # display settings last
+        self.assertIn(FONT_CSS, viewer)
+        self.assertNotRegex(css + viewer, r"@import|fonts\.g(oogleapis|static)\.com")
+
+    def test_every_way_the_app_starts_serves_its_fonts(self):
+        """Streamlit serves static/ (the fonts) only when it's told to: the Windows app, `python app.py`, and
+        `streamlit run` (or the hosted site) with config.toml, each tell it; and the Windows app bundles them."""
+        root, on = SCRIPTS.parent, "enableStaticServing"
+        self.assertIn(f"--server.{on}=true", app_info.local_server_options({}))
+        self.assertIn(f'"--server.{on}=true"', (root / "desktop" / "launcher.py").read_text(encoding="utf-8"))
+        self.assertRegex((root / ".streamlit" / "config.toml").read_text(encoding="utf-8"),
+                         rf"(?ms)^\[server\]$(?:(?!^\[).)*^{on} = true$")
+        spec = (root / "desktop" / "R6MatchStats.spec").read_text(encoding="utf-8")
+        self.assertIn('(ROOT / "scripts" / "static" / "fonts").iterdir()', spec)
+        self.assertIn('"scripts/static/fonts"', spec)
 
 
 if __name__ == "__main__":

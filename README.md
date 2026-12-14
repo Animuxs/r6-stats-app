@@ -266,8 +266,8 @@ other systems only for these, all listed in the app on **App > Privacy & offline
   page, it asks GitHub's API for the latest release.
 - **Team rosters:** once a day when the Windows app starts, it downloads the published NECC roster
   list from this repository on GitHub (`raw.githubusercontent.com`).
-- **Fonts and logos:** pages load their web fonts from Google Fonts, and a team logo saved as a web
-  address from that address, as any web page does.
+- **Logos:** a team logo saved as a web address loads from that address, as on any web page. The
+  app's fonts come with it, so pages load none from another site.
 - **Events and the NECC feed:** only when you click **Check Liquipedia** or **Sync NECC feed** on
   League & Team, it reads the public event list from [Liquipedia](https://liquipedia.net/rainbowsix)
   or the configured school feed.

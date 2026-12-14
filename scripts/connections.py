@@ -5,8 +5,8 @@ Everything the app reaches on the internet, when, and what goes with it; and off
 off. The Privacy & offline page (privacy.py) shows both.
 
 Your replays, matches, stats, notes, goals, team boards and settings are never sent anywhere: the app has no
-account, no server of its own and no analytics. What it fetches is public (a newer version, team rosters, events,
-fonts and logos), and offline mode stops even that, for someone using the app on this computer (saved in
+account, no server of its own and no analytics. What it fetches is public (a newer version, team rosters, events
+and logos), and offline mode stops even that, for someone using the app on this computer (saved in
 desktop-settings.json next to the stats) or for the visit for anyone else.
 
     offline(), set_offline(on), remote(url), CONNECTIONS, OFFLINE_NOTE
@@ -37,8 +37,6 @@ CONNECTIONS = (
                "That a copy of the app is asking for its newest version", True),
     Connection("Team rosters", "raw.githubusercontent.com", "When the Windows app opens, at most once a day",
                "That a copy of the app is downloading the published NECC rosters", True),
-    Connection("Fonts", "fonts.googleapis.com, fonts.gstatic.com", "When a page opens, by your browser",
-               "What any website visit sends: your IP address and browser", True),
     Connection("Team logos", "The logo's own address (NECC's are on images.leagueos.gg)",
                "When a page shows a logo saved as a web address, by your browser",
                "What any website visit sends: your IP address and browser", True),

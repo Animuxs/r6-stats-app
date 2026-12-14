@@ -1963,11 +1963,11 @@ class TestAppInfo(unittest.TestCase):
 
     def test_a_run_from_source_is_for_this_computer_only(self):
         self.assertEqual(app_info.local_server_options({}), [
-            "--server.address=127.0.0.1", "--browser.gatherUsageStats=false", "--server.enableCORS=true",
-            "--server.enableXsrfProtection=true"])
+            "--server.address=127.0.0.1", "--browser.gatherUsageStats=false", "--server.enableStaticServing=true",
+            "--server.enableCORS=true", "--server.enableXsrfProtection=true"])
         # Codespaces' port forwarding needs the origin checks off (config.toml); it still only listens on localhost
-        self.assertEqual(app_info.local_server_options({"CODESPACES": "true"}),
-                         ["--server.address=127.0.0.1", "--browser.gatherUsageStats=false"])
+        self.assertEqual(app_info.local_server_options({"CODESPACES": "true"}), [
+            "--server.address=127.0.0.1", "--browser.gatherUsageStats=false", "--server.enableStaticServing=true"])
 
     def test_repo_override(self):
         with mock.patch.dict(os.environ, {"R6_GITHUB_REPO": "someone/r6-stats"}):
