@@ -32,7 +32,8 @@ class TestApi(unittest.TestCase):
                       mock.patch.object(api, "DEFAULT_DB_PATH", db)):
             patch.start()
             self.addCleanup(patch.stop)
-        self.client = TestClient(api.app)
+        self.db = db
+        self.client = TestClient(api.app, base_url="http://127.0.0.1:8000")  # the address the API runs at
 
     def test_bundled_necc_directory_without_configuration(self):
         with mock.patch.dict("os.environ", {"NECC_R6_DATA_URL": ""}):
@@ -107,10 +108,82 @@ class TestApi(unittest.TestCase):
 
     def test_school_catalog_keeps_non_ascii_names(self):
         catalog = {"schools": [{"name": "Université Laval", "teams": [{"name": "R6", "roster": ["Émile"]}]}]}
-        self.assertEqual(self.client.post("/api/v1/schools/catalog", content=json.dumps(catalog)).status_code, 200)
+        response = self.client.post("/api/v1/schools/catalog", content=json.dumps(catalog),
+                                    headers={"Content-Type": "application/json; charset=utf-8"})
+        self.assertEqual(response.status_code, 200, response.text)
         schools = self.client.get("/api/v1/schools").json()["schools"]
         self.assertEqual(schools[0]["name"], "Université Laval")
         self.assertEqual(schools[0]["teams"][0]["roster"], ["Émile"])
+
+    def test_another_sites_request_is_refused(self):
+        """A web page can send a request without the browser asking the API first (CORS) when it isn't JSON, and
+        can reach it under its own name by pointing that name at 127.0.0.1 (DNS rebinding). Neither gets in."""
+        catalog = json.dumps({"schools": [{"name": "Planted School", "teams": []}]})
+        for content_type in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", ""):
+            with self.subTest(content_type=content_type):
+                response = self.client.post("/api/v1/schools/catalog", content=catalog,
+                                            headers={"Content-Type": content_type, "Origin": "https://evil.example"})
+                self.assertEqual(response.status_code, 415)
+        self.assertFalse(api._catalog_path().exists())  # nothing saved
+        for host in ("rebind.evil.example", "rebind.evil.example:8000", "127.0.0.1.evil.example"):
+            with self.subTest(host=host):
+                self.assertEqual(self.client.get("/api/v1/seasons", headers={"Host": host}).status_code, 400)
+        for host in ("127.0.0.1:8000", "localhost:8000", "localhost"):
+            with self.subTest(host=host):
+                self.assertEqual(self.client.get("/api/v1/health", headers={"Host": host}).status_code, 200)
+
+    def test_a_catalogs_logos_and_colors_are_checked(self):
+        catalog = {"schools": [{"name": "North", "logo_url": "http://tracker.example/pixel.png", "color": "red;}",
+                                "teams": [{"name": "R6", "logo_url": "https://cdn.example/r6.png",
+                                           "primary_color": "#1A2b3C", "roster": ["Ash"]}]},
+                               {"name": "South", "logo_url": "https://user:pw@cdn.example/s.png",
+                                "teams": [{"name": "R6", "logo_url": "javascript:alert(1)", "roster": ["Ash"]}]}]}
+        response = self.client.post("/api/v1/schools/catalog", json=catalog)
+        self.assertEqual(response.status_code, 200, response.text)
+        north, south = response.json()["schools"]
+        self.assertEqual((north["logo_url"], north["primary_color"]), (None, None))
+        self.assertEqual((north["teams"][0]["logo_url"], north["teams"][0]["primary_color"]),
+                         ("https://cdn.example/r6.png", "#1A2b3C"))
+        self.assertEqual((south["logo_url"], south["teams"][0]["logo_url"]), (None, None))
+
+    def test_a_logged_match_counts_on_every_page(self):
+        """A match saved from the web or Unity client goes into the stats database too (Players, the Coach, Ask,
+        Team Analytics, Match History), with only the players picked, as confirming it in the app does."""
+        from stats_db import StatsDB
+        body = {"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:2]}, "source": "Match-2026-10-01_20-00-00-1"}
+        response = self.client.post("/api/v1/seasons/S1/matches/log", json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+        with StatsDB(self.db) as db:
+            self.assertEqual(db._conn.execute("SELECT match_id, source FROM matches").fetchall()[0][:],
+                             (response.json()["stats_match_id"], "Match-2026-10-01_20-00-00-1"))
+            kept = {r[0] for r in db._conn.execute("SELECT player FROM match_players")}
+        self.assertEqual(kept, set(TEAM0[:2]))
+        again = self.client.post("/api/v1/seasons/S1/matches/log", json=body)  # saving it twice keeps one
+        self.assertEqual(again.status_code, 200, again.text)
+        with StatsDB(self.db) as db:
+            self.assertEqual(db._conn.execute("SELECT COUNT(*) FROM matches").fetchone()[0], 1)
+
+    def test_a_fuller_copy_already_in_the_stats_is_kept(self):
+        """The season counts the match; the stats keep the copy from the folder that holds more of it, not a 400."""
+        from stats_db import StatsDB
+        with StatsDB(self.db) as db:
+            db.import_match("Full-folder", SAMPLE_MATCH, players=TEAM0)
+        short = copy.deepcopy(SAMPLE_MATCH)
+        short["rounds"] = short["rounds"][:1]
+        response = self.client.post("/api/v1/seasons/S1/matches/log",
+                                    json={"match": short, "rosters": {"Varsity": TEAM0[:2]}, "source": "Part"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(response.json()["stats_match_id"])
+        self.assertIn("Full-folder", response.json()["stats_note"])
+        self.assertGreater(response.json()["rounds_logged"], 0)
+        with StatsDB(self.db) as db:
+            self.assertEqual([r[0] for r in db._conn.execute("SELECT source FROM matches")], ["Full-folder"])
+
+    def test_picked_players_who_didnt_play_are_a_400(self):
+        response = self.client.post("/api/v1/seasons/S1/matches/log",
+                                    json={"match": SAMPLE_MATCH, "rosters": {"Varsity": ["Nobody Here"]}})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("None of the players you picked", response.json()["detail"])
 
 
 if __name__ == "__main__":

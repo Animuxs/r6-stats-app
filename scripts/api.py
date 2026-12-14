@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
 import events
@@ -20,8 +21,14 @@ from necc_data import MAX_CATALOG_BYTES, bundled_school_catalog, fetch_school_ca
 from file_guard import ReplayScanner
 from parser import ReplayParseError, collect_rec_files, group_by_match, parse_match, r6_dissect_available, save_uploads
 from season_stats import DEFAULT_DB_PATH, GENERIC_TEAM_NAMES, StatsError, StatsManager
+from stats_db import NotAdded, StatsDB
 
 PARALLEL_MATCHES = 4  # r6-dissect runs as its own process; each can use a few hundred MB
+# The addresses the API answers to. It runs on this computer only, so a request naming any other host is a web page
+# reaching it through DNS rebinding (a site whose name it points at 127.0.0.1): refused. R6_API_HOSTS adds names,
+# comma-separated, for a deployment that serves the API under its own.
+ALLOWED_HOSTS = ["127.0.0.1", "localhost",
+                 *(h.strip() for h in os.environ.get("R6_API_HOSTS", "").split(",") if h.strip())]
 
 
 app = FastAPI(title="R6 Match Intelligence API", version="1.0.0")
@@ -32,10 +39,13 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 
 class MatchLogRequest(BaseModel):
     match: dict[str, Any]
+    # where the match was read from (the parse response's "name": its replay folder); it tells two copies apart
+    source: str = Field(default="", max_length=260)
     # team name -> the players confirmed for this match: only they are logged
     rosters: dict[str, list[str]] = Field(default_factory=dict)
 
@@ -159,20 +169,39 @@ def log_match(season: str, payload: MatchLogRequest) -> dict[str, Any]:
             # a replay's own labels ("YOUR TEAM", ...) would lump every opponent together
             generic = team.strip().upper() in GENERIC_TEAM_NAMES
             manager.add_players([p for p in players if p.strip()], team=None if generic else team.strip())
+        stats_note = ""
         try:
             result = manager.log_match(payload.match, players=picked)
-        except StatsError as error:
+            try:
+                stats_id = _add_to_stats(payload, picked)
+            except NotAdded as error:
+                if not (result.players_logged or result.rounds_skipped_duplicate):
+                    raise  # nobody to count: neither page saved anything
+                # the season counted it, and the stats already hold a fuller copy of this match: keep that one
+                stats_id, stats_note = None, str(error)
+        except (StatsError, NotAdded) as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise HTTPException(status_code=400, detail=f"That isn't a parsed match: {error!r}") from error
         return {
             "match_id": result.match_id,
+            "stats_match_id": stats_id,
+            "stats_note": stats_note,
             "rounds_logged": result.rounds_logged,
             "rounds_skipped_duplicate": result.rounds_skipped_duplicate,
             "players_logged": sorted(result.players_logged),
             "untracked_players": sorted(result.untracked_players),
             "warnings": result.warnings,
         }
+
+
+def _add_to_stats(payload: MatchLogRequest, players: list[str]) -> str:
+    """Add the match to the stats database too, with only `players`, as confirming it in the app does, so Players,
+    the Coach, Ask, Team Analytics and Match History count it; returns its match id there."""
+    match = payload.match
+    source = payload.source.strip() or f"api:{match.get('match_id') or 'unknown'}"
+    with StatsDB(DEFAULT_DB_PATH) as db:
+        return db.import_match(source, match, files=len(match.get("rounds") or []), players=players)
 
 
 @app.get("/api/v1/events")
@@ -210,6 +239,9 @@ def schools() -> dict[str, Any]:
 
 @app.post("/api/v1/schools/catalog")
 async def import_school_catalog(request: Request) -> dict[str, Any]:
+    # JSON only: a web page can send any other type here without the browser asking the API first (CORS)
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="Send the catalog as application/json.")
     body = await request.body()
     if len(body) > MAX_CATALOG_BYTES:
         raise HTTPException(status_code=413, detail="The catalog exceeds the 2 MB limit.")

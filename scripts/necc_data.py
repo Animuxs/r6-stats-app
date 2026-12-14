@@ -23,6 +23,20 @@ def _text(value: Any, default: str = "") -> str:
     return value if isinstance(value, str) and value.strip() else default
 
 
+def _logo(value: Any) -> str | None:
+    """`value` if it's an https:// address of a picture, else None: a catalog is anyone's file, and an address from
+    it is fetched by whatever shows the logo, so nothing but a plain HTTPS link is kept."""
+    if not isinstance(value, str) or len(value) > 2048:
+        return None
+    url = urlparse(value.strip())
+    return value.strip() if url.scheme == "https" and url.hostname and not url.username and not url.password else None
+
+
+def _color(value: Any) -> str | None:
+    """`value` if it's a #rrggbb color, else None (it goes into a page's styles)."""
+    return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else None
+
+
 def _roster(team: dict[str, Any]) -> list[str]:
     raw = _list(team.get("roster") or team.get("players") or team.get("members"))
     names = []
@@ -64,8 +78,8 @@ def normalize_school_catalog(payload: Any) -> list[dict[str, Any]]:
                 "name": _text(raw_team.get("name")) or _text(raw_team.get("team"), "Rainbow Six"),
                 "id": raw_team.get("id"),
                 "division": _text(raw_team.get("division")),
-                "primary_color": raw_team.get("primary_color"),
-                "logo_url": raw_team.get("logo_url"),
+                "primary_color": _color(raw_team.get("primary_color")),
+                "logo_url": _logo(raw_team.get("logo_url")),
                 "game": game or "Rainbow Six Siege",
                 "roster": _roster(raw_team),
                 "standings": raw_team.get("standings") or source.get("standings"),
@@ -81,8 +95,8 @@ def normalize_school_catalog(payload: Any) -> list[dict[str, Any]]:
             })
         schools.append({
             "name": name.strip(),
-            "logo_url": source.get("logo_url") or source.get("logo"),
-            "primary_color": source.get("primary_color") or source.get("color"),
+            "logo_url": _logo(source.get("logo_url") or source.get("logo")),
+            "primary_color": _color(source.get("primary_color") or source.get("color")),
             "teams": teams,
         })
     if not schools:
