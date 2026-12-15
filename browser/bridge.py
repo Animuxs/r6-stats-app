@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import re
 import shutil
 from dataclasses import asdict
@@ -203,6 +204,13 @@ def _player(db, args: dict) -> dict:
     return result
 
 
+def _count(value, default: int, low: int, high: int) -> int:
+    """A number field's value, whole and between low and high; default when it isn't a number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return default
+    return max(low, min(high, int(value)))
+
+
 def _viewers_now(args: dict) -> datetime | None:
     """The viewer's own clock, as the page sends it ("2026-12-14T21:30:00", their local time with no zone), so
     "this week" and "tonight" are theirs, as on the Windows app. None (the clock here) when it isn't one."""
@@ -390,7 +398,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
             elif action == "ask":  # Ask: the assistant, as the Windows app's Ask page answers
                 result = _assistant(db, planned, args)
             elif action == "team":
-                team, need = str(args.get("team", "")), max(1, min(5, int(args.get("minimum", 3))))
+                team, need = str(args.get("team", "")), _count(args.get("minimum"), 3, 1, 5)
                 result = team_report(db, team, min_players=need)
                 roster = db.rosters().get(team, [])
                 result["matches"] = match_rows(db.team_matches(roster, min(need, len(roster))))  # as the Windows app lists them

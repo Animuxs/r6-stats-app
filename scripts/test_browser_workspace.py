@@ -802,6 +802,9 @@ class TestBrowserWorkspace(unittest.TestCase):
 
         result = self.run_engine("team", team="Test team", minimum=1)
         self.assertEqual(result["team"], "Test team")
+        for odd in (None, "3", [], {}, True, float("inf"), 10 ** 40):  # the number field's value, or 3 when it isn't one
+            with self.subTest(minimum=odd):
+                self.assertEqual(self.run_engine("team", team="Test team", minimum=odd)["team"], "Test team")
         self.assertEqual({p["name"] for p in result["players"]}, set(self.entry["players"]))
         # the team's situations as the Windows app lists them, not the summary's own keys
         self.assertEqual(result["situations"], situation_table(result["summary"]))
