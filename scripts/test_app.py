@@ -446,6 +446,19 @@ class TestDemoSeason(unittest.TestCase):
         self.assertIn("**Map veto**\n```", message)
         self.assertIn(f"\nMap veto: {advice}\n", plan)  # in the plan posted to the team too
 
+    def test_restoring_a_file_that_isnt_a_match_day_backup_says_so(self):
+        """Even one nested too deeply for Python's JSON reader, which raises RecursionError rather than ValueError."""
+        at = run_app()
+        at.query_params["demo"] = "1"
+        at.run()
+        at.switch_page("matchday.py").run()
+        for data, said in ((b"[" * 100_000, "nested too deeply"), (b"[1, 2]", "JSON object")):
+            with self.subTest(said=said):
+                at.file_uploader(key="matchday_restore").set_value(("plan.json", data, "application/json")).run()
+                next(b for b in at.button if b.label == "Restore planning data").click().run()
+                self.assertFalse(at.exception)
+                self.assertTrue(any(said in e.value for e in at.error), [e.value for e in at.error])
+
     def test_a_link_opens_the_demo(self):
         with mock.patch.object(app_info, "is_loopback", return_value=True):
             at = AppTest.from_file(APP, default_timeout=60)

@@ -485,5 +485,17 @@ class TestReplayScanner(unittest.TestCase):
         ReplayScanner.check_batch(10, 10 * 1024**2)
 
 
+class TestJsonValue(unittest.TestCase):
+    """JSON from outside the app (an upload, a download, another PC's file): anything that isn't is a ValueError."""
+
+    def test_json_is_read(self):
+        self.assertEqual(file_guard.json_value(b'{"a": [1, "\xc3\xa9"]}'), {"a": [1, "\u00e9"]})
+
+    def test_anything_else_is_a_value_error(self):
+        for data in (b"", b"{", b"\xff\xfe", "[" * 100_000, b"[" * 100_000 + b"]" * 100_000):
+            with self.subTest(data=data[:8]), self.assertRaises(ValueError):
+                file_guard.json_value(data)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,7 +12,6 @@ any NECC team, yours or an opponent's. NECC's school directory is here too."""
 from __future__ import annotations
 
 import html
-import json
 import os
 import re
 import sqlite3
@@ -25,6 +24,7 @@ import rosters
 from team_ui import roster_html, team_card, team_css
 from app_info import is_public_host
 from connections import OFFLINE_NOTE, offline, remote
+from file_guard import json_value
 from branding import DEFAULT_COMPETITION, DEFAULT_THEME, apply_competition, apply_theme
 from necc_data import MAX_CATALOG_BYTES, bundled_school_catalog, fetch_school_catalog, normalize_school_catalog
 from season_stats import StatsError
@@ -371,9 +371,9 @@ def necc_directory() -> None:
                     raw = uploaded.getvalue()
                     if len(raw) > MAX_CATALOG_BYTES:
                         raise ValueError("The school catalog exceeds the 2 MB limit.")
-                    session.set("necc_schools", normalize_school_catalog(json.loads(raw)))
+                    session.set("necc_schools", normalize_school_catalog(json_value(raw)))
                     session.set("necc_catalog_source", uploaded.name)
-                except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+                except ValueError as error:
                     st.error(f"Could not import catalog: {error}")
 
     schools = session.get("necc_schools", [])

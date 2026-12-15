@@ -478,6 +478,12 @@ class TestEncryption(PCs):
         laptop_sync.use(self.cloud, "another passphrase entirely")
         self.assertEqual(laptop_sync.needs_passphrase, "")
 
+    def test_a_key_file_nested_too_deeply_is_said_to_be_damaged(self):
+        """Anyone who can write to the cloud folder can leave any file there: it's turned down, not a crash."""
+        (self.cloud / FOLDER_NAME / KEY_NAME).write_bytes(b"[" * 100_000)
+        with self.assertRaisesRegex(BadLibrary, "key file is damaged"):
+            self.join("laptop")
+
     def test_a_lost_key_file_is_made_again_with_the_same_key(self):
         laptop_sync = self.join("laptop")
         key = self.desk_sync.folder_key

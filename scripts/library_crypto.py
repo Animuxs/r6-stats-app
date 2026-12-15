@@ -30,6 +30,8 @@ from typing import Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from file_guard import json_value
+
 MAGIC = b"R6LIBENC"  # the start of an encrypted library file
 _VERSION = 1
 FOLDER, PASSPHRASE = 1, 2  # what opens a file: the sync folder's key, or a passphrase of its own
@@ -109,7 +111,7 @@ def lock_key(key: bytes, passphrase: str) -> bytes:
 
 def _key_file(data: bytes) -> dict[str, Any]:
     try:
-        body = json.loads(data)
+        body = json_value(data)
     except ValueError:
         body = None
     if not isinstance(body, dict) or body.get("format") != KEY_FORMAT or body.get("kdf") != "scrypt":

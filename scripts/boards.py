@@ -20,6 +20,7 @@ from uuid import uuid4
 import streamlit as st
 
 from branding import local_preferences, preference_path, write_json
+from file_guard import json_value
 from chart_engine import AXES, CHART_METRICS, KINDS as CHARTS, SPLITS, WHO, ChartSpec, valid
 from session import Session
 from team_accounts import AccountError
@@ -141,8 +142,8 @@ def from_file(data: bytes) -> list[dict[str, Any]]:
     if len(data) > 1_000_000:
         raise ValueError("That file is too large to be a team board.")
     try:
-        boards = clean(json.loads(data))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        boards = clean(json_value(data))
+    except ValueError:
         boards = []
     if not boards:
         raise ValueError("That isn't a team board: choose a file saved with Download this board.")

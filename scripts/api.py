@@ -23,7 +23,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 import events
 from necc_data import MAX_CATALOG_BYTES, bundled_school_catalog, fetch_school_catalog, normalize_school_catalog
-from file_guard import ReplayScanner
+from file_guard import ReplayScanner, json_value
 from parser import ReplayParseError, collect_rec_files, group_by_match, parse_match, r6_dissect_available, save_uploads
 from season_stats import DEFAULT_DB_PATH, GENERIC_TEAM_NAMES, StatsError, StatsManager
 from stats_db import NotAdded, StatsDB
@@ -310,9 +310,8 @@ async def import_school_catalog(request: Request) -> dict[str, Any]:
     if len(body) > MAX_CATALOG_BYTES:
         raise HTTPException(status_code=413, detail="The catalog exceeds the 2 MB limit.")
     try:
-        payload = json.loads(body)
-        normalized = normalize_school_catalog(payload)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+        normalized = normalize_school_catalog(json_value(body))
+    except ValueError as error:
         raise HTTPException(status_code=400, detail=f"Invalid school catalog: {error}") from error
     path = _catalog_path()
     path.parent.mkdir(parents=True, exist_ok=True)

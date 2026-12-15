@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from file_guard import json_value
 from library_crypto import (KEY_NAME, BadLibrary, key_id, lock_key, locked_key_id, new_key, seal,
                             unlock_key, unseal)
 from stats_db import (MATCH_TABLES, MAX_NOTE, MAX_TYPE, SYNCED, BadNote, StatsDB, clean_vod, default_path,
@@ -75,7 +76,7 @@ def read(data: bytes, *, key: bytes | None = None, passphrase: str | None = None
     if len(raw) > MAX_BYTES:
         raise BadLibrary("That library file is too big to be one.")
     try:
-        body = json.loads(raw)
+        body = json_value(raw)
     except ValueError:
         raise BadLibrary(_NOT_ONE) from None
     if not isinstance(body, dict) or body.get("format") != FORMAT or not isinstance(body.get("version"), int):

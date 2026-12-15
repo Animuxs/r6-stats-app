@@ -6,6 +6,7 @@ from uuid import uuid4
 import streamlit as st
 
 from branding import current_theme
+from file_guard import json_value
 from matchday_data import (AVAILABILITY, KINDS, MatchdayWorkspace, calendar_file, fixture_when, fixture_zone,
                            team_post)
 from metrics_engine import DISCORD_LIMIT
@@ -92,12 +93,12 @@ class MatchdayTab(Tab):
                   wrap_lines=True, height=220)
         st.download_button("Export match-day JSON", json.dumps(workspace.to_dict(), indent=2),
                            file_name="R6MatchStats-Matchday.json", mime="application/json")
-        uploaded = st.file_uploader("Restore match-day JSON", type=["json"], max_upload_size=1)
+        uploaded = st.file_uploader("Restore match-day JSON", type=["json"], max_upload_size=1, key="matchday_restore")
         if uploaded and st.button("Restore planning data"):
             try:
                 if uploaded.size > 1000000:
                     raise ValueError("Choose a match-day backup under 1 MB.")
-                restored = MatchdayWorkspace.from_dict(json.loads(uploaded.getvalue()))
+                restored = MatchdayWorkspace.from_dict(json_value(uploaded.getvalue()))
             except ValueError as exc:
                 st.error(str(exc))
             else:

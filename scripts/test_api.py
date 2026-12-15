@@ -197,6 +197,14 @@ class TestApi(unittest.TestCase):
                          ("https://cdn.example/r6.png", "#1A2b3C"))
         self.assertEqual((south["logo_url"], south["teams"][0]["logo_url"]), (None, None))
 
+    def test_a_catalog_nested_too_deeply_is_turned_away_and_nothing_saved(self):
+        """Python's JSON reader raises RecursionError, not ValueError, on this: a 400 saying so, not a server error."""
+        response = self.client.post("/api/v1/schools/catalog", content=b"[" * 100_000,
+                                    headers={"Content-Type": "application/json"})
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("nested too deeply", response.json()["detail"])
+        self.assertFalse(api._catalog_path().exists())
+
     def test_one_unreadable_logo_doesnt_turn_the_catalog_away(self):
         """"https://[" makes Python's URL parser raise: that logo is dropped, and the rest of the catalog kept."""
         catalog = {"schools": [{"name": "East", "logo_url": "https://[bad",
