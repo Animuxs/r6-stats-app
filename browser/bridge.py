@@ -261,7 +261,8 @@ def _assistant(db, planned, args: dict) -> dict:
             "answer": None if answer is None else {"ok": answer.ok, "understood": answer.understood,
                                                    "headline": answer.headline, "notes": list(answer.notes),
                                                    "chart": answer.chart},
-            "columns": columns, "rows": rows, "formats": formats, "chart": reply.chart is not None,
+            "columns": columns, "rows": rows, "formats": formats,
+            "chart": _drawn(reply.chart, reply.question) if reply.chart is not None else None,
             "links": [link for i, link in enumerate(links) if link[0] != "ask"
                       and (link[0], link[1]) not in {(l[0], l[1]) for l in links[:i]}],  # each once, in order
             "suggestions": reply.next_questions()[:3], "open": opens,
@@ -272,9 +273,8 @@ def _chart(db, args: dict) -> dict:
     """Charts, as the Windows app's page: a request in plain English, read and drawn from the same Python
     (chart_engine). The page draws the rows; the table, the Discord message and the workbook come from here."""
     from ask_engine import Vocab
-    from chart_engine import ADVANCED_EXAMPLES, EXAMPLES, TIME_AXES, build, describe, nice_x, parse
+    from chart_engine import ADVANCED_EXAMPLES, EXAMPLES, build, parse
     from spreadsheet import workbook
-    from table_text import chat_message, file_name
 
     result: dict[str, Any] = {"examples": EXAMPLES + ADVANCED_EXAMPLES}
     request = args.get("request")
@@ -283,21 +283,28 @@ def _chart(db, args: dict) -> dict:
         return result
     vocab, now = Vocab.from_db(db), _viewers_now(args)
     spec = parse(request, vocab, now)
-    chart = build(spec, db, vocab, now)
-    table = chart.table()
-    about = describe(chart)
+    result.update(_drawn(build(spec, db, vocab, now), request))
+    if args.get("xlsx"):
+        result["xlsx"] = base64.b64encode(workbook({"Chart": result["table"]})).decode("ascii")
+    return result
+
+
+def _drawn(chart, request: str) -> dict:
+    """A chart as the page draws it (charts.js): its rows with what each point is called, its labels, and its
+    table and Discord message. Charts and Ask's chart replies both send this."""
+    from chart_engine import TIME_AXES, describe, nice_x
+    from table_text import chat_message, file_name
+
+    spec, table, about = chart.spec, chart.table(), describe(chart)
     # what each point is called: the match's day and map, a nicer day, or the x as it is
     label = (lambda r: r.get("label") or nice_x(r["x"], spec.x)) if spec.x in TIME_AXES else (lambda r: str(r["x"]))
-    result.update(request=request, kind=spec.kind, x=spec.x, title=chart.title, about=about, notes=chart.notes,
-                  xLabel=chart.x_label, yLabel=chart.y_label, y2Label=chart.y2_label, seriesLabel=chart.series_label,
-                  format=chart.y_format, references=chart.references, trend=spec.trend, zero=spec.zero,
-                  labels=spec.labels, normalize=spec.normalize, table=table, file=file_name(chart.title.split(" · ")[0])[:80],
-                  rows=[{**{k: r[k] for k in ("x", "y", "series", "x2", "y2") if k in r},
-                         "name": label(r) if spec.kind not in ("scatter", "histogram") else ""} for r in chart.rows],
-                  discord=chat_message(f"**{chart.title}**\n{about}", {"The numbers": table}))
-    if args.get("xlsx"):
-        result["xlsx"] = base64.b64encode(workbook({"Chart": table})).decode("ascii")
-    return result
+    return dict(request=request, kind=spec.kind, x=spec.x, title=chart.title, about=about, notes=chart.notes,
+                xLabel=chart.x_label, yLabel=chart.y_label, y2Label=chart.y2_label, seriesLabel=chart.series_label,
+                format=chart.y_format, references=chart.references, trend=spec.trend, zero=spec.zero,
+                labels=spec.labels, normalize=spec.normalize, table=table, file=file_name(chart.title.split(" · ")[0])[:80],
+                rows=[{**{k: r[k] for k in ("x", "y", "series", "x2", "y2") if k in r},
+                       "name": label(r) if spec.kind not in ("scatter", "histogram") else ""} for r in chart.rows],
+                discord=chat_message(f"**{chart.title}**\n{about}", {"The numbers": table}))
 
 
 _BUILT: dict[str, Any] = {}  # the last stats database made: {"digest", "folder", "path"}

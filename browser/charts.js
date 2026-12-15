@@ -272,9 +272,8 @@
   }
 
   // ---------------------------------------------------------------- page --
-  // the chart, drawn as wide as its box, with a tooltip that follows the pointer (and a tap)
-  function place(c){
-    const holder=$("ch-chart");
+  // the chart, drawn as wide as its box, with a tooltip that follows the pointer (and a tap); Ask draws its charts too
+  function place(c,holder=$("ch-chart")){
     if(!holder)return null;
     const made=draw(c,Math.max(300,Math.floor(holder.clientWidth||720)));
     if(!made){holder.innerHTML="";return null;}
@@ -336,6 +335,7 @@
     box.querySelectorAll("[data-chart]").forEach(b=>b.onclick=()=>{$("ch-request").value=b.dataset.chart;safely(()=>run(b.dataset.chart));});
     result(c);
   }
+  window.R6Charts={place};
   let resized=0;
   window.addEventListener("resize",()=>{clearTimeout(resized);resized=setTimeout(()=>{if(shown?.rows?.length&&!$("charts").hidden)place(shown);},150);});
   document.addEventListener("r6workspace",()=>{if(!$("charts").hidden)safely(page);});

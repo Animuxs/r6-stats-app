@@ -399,8 +399,10 @@ class TestAssistant(DemoSeason, unittest.TestCase):
         me, other = (name.casefold() for name in demo_season.ROSTER[1:3])  # Players opens on the two compared
         self.assertIn(["players", "See them side by side on Players", {"player": me, "vs": other}],
                       self.ask(f"compare me and {demo_season.ROSTER[2]}")["links"])
-        chart = self.ask("My K/D over time chart")
-        self.assertTrue(chart["chart"])
+        chart = self.ask("My K/D over time chart")  # drawn as Charts draws the same request
+        drawn = json.loads(bridge.workspace(json.dumps(self.state), "chart",
+                                            json.dumps({"request": "My K/D over time chart", "now": self.NOW})))
+        self.assertEqual(chart["chart"], {k: v for k, v in drawn.items() if k != "examples"})
         self.assertNotIn("charts", [tab for tab, _ in chart["links"]])  # its own button: Change it on Charts
 
     def test_a_task_changes_nothing_and_says_so(self):
