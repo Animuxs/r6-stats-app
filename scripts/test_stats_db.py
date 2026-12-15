@@ -497,6 +497,25 @@ class TestRenamedPlayers(unittest.TestCase):
         db.remove_match("m21")  # the newest name with it
         self.assertEqual((db.players(), db.other_names(), db.me()), ({"ana": "Ana", "a2": "a2"}, {}, "Ana"))
 
+    def test_who_you_are_is_worked_out_again_only_when_the_stats_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stats.db"
+            with StatsDB(path) as db, StatsDB(path) as other:
+                db.import_match("Match-2026-09-20_19-00-00-1", dict(small_match(), match_id="m20"))
+                asked = []
+                db._conn.set_trace_callback(lambda sql: asked.append(sql) if "GROUP BY recorder" in sql else None)
+                self.assertEqual([db.me() for _ in range(3)], ["a1"] * 3)
+                self.assertEqual(len(asked), 1)  # every page asks, some once for each upcoming opponent
+                # a newer match recorded by a2 (another PC's, say), added on another connection: as many, but newer
+                other.import_match("Match-2026-09-21_19-00-00-1", dict(small_match(), match_id="m21",
+                                                                       recording_player="a2"))
+                self.assertEqual(db.me(), "a2")
+                db.remove_match("m21")  # and a change made here
+                self.assertEqual(db.me(), "a1")
+                db.viewer = "a2"  # a team profile picked: whose view, not whose replays
+                self.assertEqual(db.me(), "a2")
+                self.assertEqual(len(asked), 3)
+
     def test_names_linked_by_hand(self):
         """Two accounts (a second one, or a name changed before replays said whose account it was) are one player
         once they're linked, and two again once they're unlinked."""
