@@ -1,6 +1,28 @@
 """Identical detailed player columns for built teams and season teams in every edition."""
-from ask_engine import player_report
+from typing import Any
+
+from ask_engine import named_team, player_report
 from metrics_engine import pro_league_row, round_eps
+from stats_db import EVENT, nice_time
+
+
+def opponent(r: dict[str, Any]) -> str:
+    """The team this one played, when it has a name of its own."""
+    other = r["team1"] if r["team"] == 0 else r["team0"]
+    return other.strip() if named_team(other) else ""
+
+
+def score(r: dict[str, Any]) -> str:
+    """A team's score in a match, its own first."""
+    return f"{r['score0']}–{r['score1']}" if r["team"] == 0 else f"{r['score1']}–{r['score0']}"
+
+
+def match_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each of a team's matches (StatsDB.team_matches) as both editions list them: when, where, against whom,
+    and the score from the team's side."""
+    return [{"When": nice_time(r["played_at"]), "Map": r["map"], "Against": opponent(r), "Type": r["type"],
+             "Stage": r["stage"], EVENT: r["event"], "Score": score(r), "Result": {1: "Win", 0: "Loss"}.get(r["won"], "Draw"),
+             "Players": r["players"]} for r in rows]
 
 
 def player_table(records: list[dict]) -> list[dict]:

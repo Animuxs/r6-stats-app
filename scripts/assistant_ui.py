@@ -7,23 +7,23 @@ open. It's a Streamlit fragment, so sending a message redraws only the panel, ne
 and the conversation lives in the Session, so changing tabs keeps it (and where it was) as it was.
 It can be turned off from the sidebar; the Windows app remembers that choice.
 
-When a reply is a task (assistant_tasks.py), the panel carries it out: straight away when it only moves around the
-app ("take me to Match History"), or with a button and Cancel when it changes your stats ("mark my last match as a
-scrim"). The Ask page offers a task's button too.
+When a reply is a task (assistant_tasks.py), the panel carries it out (assistant_actions.py): straight away when it
+only moves around the app ("take me to Match History"), or with a button and Cancel when it changes your stats ("mark
+my last match as a scrim"). The Ask page offers a task's button too.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
 from app_info import APP_VERSION, GITHUB_REPO, desktop_data_dir, is_windows_app
-import assistant_tasks
+import assistant_actions
 import sources
-from assistant import Conversation, Reply, starters
+from ask_engine import LONGEST_QUESTION
+from assistant import Conversation, as_message, starters
 from chart_engine import Chart, ChartSpec
 from chart_view import draw
 from connections import OFFLINE_NOTE, offline
@@ -79,20 +79,25 @@ def reports_folder() -> Path | None:
 
 
 def saved_reports(session: Session) -> list[dict[str, Any]]:
-    folder = reports_folder()
-    return load_reports(folder) if folder else list(session.get(_SESSION_REPORTS, []))
+    """The reports, newest first: the ones kept for this session (those the file couldn't take too), then the
+    file's."""
+    kept, folder = list(session.get(_SESSION_REPORTS, [])), reports_folder()
+    asked = {r["question"].casefold() for r in kept}
+    return kept + [r for r in (load_reports(folder) if folder else []) if r["question"].casefold() not in asked]
 
 
-def _keep(session: Session, report: dict[str, Any]) -> None:
+def _keep(session: Session, report: dict[str, Any]) -> bool:
+    """Keep `report`; whether it's on this computer (else it's kept for this session)."""
     folder = reports_folder()
     if folder:
         try:
             save_report(folder, report)
-            return
+            return True
         except OSError:
             pass  # kept for this session instead
     session.set(_SESSION_REPORTS, [report] + [r for r in session.get(_SESSION_REPORTS, [])
                                               if r["question"].casefold() != report["question"].casefold()])
+    return False
 
 
 def forget_report(session: Session, report_id: str) -> None:
@@ -110,8 +115,8 @@ def report_box(session: Session, key: str, *, question: str, answer: str = "", u
     """A Report button, which opens a short form; once sent, a link to send it on as a GitHub issue."""
     sent = session.get(f"{key}_sent")
     if sent and sent.get("question") == question:
-        st.success("Reported, thanks! It's saved on this computer. Send it to the developers so they can add it:",
-                   icon=":material/flag:")
+        kept = "It's saved on this computer." if session.get(f"{key}_saved") else "It's kept until you close the app."
+        st.success(f"Reported, thanks! {kept} Send it to the developers so they can add it:", icon=":material/flag:")
         st.link_button("Send on GitHub", issue_url(sent, GITHUB_REPO), icon=":material/open_in_new:",
                        disabled=offline(), help=OFFLINE_NOTE.format("It can be sent") if offline() else
                        "Opens GitHub's new-issue page with your report filled in. You can edit it before you send "
@@ -134,7 +139,7 @@ def report_box(session: Session, key: str, *, question: str, answer: str = "", u
     if save:
         report = new_report(question, answer=answer, understood=understood, where=where, page=page,
                             comment=comment, version=APP_VERSION)
-        _keep(session, report)
+        session.set(f"{key}_saved", _keep(session, report))
         session.set(f"{key}_sent", report)
         session.pop(f"{key}_open")
         _rerun()
@@ -159,18 +164,6 @@ def _in_fragment() -> bool:
 
 # ------------------------------------------------------------ the replies --
 
-def as_message(reply: Reply) -> dict[str, Any]:
-    """A reply as kept in the chat: plain values only, so the Session can hold it."""
-    columns, rows, formats = reply.table
-    answer = reply.answer
-    return {"role": "assistant", "text": reply.text, "kind": reply.kind, "answered": reply.answered,
-            "columns": columns, "rows": rows[:12], "more_rows": max(0, len(rows) - 12), "formats": formats,
-            "links": reply.links, "suggestions": reply.next_questions(), "question": reply.question,
-            "resolved": reply.resolved, "understood": answer.understood if answer else "",
-            "notes": list(answer.notes) if answer else [], "plain": reply.kind == "stats",
-            "chart": asdict(reply.chart) if reply.chart else None, "task": reply.task}
-
-
 def _chart(message: dict[str, Any]) -> Chart | None:
     """The chart a message keeps, rebuilt for drawing."""
     data = message.get("chart")
@@ -183,7 +176,7 @@ def show_reply(message: dict[str, Any]) -> None:
     """A reply's text, notes and table (the chat's and the Ask page's own replies alike)."""
     if message.get("understood") and message.get("kind") == "stats":
         st.caption(f"🔎 {md(message['understood'])}")
-    text = md(message["text"]) if message.get("plain") else message["text"]
+    text = message["text"]  # Markdown, with names and the Ask engine's words escaped by the assistant
     if message.get("answered", True) or message.get("kind") != "fallback":
         st.markdown(text)
     else:
@@ -208,12 +201,12 @@ def show_reply(message: dict[str, Any]) -> None:
 # ----------------------------------------------------------------- tasks --
 
 def _carry_out(session: Session, task: dict[str, Any]) -> dict[str, Any]:
-    """Do a task (assistant_tasks.run), and leave what the app does next: a page to show, or everything drawn
+    """Do a task (assistant_actions.run), and leave what the app does next: a page to show, or everything drawn
     again (follow_tasks does them)."""
     if task.get("do") == "clear":
         _clear()
         return {"text": "", "kind": "success", "cleared": True}
-    out = assistant_tasks.run(task, session)
+    out = assistant_actions.run(task, session)
     if out.get("go"):
         session.set(_GO, out["go"])
     if out.get("rerun"):
@@ -334,7 +327,7 @@ def _panel(page: str | None) -> None:
             for j, question in enumerate(offered):
                 st.button(question, key=f"assistant_start_{j}", on_click=_ask, args=(question,), width="stretch",
                           type="secondary")
-        typed = st.chat_input("Ask me anything…", key="assistant_input", max_chars=500)
+        typed = st.chat_input("Ask me anything…", key="assistant_input", max_chars=LONGEST_QUESTION)
         question = typed or session.pop(_PENDING, None)
         if question:
             chat.append({"role": "user", "text": question})
@@ -361,7 +354,7 @@ def _reply(session: Session, question: str, page: str | None) -> dict[str, Any]:
     try:
         with session.stats() as db:
             reply = Conversation(session.setdefault(_MEMORY, {})).reply(
-                question, db, page=page, here=here, fixtures=lambda: session.matchday.fixtures)
+                question, db, page=page, now=session.now, here=here, fixtures=lambda: session.matchday.fixtures)
         return as_message(reply)
     except Exception:  # noqa: BLE001 - the assistant never takes the page down with it
         return {"role": "assistant", "text": "Something went wrong working that out. Try asking another way, or "
@@ -402,4 +395,4 @@ def _message(session: Session, i: int, message: dict[str, Any], page: str | None
                        label="Not what I asked")
         if last and message.get("suggestions"):
             for j, follow in enumerate(message["suggestions"][:3]):
-                st.button(follow, key=f"assistant_next_{i}_{j}", on_click=_ask, args=(follow,), type="secondary")
+                st.button(md(follow), key=f"assistant_next_{i}_{j}", on_click=_ask, args=(follow,), type="secondary")

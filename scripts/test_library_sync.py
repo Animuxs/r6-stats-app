@@ -314,6 +314,20 @@ class TestSyncFolder(PCs):
         self.assertEqual(len(list((self.cloud / FOLDER_NAME).glob(f"*{SUFFIX}"))), 2)
         self.assertEqual([d["this"] for d in self.desk_sync.devices()].count(True), 1)
 
+    def test_a_pcs_own_file_from_the_folders_old_key_is_written_again_not_reported(self):
+        self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
+        self.desk_sync.sync(self.desk)
+        self.laptop_sync.sync(self.laptop)
+        # the folder is started over with a new key: the laptop types the new passphrase
+        (self.cloud / FOLDER_NAME / KEY_NAME).unlink()
+        LibrarySync(Path(self.temp.name) / "new.json").use(self.cloud, "a whole new passphrase")
+        self.laptop_sync.use(self.cloud, "a whole new passphrase")
+        result = self.laptop_sync.sync(self.laptop)
+        self.assertEqual([p.split(":")[0] for p in result.problems], [self.desk_sync.own_file().name])
+        self.assertTrue(result.wrote)
+        self.assertEqual(read(self.laptop_sync.own_file().read_bytes(), passphrase=None,
+                              key=self.laptop_sync.folder_key)["device"], self.laptop_sync.device)
+
     def test_each_pcs_file_holds_everything_it_has(self):
         self.laptop.import_match("Match-2026-09-21_19-00-00-1", small_match())  # added before the desk's match...
         self.desk.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH)
@@ -464,6 +478,12 @@ class TestEncryption(PCs):
         laptop_sync.use(self.cloud, "another passphrase entirely")
         self.assertEqual(laptop_sync.needs_passphrase, "")
 
+    def test_a_key_file_nested_too_deeply_is_said_to_be_damaged(self):
+        """Anyone who can write to the cloud folder can leave any file there: it's turned down, not a crash."""
+        (self.cloud / FOLDER_NAME / KEY_NAME).write_bytes(b"[" * 100_000)
+        with self.assertRaisesRegex(BadLibrary, "key file is damaged"):
+            self.join("laptop")
+
     def test_a_lost_key_file_is_made_again_with_the_same_key(self):
         laptop_sync = self.join("laptop")
         key = self.desk_sync.folder_key
@@ -489,7 +509,7 @@ class TestEncryption(PCs):
 
     def test_a_folder_picked_before_encryption_asks_for_a_passphrase(self):
         state = Path(self.temp.name) / "old.json"
-        state.write_text(json.dumps({"folder": str(self.cloud), "device": "OLD-PC-0123abcd"}))
+        state.write_text(json.dumps({"folder": str(self.cloud), "device": "OLD-PC-0123abcd"}), encoding="utf-8")
         old = LibrarySync(state)
         self.assertIn("encrypted now", old.needs_passphrase)
         self.assertIn("encrypted now", old.sync(self.laptop).problems[0])

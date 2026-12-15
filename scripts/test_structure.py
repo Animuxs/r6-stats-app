@@ -276,9 +276,33 @@ class TestTheStructureHolds(unittest.TestCase):
                 for number, line in enumerate((SCRIPTS / name).read_text(encoding="utf-8").splitlines(), 1):
                     self.assertIsNone(pattern.search(line), f"{name}:{number}: {line.strip()}")
 
+    def test_text_is_read_and_written_as_utf_8(self):
+        """Without an encoding, Python reads and writes text with the computer's own code page, which on Windows
+        turns "·" and "–" into "�": the Windows app's build ran its tests that way and failed where Linux passed.
+        Name it wherever text goes in or out: read_text(encoding="utf-8"), and text=True, encoding="utf-8" for
+        what Go and Node print."""
+        here = SCRIPTS.parent
+        for path in sorted([*SCRIPTS.glob("*.py"), *(here / "browser").glob("*.py"), *(here / "desktop").glob("*.py")]):
+            with self.subTest(file=path.name):
+                for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    if not isinstance(call, ast.Call):
+                        continue
+                    keywords = {k.arg: k.value for k in call.keywords}
+                    texts = any(isinstance(keywords.get(k), ast.Constant) and keywords[k].value is True
+                                for k in ("text", "universal_newlines"))
+                    texts |= isinstance(call.func, ast.Attribute) and call.func.attr in ("read_text", "write_text")
+                    if isinstance(call.func, ast.Name) and call.func.id == "open":  # open(path[, mode]) in text mode
+                        mode = call.args[1] if len(call.args) > 1 else keywords.get("mode")
+                        texts |= not (isinstance(mode, ast.Constant) and "b" in str(mode.value))
+                    if texts:
+                        self.assertIn("encoding", keywords, f"{path.name}:{call.lineno} reads or writes text "
+                                                            "without an encoding")
+
     def test_the_browser_edition_bundles_everything_its_python_imports(self):
         """browser/build.py lists the app modules the browser edition runs; each one's own imports of app
-        modules (at any depth in the file) must be in that list too, or the page fails as it loads."""
+        modules (at any depth in the file) must be in that list too, or the page fails as it loads. An import in a
+        try whose except catches ImportError is the Windows app's only, with what the browser does instead; one
+        under `if __name__ == "__main__":` is for running the file by hand, never on the page."""
         import importlib.util
 
         spec = importlib.util.spec_from_file_location("browser_build", SCRIPTS.parent / "browser" / "build.py")
@@ -286,9 +310,23 @@ class TestTheStructureHolds(unittest.TestCase):
         spec.loader.exec_module(build)
         bundled = {path.stem for path in build.PYTHON.values()}
         ours = {p.stem for p in SCRIPTS.glob("*.py")}
+        def guarded(tree):
+            """The imports in a try that falls back when they're missing, or in the file's run-by-hand part."""
+            def by_hand(t):
+                return isinstance(t, ast.If) and ast.unparse(t.test).replace("'", '"') == '__name__ == "__main__"'
+
+            def optional(t):
+                return isinstance(t, ast.Try) and any(isinstance(h.type, ast.Name) and h.type.id in (
+                    "ImportError", "ModuleNotFoundError") for h in t.handlers)
+            return {id(n) for t in ast.walk(tree) if by_hand(t) or optional(t) for stmt in t.body
+                    for n in ast.walk(stmt)}
+
         for name, path in build.PYTHON.items():
             tree = ast.parse(path.read_text(encoding="utf-8"))
+            optional = guarded(tree)
             for node in ast.walk(tree):
+                if id(node) in optional:
+                    continue
                 modules = [a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else                     [node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.module else []
                 for module in modules:
                     if module in ours:

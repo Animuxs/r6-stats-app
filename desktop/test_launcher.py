@@ -67,16 +67,16 @@ class TestHideConsoleWindows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             result, runner, probe = Path(td, "result.json"), Path(td, "runner.py"), Path(td, "probe.py")
             probe.write_text("import ctypes, json, sys\n"
-                             "json.dump({'window': bool(ctypes.windll.kernel32.GetConsoleWindow())}, open(sys.argv[1], 'w'))\n")
+                             "json.dump({'window': bool(ctypes.windll.kernel32.GetConsoleWindow())}, open(sys.argv[1], 'w'))\n", encoding="utf-8")
             runner.write_text("\n".join([
                 "import subprocess, sys",
                 f"sys.path.insert(0, {str(HERE)!r})",
                 "import launcher",
                 "launcher.hide_console_windows()",
                 f"subprocess.run([{sys.executable!r}, {str(probe)!r}, {str(result)!r}], timeout=60)",
-            ]))
+            ]), encoding="utf-8")
             subprocess.run([str(pythonw), str(runner)], timeout=90, check=True)
-            self.assertEqual(json.loads(result.read_text()), {"window": False})
+            self.assertEqual(json.loads(result.read_text(encoding="utf-8")), {"window": False})
 
 
 class TestSmokeTest(unittest.TestCase):

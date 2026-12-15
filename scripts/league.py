@@ -12,7 +12,6 @@ any NECC team, yours or an opponent's. NECC's school directory is here too."""
 from __future__ import annotations
 
 import html
-import json
 import os
 import re
 import sqlite3
@@ -25,6 +24,7 @@ import rosters
 from team_ui import roster_html, team_card, team_css
 from app_info import is_public_host
 from connections import OFFLINE_NOTE, offline, remote
+from file_guard import json_value
 from branding import DEFAULT_COMPETITION, DEFAULT_THEME, apply_competition, apply_theme
 from necc_data import MAX_CATALOG_BYTES, bundled_school_catalog, fetch_school_catalog, normalize_school_catalog
 from season_stats import StatsError
@@ -200,7 +200,7 @@ def save(event: dict) -> None:
              "season": event["name"][:120] if name_season else ""}
     try:
         apply_competition(value)
-    except OSError as error:
+    except (ValueError, OSError) as error:  # a team workspace another member saved first, say
         Session().leave_note("league", "error", f"Couldn't save it: {error}")
         return
     notes = [f"Saved: {team + ' in ' if team else ''}{event['name']}."
@@ -214,7 +214,7 @@ def save(event: dict) -> None:
         try:
             apply_theme(rosters.theme_of(roster_team))
             notes.append("Your team's colors and logo are on the app.")
-        except OSError as error:
+        except (ValueError, OSError) as error:
             notes.append(f"Couldn't save your team's colors: {error}")
     Session().leave_note("league", "success", " ".join(notes))
 
@@ -307,7 +307,7 @@ def find_a_team() -> None:
     st.caption(f"{len(found)} team{'s' if len(found) != 1 else ''}" + (", the first 8 shown" if len(found) > 8 else ""))
     for team in found[:8]:
         st.markdown(team_card(team), unsafe_allow_html=True)
-        with st.expander(f"{team['name']}'s roster ({sum(p['player'] for p in team['players'])} players)"):
+        with st.expander(f"{md(team['name'])}'s roster ({sum(p['player'] for p in team['players'])} players)"):
             st.markdown(roster_html(team) or "No players listed yet.", unsafe_allow_html=True)
             st.button("This is my team", key=f"choose:{rosters.team_key(team)}", on_click=_choose, args=(team,))
 
@@ -371,9 +371,9 @@ def necc_directory() -> None:
                     raw = uploaded.getvalue()
                     if len(raw) > MAX_CATALOG_BYTES:
                         raise ValueError("The school catalog exceeds the 2 MB limit.")
-                    session.set("necc_schools", normalize_school_catalog(json.loads(raw)))
+                    session.set("necc_schools", normalize_school_catalog(json_value(raw)))
                     session.set("necc_catalog_source", uploaded.name)
-                except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+                except ValueError as error:
                     st.error(f"Could not import catalog: {error}")
 
     schools = session.get("necc_schools", [])
@@ -402,7 +402,7 @@ def necc_directory() -> None:
                              secondary=DEFAULT_THEME["secondary"],
                              logo=team.get("logo_url") or school.get("logo_url") or ""))
             st.rerun()
-        except OSError as error:
+        except (ValueError, OSError) as error:
             st.error(f"Could not save appearance: {error}")
     st.page_link("appearance.py", label="Customize colors and upload your logo", icon=":material/palette:")
     logo_column, details_column = st.columns([1, 2])

@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from connections import https_link
+from file_guard import json_value
 
 MAX_CATALOG_BYTES = 2 * 1024 * 1024
 
@@ -119,8 +120,8 @@ def fetch_school_catalog(url: str | None = None) -> list[dict[str, Any]]:
     if len(body) > MAX_CATALOG_BYTES:
         raise ValueError("The school catalog exceeds the 2 MB limit.")
     try:
-        payload = json.loads(body)
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        payload = json_value(body)
+    except ValueError as error:
         raise ValueError("The configured NECC feed did not return valid JSON.") from error
     return normalize_school_catalog(payload)
 

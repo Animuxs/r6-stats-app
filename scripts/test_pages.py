@@ -17,15 +17,18 @@ import re
 import shutil
 import tempfile
 import unittest
+from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
 from streamlit.testing.v1 import AppTest
+from streamlit.proto.Block_pb2 import Block as BlockProto
 
 import app_info
 import parser as replay_parser
 import season_stats
 from tab import PAGES
+from ui import md
 
 SCRIPTS = Path(__file__).parent
 APP = str(SCRIPTS / "app.py")
@@ -249,6 +252,12 @@ class TestMatchdayTab(unittest.TestCase):
         self.assertEqual(len(fixtures.options), 3)
         self.assertNotIn("matchday_real", at.session_state)
 
+    def test_saved_fixtures_are_listed_soonest_first(self):
+        at = self.add_fixture(self.open(SITUATIONS[2]), "Zebra Esports")  # today's, before the demo's three
+        options = next(s for s in at.selectbox if s.label == "Saved fixture").options
+        self.assertEqual(len(options), 4)
+        self.assertTrue(options[0].endswith("· Zebra Esports"), options)
+
     def test_unreadable_planning_data_is_kept_and_reported(self):
         at = self.open(SITUATIONS[5])
         self.assertFalse(problems(at))
@@ -302,6 +311,45 @@ class TestMatchHistoryActions(unittest.TestCase):
         self.assertEqual(len(at.dataframe[0].value), 2)
 
 
+class TestTheViewersDay(unittest.TestCase):
+    """The app goes by the viewer's clock (Session.now), not the server's: on the website it's UTC."""
+
+    def start(self, now=datetime(2020, 1, 1, 19, 30)):  # before the server's day
+        from session import Session
+
+        viewer = mock.patch.object(Session, "now", new_callable=mock.PropertyMock, return_value=now)
+        viewer.start()
+        self.addCleanup(viewer.stop)
+        return SITUATIONS[2].start(self)  # the demo season, whose fixtures are two, four and seven days on
+
+    def test_the_schedule_and_the_date_picker(self):
+        at = self.start()
+        at.switch_page("matchday.py").run()
+        self.assertFalse(problems(at))
+        self.assertEqual(at.date_input[0].value, date(2020, 1, 1))
+        panel = "".join(m.value for m in at.markdown if "matchday-panel" in m.value)
+        self.assertIn("Fri, Jan 03", panel)
+        self.assertIn("vs Metro Tech", panel)
+
+    def test_asking_for_the_next_match(self):
+        at = self.start()
+        at.switch_page("ask.py").run()
+        at.text_input(key="ask_question").set_value("when's our next match?")
+        next(b for b in at.button if b.label == "Ask").click().run()
+        self.assertFalse(problems(at))
+        self.assertTrue(any(m.value.startswith("Your next match: **Metro Tech**, Fri, Jan 03") for m in at.markdown),
+                        [m.value for m in at.markdown][:8])
+
+    def test_a_chart_of_the_last_days(self):
+        """The demo season ends on Oct 9, 2026: the week before the 10th has matches in it, the server's hasn't."""
+        at = self.start(datetime(2026, 10, 10, 12))
+        at.switch_page("charts.py").run()
+        at.text_input(key="chart_prompt").set_value("my K/D by day over the last 7 days")
+        at.button(key="FormSubmitter:chart_form-Draw").click().run()
+        self.assertFalse(problems(at))
+        self.assertTrue(at.get("vega_lite_chart"))
+
+
 class TestCoachTab(unittest.TestCase):
     """Coach: findings with how sure each is, the matches behind them, and their rounds opened in Round replay."""
 
@@ -318,6 +366,21 @@ class TestCoachTab(unittest.TestCase):
         next(b for b in at.button if str(b.key).startswith("coach_open_")).click().run()
         self.assertFalse(problems(at))
         self.assertEqual(at.title[0].value, "Dashboard")
+
+    def test_opens_on_a_tab_with_findings(self):
+        """Not on an empty "Slipping (0)" when Weaknesses or Strengths have something."""
+        at = SITUATIONS[2].start(self)
+        at.switch_page("coach.py").run()
+        def blocks(node):
+            yield node
+            for child in getattr(node, "children", {}).values():
+                yield from blocks(child)
+        # the tabs' own block holds which one opens
+        container = next(b for b in blocks(at.main)
+                         if isinstance(b.proto, BlockProto) and b.proto.HasField("tab_container"))
+        labels = [t.label for t in container.children.values()]
+        self.assertNotRegex(labels[container.proto.tab_container.default_tab_index], r"\(0\)$")
+        self.assertIn("(0)", " ".join(labels))  # the demo season has an empty tab to skip
 
     def test_opened_for_a_player(self):
         """?player=... (an answer's or a profile's link) opens that player, then leaves the address."""
@@ -489,6 +552,45 @@ class TestPlayersTab(unittest.TestCase):
         self.assertFalse(problems(at))
         self.assertEqual(at.selectbox(key="players_second").index, 0)  # Nobody
         self.assertFalse(any(m.label == "Matches as teammates" for m in at.metric))
+
+
+def _markdown_names(state, folder: Path) -> None:
+    """Three matches where a teammate's gamertag has Markdown's characters in it, and a team of them."""
+    import json
+
+    from sample_data import SAMPLE_MATCH, TEAM0
+    from stats_db import StatsDB
+
+    with StatsDB() as db:
+        for i in range(3):
+            match = json.loads(json.dumps(SAMPLE_MATCH).replace('"Kanto"', json.dumps(TestNamesShowAsWritten.NAME)))
+            match.update(match_id=f"names-{i}", played_at=f"2026-09-2{i} 20:00:00", recording_player="Fabian")
+            db.import_match(f"Match-2026-09-2{i}_20-00-00-1", match, files=1)
+        db.save_roster("Squad", [TestNamesShowAsWritten.NAME if n == "Kanto" else n for n in TEAM0])
+
+
+class TestNamesShowAsWritten(unittest.TestCase):
+    """A gamertag shows as written wherever it's a button, link, picker or section label, which Streamlit
+    reads as Markdown: "_Kan_to_" mustn't come out as an italic "Kan" and "to"."""
+
+    NAME = "_Kan_to_"
+
+    def labels(self, at: AppTest) -> list[str]:
+        return [w.label for kind in ("button", "selectbox", "expander", "toggle", "checkbox") for w in getattr(at, kind)] \
+            + [link.proto.label for link in at.get("page_link")]
+
+    def test_labels_escape_the_name(self):
+        at = Situation("names with Markdown in them", env={"R6_DESKTOP": "1"}, prepare=_markdown_names).start(self)
+        escaped = md(self.NAME)
+        for page, picker in (("players.py", "players_first"), ("matchday.py", None), ("ask.py", None)):
+            at.switch_page(page).run()
+            if picker:
+                at.selectbox(key=picker).select(self.NAME.casefold()).run()
+            self.assertFalse(problems(at), page)
+            labels = self.labels(at)
+            self.assertFalse([label for label in labels if self.NAME in label], page)
+            if page != "ask.py":  # Ask's suggestions name whichever teammate you play with most
+                self.assertTrue(any(escaped in label for label in labels), page)
 
 
 if __name__ == "__main__":

@@ -8,13 +8,13 @@ import streamlit as st
 
 import boards
 from ask_engine import METRICS, Vocab, opponent_names
-from assistant import answer_anything
-from assistant_ui import as_message, show_reply
+from assistant import answer_anything, as_message
+from assistant_ui import show_reply
 from boards import KINDS, MAX_BOARDS, MAX_NAME, MAX_PANELS, MAX_TEXT, TEMPLATES
 from chart_engine import ChartSpec, build, parse
 from chart_view import draw
 from map_pool import map_pool, veto_hint
-from matchday_data import fixture_when, head_to_head
+from matchday_data import fixture_when, head_to_heads
 from player_profile import HEADLINE, form_trend, profile
 from recap import headline, recap, sittings
 from scouting import scout
@@ -227,11 +227,12 @@ class BoardTab(Tab):
         getattr(self, f"draw_{panel['kind']}")(panel, vocab, db)
 
     def draw_ask(self, panel: dict, vocab: Vocab, db) -> None:
-        show_reply(as_message(answer_anything(panel["about"], db, vocab=vocab, page="board")))
+        show_reply(as_message(answer_anything(panel["about"], db, vocab=vocab, page="board", now=self.session.now)))
 
     def draw_chart(self, panel: dict, vocab: Vocab, db) -> None:
-        spec = ChartSpec(**panel["spec"]) if panel["spec"] else parse(panel["about"], vocab)
-        draw(build(spec, db, vocab), height=280)
+        now = self.session.now
+        spec = ChartSpec(**panel["spec"]) if panel["spec"] else parse(panel["about"], vocab, now)
+        draw(build(spec, db, vocab, now), height=280)
 
     def draw_note(self, panel: dict, vocab: Vocab, db) -> None:
         st.markdown(md(panel["about"]).replace("\n", "  \n"))
@@ -280,7 +281,7 @@ class BoardTab(Tab):
         st.caption(md(whose) + (f", with {need} or more of them on one side" if need > 1 else ""))
 
     def draw_opponent(self, panel: dict, vocab: Vocab, db) -> None:
-        upcoming = self.session.matchday.upcoming()
+        upcoming = self.session.matchday.upcoming(self.session.today)
         opponent = panel["about"] or (upcoming[0]["opponent"] if upcoming else "")
         if not opponent:
             st.caption("No match is planned yet. Add your next one and its opponent shows up here.")
@@ -300,9 +301,10 @@ class BoardTab(Tab):
         st.page_link("matchday.py", label="Full report on Match day", icon=":material/event:")
 
     def draw_fixtures(self, panel: dict, vocab: Vocab, db) -> None:
-        upcoming = self.session.matchday.upcoming()[:5]
+        upcoming = self.session.matchday.upcoming(self.session.today)[:5]
+        records = head_to_heads(db, [f["opponent"] for f in upcoming])
         for fixture in upcoming:
-            record = head_to_head(db, fixture["opponent"])
+            record = records[fixture["opponent"].casefold()]
             st.markdown(f"**vs {md(fixture['opponent'])}** · {md(fixture_when(fixture))}"
                         + (f"  \n{md(record)}" if record else ""))
         if not upcoming:

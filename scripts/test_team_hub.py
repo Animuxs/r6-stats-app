@@ -110,6 +110,51 @@ class TeamHubTests(unittest.TestCase):
             self.store.save_document(self.token, 'planning', {'notes': 'stale'}, 0)
         self.assertEqual(self.store.document(self.token, 'planning'), ({'notes': 'new'}, 1))
 
+    def test_a_setting_another_member_saved_first_is_said_and_saving_again_works(self):
+        mine, theirs = (self.app(self.token) for _ in range(2))
+        for app in (mine, theirs):
+            app.switch_page('appearance.py').run()
+
+        def reset(app):
+            next(b for b in app.button if b.label == 'Restore the default theme').click().run()
+
+        reset(theirs)
+        reset(mine)
+        self.assertFalse(mine.exception)
+        self.assertTrue(any('Someone else updated' in e.value for e in mine.error))
+        reset(mine)  # with theirs on the page now, saving works
+        self.assertFalse(mine.exception)
+        self.assertFalse(mine.error)
+        self.assertEqual(self.store.document(self.token, 'theme')[1], 2)
+        # the same for the match-day notes
+        for app in (mine, theirs):
+            app.switch_page('matchday.py').run()
+
+        def notes(app, text):
+            app.text_area[0].set_value(text)
+            next(b for b in app.button if b.label == 'Save availability and notes').click().run()
+
+        notes(theirs, 'Theirs')
+        notes(mine, 'Mine')
+        self.assertFalse(mine.exception)
+        self.assertTrue(any('Someone else updated' in e.value for e in mine.error))
+        self.assertEqual(self.store.document(self.token, 'planning')[0]['notes'], 'Theirs')
+        notes(mine, 'Mine')
+        self.assertFalse(mine.exception)
+        self.assertEqual(self.store.document(self.token, 'planning')[0]['notes'], 'Mine')
+
+    def test_planning_another_version_saved_is_said_and_the_pages_still_open(self):
+        """A teammate's newer app may keep what this one turns down (here, an availability it doesn't know): the Match
+        day panel is on every page, so it's left empty and said, not raised."""
+        planning = {'fixtures': [], 'availability': {'Ash': 'Maybe'}, 'notes': 'Bring snacks'}
+        self.store.save_document(self.token, 'planning', planning, 0)
+        app = self.app(self.token)
+        for page in ('report.py', 'matchday.py'):
+            app.switch_page(page).run()
+            self.assertFalse(app.exception, page)
+        self.assertTrue(any("can't be read by this version" in w.value for w in app.warning))
+        self.assertEqual(self.store.document(self.token, 'planning')[0], planning)  # kept until someone saves
+
     def test_recovery_revokes_a_live_app_session(self):
         app = self.app(self.token)
         self.store.logout(self.token)

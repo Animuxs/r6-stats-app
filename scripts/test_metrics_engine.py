@@ -379,6 +379,64 @@ class TestReplayFiles(unittest.TestCase):
                 with self.assertRaisesRegex(ReplayParseError, "too much data"):
                     save_uploads([self.upload("big.zip", big)], Path(td))
 
+    def test_a_zips_names_cant_put_a_replay_anywhere_else(self):
+        """Only the folder and file names are used, made plain: no "..", and no drive, which on Windows puts "C:x.rec"
+        in drive C's current folder."""
+        names = ("../x.rec", "C:/y.rec", "C:z.rec", "a/../../w.rec", "con/aux.rec", "x.rec:stream.rec",
+                 "Match-A/Match-A-R01.rec")
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "out"
+            zp = Path(td) / "m.zip"
+            zp.write_bytes(self.zip_bytes({name: REC for name in names}))
+            recs = collect_rec_files(zp, out, ReplayScanner())
+            self.assertEqual(sorted(str(Path(p).relative_to(out).as_posix()) for p in recs),
+                             ["C_/y.rec", "Match-A/Match-A-R01.rec", "_con/_aux.rec", "match/C_z.rec", "match/w.rec",
+                              "match/x.rec", "match/x.rec_stream.rec"])
+            self.assertEqual({p for p in Path(td).rglob("*") if p.is_file()}, {zp, *map(Path, recs)})
+
+    def test_a_replay_that_cant_be_unpacked_is_skipped_and_said(self):
+        """Damaged, or packed with a password or a method Python lacks: the rest of the zip is still read."""
+        good = self.zip_bytes({"Match-A/Match-A-R01.rec": REC, "Match-A/Match-A-R02.rec": REC})
+        second = good.index(b"PK\x03\x04", 1)  # the second replay's header, then its central directory entry
+        central = good.index(b"PK\x01\x02", good.index(b"PK\x01\x02") + 1)
+        flagged = bytearray(good)
+        flagged[second + 6] |= 1  # "encrypted"
+        flagged[central + 8] |= 1
+        unpackable = bytearray(good)
+        unpackable[second + 8] = unpackable[central + 10] = 9  # Deflate64, which Python can't unpack
+        damaged = bytearray(good)
+        damaged[second + 30 + len("Match-A/Match-A-R02.rec") + 100] ^= 0xFF  # its data, after the replay signature
+        for why, data in (("password", flagged), ("method", unpackable), ("damaged", damaged)):
+            with self.subTest(why=why), tempfile.TemporaryDirectory() as td:
+                scanner = ReplayScanner()
+                recs = save_uploads([self.upload("m.zip", bytes(data))], Path(td), scanner)
+                self.assertEqual([Path(p).name for p in recs], ["Match-A-R01.rec"])
+                self.assertEqual(scanner.skipped, [("Match-A-R02.rec", "couldn't be unpacked: the zip is damaged or "
+                                                                       "has a password")])
+                self.assertFalse((Path(td) / "m" / "Match-A" / "Match-A-R02.rec").exists())
+                self.assertEqual(scanner.summary(), "Skipped 1 file(s): Match-A-R02.rec (couldn't be unpacked: the zip "
+                                                    "is damaged or has a password).")
+
+    def test_a_damaged_copy_of_a_round_already_unpacked_leaves_that_round_be(self):
+        """A copy of the match folder inside another one gives the round's name twice: the copy unpacked first is kept,
+        so a damaged second copy can't overwrite or remove it."""
+        good = self.zip_bytes({"Copy/Match-A/Match-A-R01.rec": REC, "Match-A/Match-A-R01.rec": REC})
+        second = good.index(b"PK\x03\x04", 1)
+        damaged = bytearray(good)
+        damaged[second + 30 + len("Match-A/Match-A-R01.rec") + 100] ^= 0xFF  # its data, after the replay signature
+        with tempfile.TemporaryDirectory() as td:
+            scanner = ReplayScanner()
+            recs = save_uploads([self.upload("m.zip", bytes(damaged))], Path(td), scanner)
+            self.assertEqual(recs, [str(Path(td) / "m" / "Match-A" / "Match-A-R01.rec")])
+            self.assertEqual(Path(recs[0]).read_bytes(), REC)
+            self.assertEqual(scanner.skipped, [])
+
+    def test_a_zip_of_a_version_python_cant_read_is_said_to_be_invalid(self):
+        data = bytearray(self.zip_bytes({"Match-A/Match-A-R01.rec": REC}))
+        data[data.index(b"PK\x01\x02") + 6] = 99  # "needs zip 9.9 to unpack"
+        with tempfile.TemporaryDirectory() as td, self.assertRaisesRegex(ReplayParseError, "not a valid zip"):
+            save_uploads([self.upload("m.zip", bytes(data))], Path(td))
+
     def test_a_single_file_that_is_not_a_replay(self):
         with tempfile.TemporaryDirectory() as td:
             fake = Path(td) / "Match-A-R01.rec"
@@ -422,7 +480,7 @@ class TestRunningR6Dissect(unittest.TestCase):
     def run_probe(self, body: str):
         with tempfile.TemporaryDirectory() as td:
             probe = Path(td, "probe.rec")
-            probe.write_text(PROBE.replace("BODY", body))
+            probe.write_text(PROBE.replace("BODY", body), encoding="utf-8")
             with mock.patch.object(replay_parser, "R6_DISSECT_BIN", sys.executable):
                 return replay_parser._run_r6_dissect(probe)
 
@@ -436,7 +494,7 @@ class TestRunningR6Dissect(unittest.TestCase):
             self.skipTest("no pythonw.exe next to this Python")
         with tempfile.TemporaryDirectory() as td:
             probe = Path(td, "probe.rec")
-            probe.write_text(PROBE.replace("BODY", "json.dump({'window': bool(ctypes.windll.kernel32.GetConsoleWindow())}, open(out, 'w'))"))
+            probe.write_text(PROBE.replace("BODY", "json.dump({'window': bool(ctypes.windll.kernel32.GetConsoleWindow())}, open(out, 'w'))"), encoding="utf-8")
             result, runner = Path(td, "result.json"), Path(td, "runner.py")
             runner.write_text("\n".join([
                 "import json, pathlib, sys",
@@ -444,9 +502,9 @@ class TestRunningR6Dissect(unittest.TestCase):
                 "import parser",
                 f"parser.R6_DISSECT_BIN = {sys.executable!r}",
                 f"json.dump(parser._run_r6_dissect(pathlib.Path({str(probe)!r})), open({str(result)!r}, 'w'))",
-            ]))
+            ]), encoding="utf-8")
             subprocess.run([str(pythonw), str(runner)], timeout=60, check=True)
-            self.assertEqual(json.loads(result.read_text()), {"window": False})
+            self.assertEqual(json.loads(result.read_text(encoding="utf-8")), {"window": False})
 
     def test_unreadable_output_is_a_parse_error(self):
         with self.assertRaises(ReplayParseError):
@@ -483,6 +541,18 @@ class TestReplayScanner(unittest.TestCase):
         with self.assertRaises(file_guard.ReplayRejected):
             ReplayScanner.check_batch(file_guard.MAX_BATCH_FILES + 1, 0)
         ReplayScanner.check_batch(10, 10 * 1024**2)
+
+
+class TestJsonValue(unittest.TestCase):
+    """JSON from outside the app (an upload, a download, another PC's file): anything that isn't is a ValueError."""
+
+    def test_json_is_read(self):
+        self.assertEqual(file_guard.json_value(b'{"a": [1, "\xc3\xa9"]}'), {"a": [1, "\u00e9"]})
+
+    def test_anything_else_is_a_value_error(self):
+        for data in (b"", b"{", b"\xff\xfe", "[" * 100_000, b"[" * 100_000 + b"]" * 100_000):
+            with self.subTest(data=data[:8]), self.assertRaises(ValueError):
+                file_guard.json_value(data)
 
 
 if __name__ == "__main__":

@@ -252,6 +252,11 @@ class TestFromTheAssistant(unittest.TestCase):
                 self.assertTrue(reply.chart.ok)
         self.assertEqual(answer_anything("how do charts work?", self.db).kind, "guide")
 
+    def test_the_last_days_are_the_askers(self):
+        """Read and drawn by the same clock: the demo season ends on Oct 9, 2026."""
+        reply = answer_anything("chart my K/D by day over the last 7 days", self.db, now=datetime(2026, 10, 10, 12))
+        self.assertTrue(reply.chart.ok)
+
 
 class TestChartsTab(unittest.TestCase):
 

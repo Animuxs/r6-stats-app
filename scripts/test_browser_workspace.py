@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "browser"))
 import bridge
@@ -66,12 +67,155 @@ class TestMatchday(unittest.TestCase):
         self.assertEqual(nothing["calendar"], "")  # nothing left to add: the page says so
         self.assertEqual(nothing["unknownZones"], [])
         self.assertTrue(json.loads(bridge.matchday_files(json.dumps(plan), "[]", "not a day"))["post"])
+        for unset in ("0001-01-01", "9999-12-31"):  # a clock that was never set: the date here instead
+            self.assertTrue(json.loads(bridge.matchday_files(json.dumps(plan), "[]", unset))["post"])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_fixture_times_read_as_the_desktops(self):
+        """Upcoming matches say when as the Windows app does: "Thu, Dec 17 · 19:00 · Central Time", no zone if none."""
+        from matchday_data import fixture_detail, fixture_when
+
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        function = re.search(r"^  (function fixtureWhen\(when\)\{.*\})$", script, re.M).group(1)
+        label = re.search(r"^  (function fixtureLabel\(f\)\{.*\})$", script, re.M).group(1)
+        fixtures = [{"when": "2026-12-17T19:00:00", "timezone": "Central Time"}, {"when": "2027-01-01T00:05:00", "timezone": ""},
+                    {"when": "2028-02-29T23:59:00"}]
+        whens = ["2026-12-17T19:00:00", "2027-01-01T00:05:00", "2028-02-29T23:59:00", "2030-03-09T18:30:00",
+                 "2100-12-31T07:00:00", "2000-01-03T12:00:00"]
+        done = subprocess.run([shutil.which("node"), "-e", f"{function}\nconsole.log(JSON.stringify("
+                               f"{json.dumps(whens)}.map(fixtureWhen)))"],
+                              capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
+        self.assertEqual(json.loads(done.stdout), [fixture_when({"when": w}, zone=False) for w in whens])
+        labels = subprocess.run([shutil.which("node"), "-e", f"{function}\n{label}\nconsole.log(JSON.stringify("
+                                 f"{json.dumps(fixtures)}.map(fixtureLabel)))"],
+                                capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
+        self.assertEqual(json.loads(labels.stdout), [fixture_when(f) for f in fixtures])
+        detail = re.search(r"^  (function fixtureDetail\(f\)\{.*\})$", script, re.M).group(1)
+        kinds = [{"team": "Lakeside", "kind": "League · BO3"}, {"team": "", "kind": "Practice · BO3"}, {"kind": "Tournament"},
+                 {"team": "Lakeside", "kind": ""}, {}]
+        details = subprocess.run([shutil.which("node"), "-e", f"{detail}\nconsole.log(JSON.stringify("
+                                  f"{json.dumps(kinds)}.map(fixtureDetail)))"],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
+        self.assertEqual(json.loads(details.stdout), [fixture_detail(f) for f in kinds])
+        # both the panel and the saved-fixture list say it this way, not "2026-12-17 · 19:00"
+        self.assertEqual(script.count("${esc(fixtureLabel(f))}"), 2)
+        self.assertNotIn('replace("T"," · ")', script)
 
     def test_the_page_offers_them(self):
         script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
         for control in ("Add to calendar (.ics)", "Post the plan", "matchday_files", "ui.zones()"):
             self.assertIn(control, script)
         self.assertIn("zones:loadZones", (BROWSER / "index.html").read_text(encoding="utf-8"))
+
+
+class TestSharedHelpers(unittest.TestCase):
+    def test_every_helper_the_tabs_call_is_one_the_page_shares(self):
+        """A tab calling a ui.<helper> that window.R6UI leaves out breaks only when that tab draws."""
+        shared = re.search(r"window\.R6UI = \{(.*?)\};", (BROWSER / "index.html").read_text(encoding="utf-8"))
+        self.assertIsNotNone(shared, "index.html no longer shares its helpers as window.R6UI")
+        names = {entry.split(":")[0].strip() for entry in shared.group(1).split(",")}
+        for script in sorted(BROWSER.glob("*.js")):
+            for name in sorted(set(re.findall(r"\bui\.(\w+)", script.read_text(encoding="utf-8")))):
+                with self.subTest(script=script.name, helper=name):
+                    self.assertIn(name, names)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_what_went_wrong_reads_as_words_not_a_traceback(self):
+        """Python's errors reach the page with their whole traceback: a ValueError's own words are shown (the
+        bridge's checks write them for people), anything else what to do, never the traceback."""
+        from matchday_data import MatchdayWorkspace
+
+        try:
+            MatchdayWorkspace.from_dict({"fixtures": "x"})
+        except ValueError as exc:
+            said = str(exc)
+        page = (BROWSER / "index.html").read_text(encoding="utf-8")
+        problem = re.search(r"^  (function problem\(.*?^  \})$", page, re.M | re.S).group(1)
+        traceback = 'Traceback (most recent call last):\n  File "/home/pyodide/bridge.py", line 263, in workspace\n'
+        errors = ["new Error('Choose a workspace backup under 150 MB.')",
+                  f"{{name:'PythonError',message:{json.dumps(traceback + 'ValueError: ' + said + chr(10))}}}",
+                  f"{{name:'PythonError',message:{json.dumps(traceback + 'TypeError: unhashable type')}}}"]
+        done = subprocess.run([shutil.which("node"), "-e", f"{problem}\nconsole.warn=()=>{{}};\nconst e=[{','.join(errors)}];\n"
+                               "console.log(JSON.stringify([...e.map(x=>problem(x)), problem(e[2], 'Not restored.')]))"],
+                              capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
+        plain, own, other, told = json.loads(done.stdout)
+        self.assertEqual((plain, own, told), ("Choose a workspace backup under 150 MB.", said, "Not restored."))
+        self.assertNotIn("Traceback", other)
+        self.assertIn("report it", other)
+        for script in sorted(BROWSER.glob("*.js")):  # every page shows errors this way
+            with self.subTest(script=script.name):
+                self.assertNotRegex(script.read_text(encoding="utf-8"), r"notify\((e|error)\.message")
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_backup_with_a_matchs_seasons_garbled_is_turned_away(self):
+        """A match's seasons are a list of names: a backup saying otherwise would break Season Tracker, Match day,
+        Charts and Ask once restored, so it isn't."""
+        script = (BROWSER / "workspace.js").read_text(encoding="utf-8")
+        validate = re.search(r"^  (function validate\(value\) \{.*?^  \})$", script, re.M | re.S).group(1)
+        match = {"key": "a.rec", "data": {"players": [], "rounds": []}, "players": []}
+        seasons = [{}, {"seasons": ["current", "Fall"]}, {"season": "current"}, {"season": None},
+                   {"seasons": 5}, {"seasons": [5]}, {"seasons": "current"}, {"season": {"a": 1}}, {"season": 3}]
+        backups = [{"version": 1, "teams": {}, "matches": [dict(match, **extra)]} for extra in seasons]
+        done = subprocess.run([shutil.which("node"), "-e", f"const profiles={{directory:d=>d}};\n{validate}\n"
+                               f"console.log(JSON.stringify({json.dumps(backups)}.map(b=>{{try{{validate(b);return 'ok';}}"
+                               "catch(e){return e.message;}})))"],
+                              capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
+        self.assertEqual(json.loads(done.stdout), ["ok"] * 4 + ["A saved match is incomplete."] * 5)
+
+    @staticmethod
+    def tables(*calls: str) -> list[str]:
+        """What tables.js draws for each call of table(...), as the page runs it."""
+        script = (BROWSER / "tables.js").read_text(encoding="utf-8")
+        page = "const window={R6UI:{esc:s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}};\n"
+        done = subprocess.run([shutil.which("node"), "-e", f"{page}{script}\nconst table=window.R6Tables.table;\n"
+                               f"console.log(JSON.stringify([{','.join(calls)}]))"],
+                              capture_output=True, text=True, encoding="utf-8", check=True, timeout=30)
+        return json.loads(done.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_assistants_markdown_reads_as_the_windows_app_draws_it(self):
+        """Ask's replies are Markdown (st.markdown draws them on the Windows app): names come escaped (ui.md), so
+        "_Sniper_" reads as written; anything that looks like HTML is shown as text."""
+        from ui import md
+
+        script = (BROWSER / "markdown.js").read_text(encoding="utf-8")
+        page = ("const window={R6UI:{esc:s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')"
+                ".replace(/>/g,'&gt;').replace(/\"/g,'&quot;')}};\n")
+        replies = [f"**K/D of {md('_Sniper_')}**: 1.20", "### Your analysis\n\nYou: 12 matches.\n\n**Strengths**\n"
+                   "- **Opening duels**: 18\n- an _item_\n\n1. one\n2. two", md("<img src=x onerror=alert(1)>"),
+                   "<script>x</script> a*b*c snake_case `co*de`", "one\ntwo"]
+        done = subprocess.run([shutil.which("node"), "-e", f"{page}{script}\nconsole.log(JSON.stringify("
+                               f"{json.dumps(replies)}.map(window.R6Markdown.html)))"],
+                              capture_output=True, text=True, encoding="utf-8", check=True, timeout=30)
+        name, analysis, image, tags, lines = json.loads(done.stdout)
+        self.assertEqual(name, "<p><b>K/D of _Sniper_</b>: 1.20</p>")
+        self.assertEqual(analysis, "<h4>Your analysis</h4><p>You: 12 matches.</p><p><b>Strengths</b></p><ul><li><b>"
+                                   "Opening duels</b>: 18</li><li>an <i>item</i></li></ul><ol><li>one</li><li>two</li></ol>")
+        self.assertEqual(image, "<p>&lt;img src=x onerror=alert(1)&gt;</p>")
+        self.assertEqual(tags, "<p>&lt;script&gt;x&lt;/script&gt; a*b*c snake_case <code>co*de</code></p>")
+        self.assertEqual(lines, "<p>one<br>two</p>")
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_numbers_read_as_the_ask_engine_shows_them(self):
+        """Ask's answers carry each column's kind; the page shows each as the Windows app does (ask_engine.fmt)."""
+        from ask_engine import fmt
+
+        values = {"ratio": [1, 0.6, 1.294], "pct": [66.7, 0, 100], "eps": [112, 98], "count": [3, 0],
+                  "signed": [3, -2, 0]}
+        calls = [f"table({json.dumps([{'x': v} for v in shown])},{{formats:{{x:{json.dumps(kind)}}}}})"
+                 for kind, shown in values.items()]
+        for (kind, shown), drawn in zip(values.items(), self.tables(*calls)):
+            with self.subTest(kind=kind):
+                self.assertEqual(re.findall(r"<td>(.*?)</td>", drawn), [fmt(v, kind) for v in shown])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_without_kinds_a_table_reads_as_the_windows_apps(self):
+        rows = [{"Operator": "Ash", "Round win %": 41.7, "K/D": 1, "played_at": None},
+                {"Operator": "Thorn", "Round win %": 50, "K/D": 0.6, "played_at": "Oct 9"}]
+        drawn, empty, said = self.tables(f"table({json.dumps(rows)})", "table([])", "table([],{empty:'None yet'})")
+        self.assertEqual(re.findall(r"<td>(.*?)</td>", drawn), ["Ash", "42%", "1.00", "—", "Thorn", "50%", "0.60", "Oct 9"])
+        self.assertEqual(re.findall(r'<th scope="col">(.*?)</th>', drawn), ["Operator", "Round win %", "K/D", "Played At"])
+        self.assertEqual((empty, said), ("", "None yet"))
 
 
 class DemoSeason:
@@ -144,7 +288,7 @@ class TestPlayers(DemoSeason, unittest.TestCase):
         self.assertEqual((shown["player"], shown["vs"], shown["vsName"]), (a.casefold(), b.casefold(), b))
         self.assertEqual(shown["table"], comparison_table(one, two, rows))
         self.assertEqual(shown["verdict"], verdict(one, two, rows))
-        self.assertEqual(shown["record"][:2], ["Matches as teammates: 12", "Record together: 6-6 (50% won)"])
+        self.assertEqual(shown["record"][:2], ["Matches as teammates: 12", "Record together: 6–6 (50% won)"])
         self.assertEqual(list(shown["maps"]), [a, b])
         self.assertNotIn("sheets", shown)
 
@@ -168,6 +312,139 @@ class TestPlayers(DemoSeason, unittest.TestCase):
         self.assertIn("xlsx:true", script)
         self.assertIn("window.R6Pictures.card(p.name,p.card,", script)  # the desktop's player_card_png, on a canvas
         self.assertNotIn("innerHTML=p.", script)  # every name goes through esc()
+
+
+class TestRecentForm(DemoSeason, unittest.TestCase):
+    """Match day's Recent form on the page is the Windows app's (matchday_data.recent_form_html)."""
+
+    def test_the_same_rows_as_the_windows_app(self):
+        from matchday_data import recent_form_html
+
+        shown = json.loads(bridge.workspace(json.dumps(self.state)))
+        db = self.desktop()
+        self.assertEqual(shown["form"], recent_form_html(db.match_list(db.me())))
+        self.assertEqual(shown["form"].count('class="md-recent"'), 5)
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        self.assertIn("recentHtml=info.form", script)
+        self.assertNotIn("m.score0", script)  # the score is from your side, worked out once, in Python
+
+    def test_upcoming_opponents_with_your_record_against_them(self):
+        """The panel's next opponents each come with the Windows app's head-to-head line, in the order asked."""
+        from matchday_data import head_to_head
+
+        asked = ["Metro Tech", "Somebody New", "harbor state", "x" * 400, "Pine Valley"]
+        shown = json.loads(bridge.workspace(json.dumps(self.state), "overview", json.dumps({"opponents": asked})))
+        db = self.desktop()
+        self.assertEqual(shown["records"], [head_to_head(db, name) for name in ["Metro Tech", "Somebody New",
+                                                                                 "harbor state"]])  # three at most
+        self.assertTrue(shown["records"][0].startswith("Your record: "))
+        self.assertEqual(shown["records"][1], "First meeting in your stats")
+        self.assertEqual(json.loads(bridge.workspace(json.dumps(self.state)))["records"], [])  # only when asked
+        self.assertEqual(json.loads(bridge.workspace(json.dumps(self.state), "overview",
+                                                     json.dumps({"opponents": "Metro Tech"})))["records"], [])
+
+
+class TestAssistant(DemoSeason, unittest.TestCase):
+    """The page's Ask answers with the Windows app's assistant (assistant.answer_anything): the same words, the
+    viewer's own clock, Match day's fixtures; links to the page's own tabs, and tasks it can't do said plainly."""
+    NOW = "2026-12-14T21:30:00"
+
+    def ask(self, question: str, **args) -> dict:
+        return json.loads(bridge.workspace(json.dumps(self.state), "ask",
+                                           json.dumps({"question": question, "now": self.NOW, **args})))
+
+    def test_the_same_reply_as_the_windows_apps_ask(self):
+        from datetime import datetime
+
+        from assistant import answer_anything
+
+        db = self.desktop()
+        for question in ["Analyze my stats", "what is KOST", "who should I bench?", "hi", "2+2", "blah zzz",
+                         "How did I do this week?", "What's my best map?"]:
+            with self.subTest(question):
+                shown = self.ask(question)
+                reply = answer_anything(question, db, page="ask", now=datetime.fromisoformat(self.NOW),
+                                        fixtures=lambda: [])
+                self.assertEqual((shown["kind"], shown["answered"]), (reply.kind, reply.answered))
+                if reply.kind == "stats" and reply.answer is not None:
+                    self.assertEqual(shown["answer"]["headline"], reply.answer.headline)
+                    self.assertEqual(shown["rows"], json.loads(json.dumps(reply.table[1])))
+                else:
+                    self.assertEqual(shown["text"], reply.text)
+                self.assertEqual(shown["suggestions"], reply.next_questions()[:3])
+
+    def test_this_week_is_the_viewers_and_a_clock_that_isnt_one_is_left_out(self):
+        later = self.ask("How did I do this week?", now="2026-10-10T12:00:00")["answer"]["headline"]
+        self.assertNotEqual(later, self.ask("How did I do this week?")["answer"]["headline"])
+        # a computer's clock that was never set is left out too: "this week" from year 1 is out of range
+        for clock in ["garbage", "2026-12-14T21:30:00+05:00", 7, "9" * 500, None, "0001-01-01T00:00:00",
+                      "9999-12-31T23:59:59"]:
+            with self.subTest(clock=clock):
+                self.assertEqual(self.ask("What's my best map?", now=clock)["kind"], "stats")
+                self.assertEqual(self.ask("How did I do this week?", now=clock)["kind"], "stats")
+                self.assertNotIn("error", json.loads(bridge.workspace(json.dumps(self.state), "chart", json.dumps(
+                    {"request": "My K/D this week", "now": clock}))))
+
+    def test_the_next_match_is_match_days(self):
+        self.state["matchday"] = {"fixtures": [{"id": "f1", "opponent": "Metro Tech", "when": "2026-12-17T19:00:00",
+                                                "kind": "League"}], "availability": {}, "notes": ""}
+        shown = self.ask("When's our next match?")
+        self.assertIn("**Metro Tech**", shown["text"])
+        self.assertIn(["matchday", "Match day"], shown["links"])
+        self.state.pop("matchday")
+        self.assertNotIn("Metro Tech", self.ask("When's our next match?")["text"])
+
+    def test_links_are_the_pages_own_tabs(self):
+        tabs = re.search(r"const tabs = \[(.*?)\];", (BROWSER / "index.html").read_text(encoding="utf-8")).group(1)
+        for question in ["Analyze my stats", "take me to team analytics", "compare me and Sens", "make the text bigger",
+                         "open the heatmaps", "How do I add my matches?", "My K/D over time chart"]:
+            with self.subTest(question):
+                for tab, *_ in self.ask(question)["links"]:
+                    self.assertIn(f'"{tab}"', tabs)
+                    self.assertNotEqual(tab, "ask")
+        self.assertEqual(self.ask("take me to team analytics")["links"][0], ["teams", "Open Team Analytics"])
+        me, other = (name.casefold() for name in demo_season.ROSTER[1:3])  # Players opens on the two compared
+        self.assertIn(["players", "See them side by side on Players", {"player": me, "vs": other}],
+                      self.ask(f"compare me and {demo_season.ROSTER[2]}")["links"])
+        chart = self.ask("My K/D over time chart")  # drawn as Charts draws the same request
+        drawn = json.loads(bridge.workspace(json.dumps(self.state), "chart",
+                                            json.dumps({"request": "My K/D over time chart", "now": self.NOW})))
+        self.assertEqual(chart["chart"], {k: v for k, v in drawn.items() if k != "examples"})
+        self.assertNotIn("charts", [tab for tab, _ in chart["links"]])  # its own button: Change it on Charts
+
+    def test_a_task_changes_nothing_and_says_so(self):
+        for question in ["mark my last match as a scrim", "add a note to my last match: retakes",
+                         "set my K/D goal to 1.2", "check for updates", "dock left"]:
+            with self.subTest(question):
+                shown = self.ask(question)
+                self.assertEqual(shown["kind"], "task")
+                self.assertNotIn("task", shown)
+                self.assertIn("this page", shown["text"])
+        self.assertEqual(self.ask("make the text bigger")["links"], [["theme", "Theme"]])
+        coach = self.ask("open the coach page")  # a page only the Windows app has: what it is, and that it's there
+        self.assertTrue(coach["text"].endswith("That page is the Windows app's: this one doesn't have it."), coach)
+        self.assertEqual(coach["links"], [])
+        self.assertEqual(self.ask("open my last match")["open"], max(self.season))  # its key, which has its time
+
+    def test_the_report_is_githubs_page_with_the_question_and_never_the_stats(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        shown = self.ask("blah zzz")
+        url = json.loads(bridge.question_report(json.dumps({
+            "question": "blah zzz", "answer": shown["summary"], "understood": "",
+            "comment": "a <b>thing</b>", "version": "9.9.9", "repo": "someone/r6-dissect"})))["url"]
+        parts = urlsplit(url)
+        self.assertEqual((parts.scheme, parts.netloc, parts.path), ("https", "github.com", "/someone/r6-dissect/issues/new"))
+        body = parse_qs(parts.query)["body"][0]
+        self.assertIn("> blah zzz", body)
+        self.assertIn("a <b>thing</b>", body)
+        self.assertIn("9.9.9", body)
+        for player in demo_season.ROSTER:
+            self.assertNotIn(player, body)
+        for bad in [{"question": "x", "repo": "https://evil.example/x"}, {"question": "x", "repo": "a/b/c"},
+                    {"question": " ", "repo": "a/b"}, {"question": 5, "repo": "a/b"}]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                bridge.question_report(json.dumps(bad))
 
 
 class TestCharts(DemoSeason, unittest.TestCase):
@@ -215,6 +492,18 @@ class TestCharts(DemoSeason, unittest.TestCase):
             cells = book.read("xl/worksheets/sheet1.xml").decode()
         for row in shown["table"]:
             self.assertIn(row["Map"], cells)
+
+    def test_this_week_is_the_viewers(self):
+        """The page sends the viewer's own clock (the server's is UTC), so "this week" is theirs, as on the Windows app."""
+        week = "My K/D this week"
+        self.assertTrue(self.chart(request=week, now="2026-10-09T23:00:00")["rows"])  # the week of the demo's last match
+        self.assertEqual(self.chart(request=week, now="2031-01-01T12:00:00")["rows"], [])
+        script = (BROWSER / "charts.js").read_text(encoding="utf-8")
+        calls = re.findall(r'ctx\.engine\("chart",\{[^}]*\}', script)
+        self.assertEqual(len(calls), 3)
+        for call in calls:
+            self.assertIn("now:ctx.now()", call)
+        self.assertIn("now:localNow", (BROWSER / "workspace.js").read_text(encoding="utf-8"))
 
     def test_a_long_request_is_cut_and_nothing_found_says_so(self):
         self.assertEqual(len(self.chart(request="My K/D over time " + "x" * 400)["request"]), 300)
@@ -264,6 +553,11 @@ class TestScout(unittest.TestCase):
     def scout(self, **args):
         args.setdefault("today", self.today.isoformat())
         return json.loads(bridge.workspace(json.dumps(self.state), "scout", json.dumps(args)))
+
+    def test_a_day_that_isnt_the_viewers_is_the_date_here(self):
+        for day in ("not a day", "0001-01-01", "9999-12-31", 7, None):  # a clock that was never set, or none
+            with self.subTest(day=day):
+                self.assertEqual(self.scout(today=day)["choices"][0], "Metro Tech")
 
     def test_the_next_opponent_and_the_windows_apps_report(self):
         from tempfile import TemporaryDirectory
@@ -326,7 +620,7 @@ class TestScout(unittest.TestCase):
         self.assertIn("window.R6Pictures.table(`Map veto vs", script)
         build = (BROWSER / "build.py").read_text(encoding="utf-8")
         self.assertLess(build.index('"pictures.js"'), build.index('"matchday.js"'))  # loaded before the pages use it
-        desktop = re.search(r"VETO_PERCENTS = (\(.*?\))", (BROWSER.parent / "scripts" / "matchday.py").read_text()).group(1)
+        desktop = re.search(r"VETO_PERCENTS = (\(.*?\))", (BROWSER.parent / "scripts" / "matchday.py").read_text(encoding="utf-8")).group(1)
         self.assertIn(json.dumps(list(ast.literal_eval(desktop)), separators=(",", ":")), script)  # its percent columns
         self.assertEqual(self.scout()["vetoFile"], "map_veto_Metro_Tech")
 
@@ -380,6 +674,55 @@ class TestReport(unittest.TestCase):
             "into the same folder."])
 
 
+class TestTeamMatchRows(unittest.TestCase):
+    """A team's matches as both editions list them (team_tables.match_rows, from StatsDB.team_matches rows)."""
+
+    def row(self, **change):
+        return {"played_at": "2026-09-25 22:55:04", "map": "Bank", "team0": "Rivals", "team1": "Night Owls", "team": 1,
+                "score0": 4, "score1": 7, "won": 1, "type": "League", "stage": "Week 1", "event": "", "players": "a, b"} | change
+
+    def test_the_score_and_opponent_are_from_the_teams_side(self):
+        from stats_db import nice_time
+        from team_tables import match_rows
+
+        self.assertEqual(match_rows([self.row()]), [{
+            "When": nice_time("2026-09-25 22:55:04"), "Map": "Bank",
+            "Against": "Rivals", "Type": "League", "Stage": "Week 1", "League or tournament": "", "Score": "7–4",
+            "Result": "Win", "Players": "a, b"}])
+        lost, drew = match_rows([self.row(team=0, won=0), self.row(score1=4, won=None, team0="Team A")])
+        self.assertEqual((lost["Score"], lost["Result"], lost["Against"]), ("4–7", "Loss", "Night Owls"))
+        self.assertEqual((drew["Score"], drew["Result"], drew["Against"]), ("4–4", "Draw", ""))  # "Team A" isn't a name
+
+
+class TestHistory(unittest.TestCase):
+    """Match History's list: newest played first, the result from your side, as the Windows app says them."""
+
+    def test_newest_played_first_and_the_result_from_your_side(self):
+        from stats_db import nice_time
+
+        season = list(demo_season.season().items())
+
+        def entry(i, flip=False):
+            key, match = season[i]
+            match = copy.deepcopy(match)
+            if flip:  # your team on the other side of the replay: its score is the second one
+                for player in match["players"]:
+                    player["team"] = 1 - player["team"]
+                match["final_score"].reverse()
+                match["team_names"].reverse()
+            return {"key": key, "data": match, "players": demo_season.ROSTER[:2], "seasons": []}
+
+        # the Sep 15 match saved before the Aug 24 one, which you won 7–5 from the second side
+        state = {"matches": [entry(5), entry(0, flip=True)], "teams": {}}
+        history = json.loads(bridge.workspace(json.dumps(state), "overview", "{}"))["history"]
+        self.assertEqual(history, [
+            {"source": season[5][0], "when": nice_time(season[5][1]["played_at"]), "result": "Won 7–4"},
+            {"source": season[0][0], "when": nice_time(season[0][1]["played_at"]), "result": "Won 7–5"}])
+        script = (BROWSER / "workspace.js").read_text(encoding="utf-8")
+        self.assertIn("for (const line of info.history || [])", script)
+        self.assertIn("line ? line.result : m.data.final_score", script)  # a match no player was picked in still shows
+
+
 class TestBrowserWorkspace(unittest.TestCase):
     def setUp(self):
         key, match = next(iter(demo_season.season().items()))
@@ -401,6 +744,13 @@ class TestBrowserWorkspace(unittest.TestCase):
         original = self.run_engine("operators", player=self.entry["players"][0])
         self.state["matches"].append(copy.deepcopy(self.entry))
         self.assertEqual(self.run_engine("operators", player=self.entry["players"][0]), original)
+
+    def test_operators_list_their_side_as_the_windows_app_does(self):
+        rows = self.run_engine("operators", player=self.entry["players"][0])
+        self.assertTrue(rows)
+        self.assertEqual([list(r)[:2] for r in rows], [["Operator", "Side"]] * len(rows))
+        self.assertTrue({r["Side"] for r in rows} <= {"⚔\ufe0e Attack", "♜ Defense", ""})
+        self.assertTrue(any(r["Side"] for r in rows))
 
     def test_match_can_belong_to_independent_seasons(self):
         from ask_engine import situation_table
@@ -452,6 +802,9 @@ class TestBrowserWorkspace(unittest.TestCase):
 
         result = self.run_engine("team", team="Test team", minimum=1)
         self.assertEqual(result["team"], "Test team")
+        for odd in (None, "3", [], {}, True, float("inf"), 10 ** 40):  # the number field's value, or 3 when it isn't one
+            with self.subTest(minimum=odd):
+                self.assertEqual(self.run_engine("team", team="Test team", minimum=odd)["team"], "Test team")
         self.assertEqual({p["name"] for p in result["players"]}, set(self.entry["players"]))
         # the team's situations as the Windows app lists them, not the summary's own keys
         self.assertEqual(result["situations"], situation_table(result["summary"]))
@@ -459,10 +812,33 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertEqual(result["situations"][0]["Situation"], "Opening duel: won it")
         duels = s["first_blood"] + s["first_death"]
         self.assertEqual(result["situations"][0]["Rounds"], f"{s['first_blood']} of {duels}")
-        self.assertTrue(self.run_engine("ask", question="Top 5 players by EPS")["ok"])
+        # its matches as the Windows app lists them: when, against whom, the score from the team's side
+        match = demo_season.season()[self.entry["key"]]
+        side = next(p["team"] for p in match["players"] if p["name"] == self.entry["players"][0])
+        own, other = match["final_score"][side], match["final_score"][1 - side]
+        self.assertEqual(len(result["matches"]), 1)
+        row = result["matches"][0]
+        self.assertEqual(list(row), ["When", "Map", "Against", "Type", "Stage", "League or tournament", "Score",
+                                     "Result", "Players"])
+        self.assertEqual(row["Score"], f"{own}–{other}")
+        self.assertEqual(row["Result"], "Win" if own > other else "Loss")
+        self.assertEqual(row["Against"], match["team_names"][1 - side])
+        self.assertTrue(self.run_engine("ask", question="Top 5 players by EPS")["answer"]["ok"])
         retakes = self.run_engine("ask", question="our retake %")  # a team's rounds, as on the desktop
-        self.assertTrue(retakes["headline"].startswith("After the other team planted, "), retakes["headline"])
+        headline = retakes["answer"]["headline"]
+        self.assertTrue(headline.startswith("After the other team planted, "), headline)
         self.assertEqual(retakes["columns"], ["Situation", "%", "Rounds"])
+
+    def test_a_question_is_as_long_as_the_windows_apps_ask_takes(self):
+        import ask_engine
+        import assistant
+
+        long = "Top 5 players by EPS " + "x" * 2000
+        with mock.patch.object(assistant, "answer_anything", wraps=assistant.answer_anything) as asked:
+            self.run_engine("ask", question=long)
+        self.assertEqual(asked.call_args.args[0], long[:ask_engine.LONGEST_QUESTION])
+        self.assertIn(f'id="question" required maxlength="{ask_engine.LONGEST_QUESTION}"',
+                      (BROWSER / "workspace.js").read_text(encoding="utf-8"))
 
     def test_built_and_season_players_have_identical_detailed_columns(self):
         built = self.run_engine("team", team="Test team", minimum=1)["table"]
@@ -524,7 +900,7 @@ class TestBrowserWorkspace(unittest.TestCase):
             self.assertEqual(bridge._BUILT["digest"], hashlib.sha256(json.dumps(self.state).encode()).hexdigest(), key)
 
     def test_the_page_hashes_only_what_the_database_holds(self):
-        page = (BROWSER / "workspace.js").read_text()
+        page = (BROWSER / "workspace.js").read_text(encoding="utf-8")
         self.assertIn("JSON.stringify([current.matches, current.teams])", page)
         self.assertIn('crypto.subtle.digest("SHA-256"', page)
         self.assertIn('`${payload.slice(0, -1)},"databaseKey":"${key}"}`', page)  # last, so it's the one read
@@ -597,7 +973,7 @@ class TestOffline(unittest.TestCase):
             data = good.getvalue()
             (out / "good.zip").write_bytes(data)
             (out / "expected.json").write_text(json.dumps(
-                [{"name": n, "dir": n.endswith("/"), "size": len(t.encode()), "text": t} for n, t in files.items()]))
+                [{"name": n, "dir": n.endswith("/"), "size": len(t.encode()), "text": t} for n, t in files.items()]), encoding="utf-8")
             central = data.index(b"PK\x01\x02")
 
             def patched(at: int, value: int, size: int = 4) -> bytes:
@@ -614,5 +990,5 @@ class TestOffline(unittest.TestCase):
             for name, content in broken.items():
                 (out / name).write_bytes(content)
             done = subprocess.run([shutil.which("node"), str(BROWSER / "test_unzip.cjs"), folder],
-                                  capture_output=True, text=True, timeout=60)
+                                  capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr or done.stdout)

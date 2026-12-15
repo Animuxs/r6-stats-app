@@ -31,7 +31,7 @@ HOW_IT_WORKS = ("It only reads match replay files the game has already saved. It
                 "and gives no advantage in a match.")
 # the Windows build stamps the release's version (its tag without the "v") next to this file
 _stamped_version = _HERE / "version.txt"
-APP_VERSION = (_stamped_version.read_text().strip() if _stamped_version.is_file() else "") or "1.12.0"
+APP_VERSION = (_stamped_version.read_text(encoding="utf-8").strip() if _stamped_version.is_file() else "") or "1.12.0"
 
 # the Windows app, as attached to each GitHub release by .github/workflows/windows-app.yaml
 WINDOWS_INSTALLER = "R6MatchStats-Setup.exe"
@@ -49,11 +49,11 @@ def github_repo() -> str:
     if os.environ.get("R6_GITHUB_REPO"):
         return os.environ["R6_GITHUB_REPO"].strip()
     stamped = _HERE / "repo.txt"
-    if stamped.is_file() and stamped.read_text().strip():
-        return stamped.read_text().strip()
+    if stamped.is_file() and stamped.read_text(encoding="utf-8").strip():
+        return stamped.read_text(encoding="utf-8").strip()
     git_config = _HERE.parent / ".git" / "config"
     if git_config.is_file():
-        origin = re.search(r'\[remote "origin"\][^\[]*?\burl\s*=\s*(\S+)', git_config.read_text())
+        origin = re.search(r'\[remote "origin"\][^\[]*?\burl\s*=\s*(\S+)', git_config.read_text(encoding="utf-8"))
         if origin:
             slug = re.search(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", origin.group(1))
             if slug:

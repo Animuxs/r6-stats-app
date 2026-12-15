@@ -44,7 +44,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
-from metrics_engine import round_eps
+from metrics_engine import round_eps, side_label
 from season_stats import GENERIC_TEAM_NAMES
 from stats_db import EVENT, EVENT_SQL, MATCH_TYPES, STAGE_SQL, STAGES, TYPE_SQL, StatsDB, nice_day, nice_time
 
@@ -69,6 +69,7 @@ _WINS_M, _LOSS_M = _WON.format(v=1, unit=_M_UNIT), _WON.format(v=0, unit=_M_UNIT
 _WINS_R, _LOSS_R = _WON.format(v=1, unit=_R_UNIT), _WON.format(v=0, unit=_R_UNIT)
 _HS = "100.0 * SUM(t.headshots) / NULLIF(SUM(t.kills), 0)"
 CLUTCH_SIZES = range(1, 6)  # 1v1 to 1v5
+LONGEST_QUESTION = 500  # characters: Ask's box and the assistant's take no more
 # the clutches won (a metric each) and the clutches played that go with them: which ones (any size, or one), the
 # ending of their keys, and what one and more of them are called
 _CLUTCH_WON = {"clutches": ("> 0", "", "clutch", "clutches"),
@@ -2634,9 +2635,9 @@ def player_report(db: StatsDB, player: str, match_ids: list[str]) -> dict[str, A
 
 
 def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[str] | None = None) -> dict[str, Any]:
-    """Build a team: a saved team's matches (at least min_players of it on one side, the side with
-    the most of them), its stats as a team (team_summary), and each player's own stats from
-    playing for it, with their all-time EPS. match_ids limits it to those matches."""
+    """Build a team: over a saved team's matches (at least min_players of it on one side, the side with
+    the most of them; StatsDB.team_matches lists them), its stats as a team (team_summary), and each player's
+    own stats from playing for it, with their all-time EPS. match_ids limits it to those matches."""
     vocab = Vocab.from_db(db)
     q = Query(kind="rank", who="team", team=team, team_min=min_players, group="player")
     players = _aggregate(db, q, vocab, TEAM_PLAYER_METRICS, "player", ids=match_ids, minimums=False)
@@ -2645,14 +2646,8 @@ def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[st
     for r in players:
         r["name"] = vocab.players.get(r["key"], r["key"])
         r["all_time_eps"] = career.get(r["key"])
-    sql = _SQL(q, vocab, "match").only(match_ids)
-    matches = db.query(
-        "SELECT t.match_id, MAX(m.source) AS source, MAX(m.played_at) AS played_at, MAX(m.map) AS map,"
-        " MAX(m.score0) AS score0, MAX(m.score1) AS score1, MAX(t.team) AS team, MAX(t.won) AS won,"
-        f" GROUP_CONCAT(t.player, ', ') AS players FROM {sql.from_}{sql.where_sql()}"
-        " GROUP BY t.match_id ORDER BY MAX(m.played_at) DESC", sql.params)
     found = {r["key"] for r in players}
-    return {"team": team, "players": players, "matches": matches,
+    return {"team": team, "players": players,
             "summary": team_summary(db, roster, min_players, match_ids),
             "missing": [p for p in roster if db.key_of(p) not in found]}
 
@@ -2668,6 +2663,22 @@ def operator_table(db: StatsDB, player: str, match_ids: list[str] | None = None)
              "K/D": table_value(r["kd"], "ratio"), "KPR": table_value(r["kpr"], "ratio"), "Headshot %": table_value(r["hs"], "pct"),
              "Opening duel %": table_value(r["entry_rate"], "pct")}
             for r in rows]
+
+
+def operator_sides(db: StatsDB, player: str) -> dict[str, str]:
+    """Each operator's side ("⚔ Attack" or "♜ Defense"), from the rounds this player picked it in."""
+    sides: dict[str, str] = {}
+    for r in db.operator_picks(player):
+        if r["side"]:
+            sides.setdefault(r["operator"], side_label(r["side"]))  # the side it was picked on most
+    return sides
+
+
+def operator_side_table(db: StatsDB, player: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    """operator_table with each operator's side after its name, as Operator Analytics lists them."""
+    sides = operator_sides(db, player)  # an operator's side is the same in every match
+    return [{"Operator": r["Operator"], "Side": sides.get(r["Operator"], ""),
+             **{k: v for k, v in r.items() if k != "Operator"}} for r in operator_table(db, player, match_ids)]
 
 
 def suggestions(vocab: Vocab, db: StatsDB, count: int = 8) -> list[str]:

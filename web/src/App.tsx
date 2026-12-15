@@ -5,7 +5,7 @@ import {
   Database, FileUp, History, LayoutDashboard, LoaderCircle, RefreshCw,
   School as SchoolIcon, Shield, UsersRound, Wifi, WifiOff,
 } from "lucide-react";
-import { api, type MatchHistoryItem, type NormalizedMatch, type School, type SeasonSummary } from "./api";
+import { api, type MatchHistoryItem, type NormalizedMatch, type ParsedReplay, type School, type SeasonSummary } from "./api";
 import { useClientStore, type ModuleName } from "./store";
 
 const SceneHeader = lazy(() => import("./TacticalScene"));
@@ -71,9 +71,11 @@ function Overview({ summary, matches, onExport }: { summary: SeasonSummary | nul
 }
 
 function ReplayIntake({
-  match, selectedPlayers, busy, message, onFiles, onTogglePlayer, onSave,
+  parsed, shown, onShow, selectedPlayers, busy, message, onFiles, onTogglePlayer, onSave,
 }: {
-  match: NormalizedMatch | null;
+  parsed: ParsedReplay[];
+  shown: number;
+  onShow: (index: number) => void;
   selectedPlayers: string[];
   busy: boolean;
   message: string;
@@ -82,11 +84,7 @@ function ReplayIntake({
   onSave: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const grouped = new Map<number, string[]>();
-  match?.players.forEach((player) => {
-    if (!selectedPlayers.includes(player.name)) return;
-    grouped.set(player.team, [...(grouped.get(player.team) || []), player.name]);
-  });
+  const match = parsed[shown]?.match ?? null;
   return (
     <section className="surface-panel replay-intake">
       <div className="panel-heading"><div><p className="eyebrow">Replay ingest</p><h3>Analyze a match</h3></div><span className="ingest-badge"><span className="live-dot" /> SECURE SCAN</span></div>
@@ -102,6 +100,8 @@ function ReplayIntake({
       {match && <div className="parsed-match">
         <div className="parsed-title"><div><p className="eyebrow">Parsed match</p><strong>{match.map}</strong></div><span>{match.final_score?.[0] ?? 0} : {match.final_score?.[1] ?? 0}</span></div>
         <div className="parsed-meta">{match.rounds.length} ROUNDS <i /> {match.players.length} PLAYERS <i /> ID {match.match_id}</div>
+        {parsed.length > 1 && <label className="select-control"><span>Match {shown + 1} of {parsed.length}</span><select value={shown} onChange={(event) => onShow(Number(event.target.value))}>{parsed.map((item, index) => <option key={index} value={index}>{item.name}: {item.match.map}</option>)}</select><ChevronDown size={14} /></label>}
+        {parsed[shown].warnings.map((warning, index) => <div className="inline-status" key={index}>{warning}</div>)}
         <div className="inline-status">Pick the players to track from this match. Only they are saved.</div>
         <div className="roster-pick-list">{match.players.map((player) => (
           <label className="roster-pick" key={player.name}>
@@ -176,11 +176,13 @@ function TeamModule({ summary }: { summary: SeasonSummary | null }) {
   const [selectedTeam, setSelectedTeam] = useState("");
   useEffect(() => { if (summary?.teams.length && !summary.teams.some((team) => team.team === selectedTeam)) setSelectedTeam(summary.teams[0].team); }, [summary, selectedTeam]);
   const team = summary?.teams.find((item) => item.team === selectedTeam);
+  // the season's rows for the team's players: the summary lists each player once, not again under their team
+  const members = team && summary ? summary.players.filter((player) => team.players.includes(player.username)) : [];
   return <div className="module-view">
     <div className="module-heading"><div><p className="eyebrow">Squad intelligence</p><h2>Team Analytics</h2></div>{summary?.teams.length ? <label className="select-control"><UsersRound size={14} /><select value={selectedTeam} onChange={(event) => setSelectedTeam(event.target.value)}>{summary.teams.map((item) => <option key={item.team}>{item.team}</option>)}</select><ChevronDown size={14} /></label> : null}</div>
     {!team ? <EmptyState title="No saved team totals" detail="Import a roster and log a match to build team analytics." /> : <>
       <div className="kpi-grid team-kpis"><Kpi label="EPS" value={team.eps ?? "—"} hint="ROUNDS-WEIGHTED" /><Kpi label="K/D ratio" value={team.kd.toFixed(2)} hint="SEASON TOTAL" /><Kpi label="Entry differential" value={team.entry_diff > 0 ? `+${team.entry_diff}` : team.entry_diff} hint="OPENING DUELS" /><Kpi label="KOST average" value={`${team.kost_avg.toFixed(1)}%`} hint="ROSTER AVERAGE" /><Kpi label="Clutch success" value={team.clutch_success_rate === null ? "—" : `${Math.round(team.clutch_success_rate * 100)}%`} hint="1V1 TO 1V5" /></div>
-      <section className="surface-panel table-wrap"><div className="panel-heading"><div><p className="eyebrow">Roster metrics</p><h3>{team.team}</h3></div><span className="count-label">{team.players.length} PLAYERS</span></div><table><thead><tr><th>Player</th><th>EPS</th><th>Rounds</th><th>K/D</th><th>Entry +/-</th><th>KOST</th><th>HS</th><th>Clutches</th></tr></thead><tbody>{team.member_stats.map((player) => <tr key={player.username}><td>{player.username}</td><td>{player.eps ?? "—"}</td><td>{player.totals.rounds_played}</td><td>{player.kd.toFixed(2)}</td><td>{player.entry_diff > 0 ? `+${player.entry_diff}` : player.entry_diff}</td><td>{player.kost_pct.toFixed(1)}%</td><td>{player.hs_pct.toFixed(1)}%</td><td>{player.clutches_won}</td></tr>)}</tbody></table></section>
+      <section className="surface-panel table-wrap"><div className="panel-heading"><div><p className="eyebrow">Roster metrics</p><h3>{team.team}</h3></div><span className="count-label">{team.players.length} PLAYERS</span></div><table><thead><tr><th>Player</th><th>EPS</th><th>Rounds</th><th>K/D</th><th>Entry +/-</th><th>KOST</th><th>HS</th><th>Clutches</th></tr></thead><tbody>{members.map((player) => <tr key={player.username}><td>{player.username}</td><td>{player.eps ?? "—"}</td><td>{player.totals.rounds_played}</td><td>{player.kd.toFixed(2)}</td><td>{player.entry_diff > 0 ? `+${player.entry_diff}` : player.entry_diff}</td><td>{player.kost_pct.toFixed(1)}%</td><td>{player.hs_pct.toFixed(1)}%</td><td>{player.clutches_won}</td></tr>)}</tbody></table></section>
     </>}
   </div>;
 }
@@ -244,21 +246,26 @@ export default function App() {
   const [schoolSource, setSchoolSource] = useState("");
   const [schoolError, setSchoolError] = useState("");
   const [apiOnline, setApiOnline] = useState(false);
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");  // the season couldn't be loaded: the API is likely not running
+  const [error, setError] = useState("");  // what a parse or a save couldn't do
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [parsedMatch, setParsedMatch] = useState<NormalizedMatch | null>(null);
+  const [parsed, setParsed] = useState<ParsedReplay[]>([]);  // every match the last upload held
+  const [shown, setShown] = useState(0);
+  const parsedMatch = parsed[shown]?.match ?? null;
   const [selectedPlayers, setSelectedPlayers] = useState<string[]>([]);
   const [reload, setReload] = useState(0);
+  const [seasons, setSeasons] = useState<string[]>([]);  // every season with stats, the app's named ones too
 
   useEffect(() => {
     let cancelled = false;
-    Promise.allSettled([api.health(), api.summary(season), api.matches(season)]).then(([health, stats, history]) => {
+    Promise.allSettled([api.health(), api.summary(season), api.matches(season), api.seasons()]).then(([health, stats, history, saved]) => {
       if (cancelled) return;
       setApiOnline(health.status === "fulfilled");
-      if (stats.status === "fulfilled") { setSummary(stats.value); setError(""); }
-      else { setSummary(null); setError(stats.reason instanceof Error ? stats.reason.message : "API unavailable"); }
-      if (history.status === "fulfilled") setMatches(history.value.matches);
+      if (saved.status === "fulfilled") setSeasons(saved.value.seasons);
+      if (stats.status === "fulfilled") { setSummary(stats.value); setLoadError(""); }
+      else { setSummary(null); setLoadError(stats.reason instanceof Error ? stats.reason.message : "API unavailable"); }
+      setMatches(history.status === "fulfilled" ? history.value.matches : []);  // never another season's
     });
     return () => { cancelled = true; };
   }, [season, reload]);
@@ -282,15 +289,20 @@ export default function App() {
     try {
       const result = await api.parseReplays(files);
       if (!result.matches.length) throw new Error(result.skipped || "No valid Siege replay found.");
-      const nextMatch = result.matches[0].match;
-      setParsedMatch(nextMatch);
-      setSelectedPlayers([]);  // nobody until picked: someone on your team in Ranked may be a stranger
-      setNotice(result.skipped || `${result.matches.length} match group${result.matches.length === 1 ? "" : "s"} parsed.`);
+      setParsed(result.matches);
+      showMatch(0);
+      const count = result.matches.length;
+      setNotice([`${count} match${count === 1 ? "" : "es"} parsed.${count > 1 ? " Pick each one below to save it." : ""}`, result.skipped].filter(Boolean).join(" "));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Replay parse failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  function showMatch(index: number) {
+    setShown(index);
+    setSelectedPlayers([]);  // nobody until picked: someone on your team in Ranked may be a stranger
   }
 
   async function saveMatch() {
@@ -359,12 +371,13 @@ export default function App() {
     </header>
     <Suspense fallback={<div className="scene-header scene-fallback"><span>INITIALIZING TACTICAL SCENE</span></div>}><SceneHeader accent={accent} school={selectedSchool} /></Suspense>
     <div className="content-shell">
-      <div className="subbar"><div className="breadcrumb"><span>COMMAND CENTER</span><i>/</i><strong>{activeModule.toUpperCase()}</strong></div><label className="season-control"><span>SEASON</span><select value={season} onChange={(event) => setSeason(event.target.value)}><option value="current">CURRENT</option>{(summary?.players.length ? [summary.season] : []).filter((item) => item !== "current").map((item) => <option key={item} value={item}>{item.toUpperCase()}</option>)}</select><ChevronDown size={13} /></label></div>
-      {error && !summary && <div className="notice notice-error"><WifiOff size={15} /><span>API unavailable: {error}. Start `uvicorn api:app --app-dir scripts --host 127.0.0.1 --port 8000`.</span></div>}
+      <div className="subbar"><div className="breadcrumb"><span>COMMAND CENTER</span><i>/</i><strong>{activeModule.toUpperCase()}</strong></div><label className="season-control"><span>SEASON</span><select value={season} onChange={(event) => setSeason(event.target.value)}>{[...new Set(["current", ...seasons, season])].map((item) => <option key={item} value={item}>{item.toUpperCase()}</option>)}</select><ChevronDown size={13} /></label></div>
+      {loadError && !summary && <div className="notice notice-error"><WifiOff size={15} /><span>API unavailable: {loadError}. Start `uvicorn api:app --app-dir scripts --host 127.0.0.1 --port 8000`.</span></div>}
+      {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
       {notice && <div className="notice notice-success"><Check size={15} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Dismiss notice">×</button></div>}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={activeModule} className="module-transition" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
-          {activeModule === "Dashboard" && <><Overview summary={summary} matches={matches} onExport={() => exportJson(summary)} /><ReplayIntake match={parsedMatch} selectedPlayers={selectedPlayers} busy={busy} message={notice} onFiles={parseFiles} onTogglePlayer={togglePlayer} onSave={saveMatch} /></>}
+          {activeModule === "Dashboard" && <><Overview summary={summary} matches={matches} onExport={() => exportJson(summary)} /><ReplayIntake parsed={parsed} shown={shown} onShow={showMatch} selectedPlayers={selectedPlayers} busy={busy} message={notice} onFiles={parseFiles} onTogglePlayer={togglePlayer} onSave={saveMatch} /></>}
           {activeModule === "Match History" && <HistoryModule matches={matches} />}
           {activeModule === "Operator Analytics" && <OperatorModule match={parsedMatch} />}
           {activeModule === "Team Analytics" && <TeamModule summary={summary} />}

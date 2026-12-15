@@ -247,7 +247,7 @@ class StatsManagerTest(unittest.TestCase):
                 sm.add_players(TEAM0)
                 sm.log_match(self.match)
                 data = sm.export_json(out)
-            self.assertEqual(json.loads(out.read_text()), data)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8")), data)
             self.assertEqual(data["rounds_logged"], 9)
             self.assertEqual({p["username"] for p in data["players"]}, set(TEAM0))
             self.assertEqual([t["team"] for t in data["teams"]], [LIQUID])

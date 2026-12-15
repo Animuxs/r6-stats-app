@@ -33,6 +33,7 @@ from typing import Any, Iterable
 
 import season_stats
 from app_info import APP_NAME, APP_VERSION, GITHUB_REPO
+from file_guard import json_value
 
 _HERE = Path(__file__).resolve().parent
 BUNDLED = _HERE / "necc_rosters.json"
@@ -166,7 +167,7 @@ def update(fetch=None, now: datetime | None = None) -> bool:
             body = fetch()
         if len(body) > MAX_BYTES:
             return False
-        fresh = clean_snapshot(json.loads(body))
+        fresh = clean_snapshot(json_value(body))
         if not fresh or fresh["captured_at"] <= captured_at():
             return False
         from events import save_catalog  # writes atomically

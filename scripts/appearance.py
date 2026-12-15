@@ -51,7 +51,7 @@ class ThemeTab(Tab):
                     try:
                         apply_theme(rosters.theme_of(picked))
                         st.rerun()
-                    except OSError as error:
+                    except (ValueError, OSError) as error:  # a team workspace another member saved first, say
                         st.error(f'Could not save appearance: {error}')
                 st.caption('Its primary and secondary colors and its logo, as NECC shows them. Saving your team on '
                            '**League & Team** does this for you.')
@@ -66,7 +66,7 @@ class ThemeTab(Tab):
                         primary=team.get('primary_color') or selected.get('primary_color') or DEFAULT_THEME['primary'],
                         secondary=DEFAULT_THEME['secondary'], logo=team.get('logo_url') or selected.get('logo_url') or ''))
                     st.rerun()
-                except OSError as error:
+                except (ValueError, OSError) as error:
                     st.error(f'Could not save appearance: {error}')
             st.divider()
             st.subheader('Customize your identity')
@@ -99,7 +99,7 @@ class ThemeTab(Tab):
                 try:
                     apply_theme(DEFAULT_THEME)
                     st.rerun()
-                except OSError as error:
+                except (ValueError, OSError) as error:
                     st.error(f'Could not reset appearance: {error}')
             st.caption('Pick the league or tournament you play in on **League & Team**. Independent community tool: school, team and league marks belong to their owners.')
 

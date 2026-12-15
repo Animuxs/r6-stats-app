@@ -99,7 +99,7 @@ class TestParseCache(unittest.TestCase):
 
     def test_a_cache_that_cant_be_written_still_parses(self):
         blocked = self.tmp / "a file, not a folder"
-        blocked.write_text("x")
+        blocked.write_text("x", encoding="utf-8")
         result = parse_cache.parse(self.recs, self.parse_match, where=blocked)
         self.assertEqual(result[0], SAMPLE_MATCH)
 

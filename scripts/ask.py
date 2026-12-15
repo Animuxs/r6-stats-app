@@ -8,9 +8,9 @@ from __future__ import annotations
 import altair as alt
 import streamlit as st
 
-from ask_engine import Answer, Vocab, suggestions
-from assistant import Reply, answer_anything
-from assistant_ui import as_message, forget_report, report_box, saved_reports, task_button
+from ask_engine import LONGEST_QUESTION, Answer, Vocab, suggestions
+from assistant import Reply, answer_anything, as_message
+from assistant_ui import forget_report, report_box, saved_reports, task_button
 from assistant_ui import show_reply as show_message
 from app_info import GITHUB_REPO
 from connections import OFFLINE_NOTE, offline
@@ -85,7 +85,7 @@ class AskTab(Tab):
             if (asked or self.session.pop("ask_now", False)) and question.strip():
                 self.session.set("ask_last", question.strip())
             if last := self.session.get("ask_last"):
-                reply = answer_anything(last, db, vocab=vocab, page="ask",
+                reply = answer_anything(last, db, vocab=vocab, page="ask", now=self.session.now,
                                         fixtures=lambda: self.session.matchday.fixtures)
                 self.show_reply(reply, me)
                 if reply.answered:
@@ -96,11 +96,12 @@ class AskTab(Tab):
         """The question box and example questions; returns what's typed and whether Ask was clicked."""
         with st.form("ask_form", border=False):
             question = st.text_input("Your question", key="ask_question", label_visibility="collapsed",
+                                     max_chars=LONGEST_QUESTION,
                                      placeholder="e.g. How has my K/D changed over my last 10 matches?")
             asked = st.form_submit_button("Ask", type="primary")
         columns = st.columns(4)
         for i, example in enumerate(suggestions(vocab, db)):
-            columns[i % 4].button(example, key=f"example_{i}", on_click=_set_question, args=(example,),
+            columns[i % 4].button(md(example), key=f"example_{i}", on_click=_set_question, args=(example,),
                                   width="stretch")
         return question, asked
 
@@ -127,7 +128,7 @@ class AskTab(Tab):
         if follow_ups := reply.next_questions():
             columns = st.columns(min(3, len(follow_ups)))
             for i, follow in enumerate(follow_ups[:3]):
-                columns[i].button(follow, key=f"ask_next_{i}", on_click=_set_question, args=(follow,),
+                columns[i].button(md(follow), key=f"ask_next_{i}", on_click=_set_question, args=(follow,),
                                   icon=":material/subdirectory_arrow_right:", width="stretch")
         understood = reply.answer.understood if reply.answer else ""
         report_box(self.session, "ask_report", question=reply.question, answer=reply.summary(),

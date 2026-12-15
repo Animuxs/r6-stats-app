@@ -13,13 +13,17 @@ A file passes only if it
   current game versions, or zstd's frame signature for older ones.
 Batches (a zip, an upload, a folder) are also capped in file count and total
 size.
+
+json_value reads JSON the app didn't write itself (an upload, a download, a
+file another PC left in a sync folder) as a value, or says it isn't JSON.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import PurePath
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 REPLAY_SIGNATURES = (b"dissect\x00", b"\x28\xb5\x2f\xfd")  # current format, older zstd-compressed format
 MIN_REPLAY_BYTES = 1024  # a header alone is bigger than this
@@ -70,9 +74,13 @@ class ReplayScanner:
             with open_stream() as stream:
                 problem = self.content_problem(stream)
         if problem:
-            self.skipped.append((PurePath(name.replace("\\", "/")).name, problem))
+            self.skip(name, problem)
             return False
         return True
+
+    def skip(self, name: str, reason: str) -> None:
+        """Note a file left out, and why, for summary()."""
+        self.skipped.append((PurePath(name.replace("\\", "/")).name, reason))
 
     @staticmethod
     def check_batch(count: int, total_bytes: int) -> None:
@@ -88,4 +96,13 @@ class ReplayScanner:
             return None
         shown = ", ".join(f"{name} ({reason})" for name, reason in self.skipped[:5])
         more = f" and {len(self.skipped) - 5} more" if len(self.skipped) > 5 else ""
-        return f"Skipped {len(self.skipped)} file(s) that aren't Siege replays: {shown}{more}."
+        return f"Skipped {len(self.skipped)} file(s): {shown}{more}."  # each with its reason
+
+
+def json_value(data: bytes | str) -> Any:
+    """What JSON from outside the app holds. ValueError for anything else, including JSON nested too
+    deeply to read, which Python's reader turns down with a RecursionError instead."""
+    try:
+        return json.loads(data)
+    except RecursionError:
+        raise ValueError("It's nested too deeply to read.") from None

@@ -13,7 +13,7 @@
   const TIME=new Set(["match","day","week","month"]), XLSX="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   const STORED="r6web.chart", SIZE=11, LINE=2;
   let asked=ui.store.get(STORED,""), shown=null, drawing=0;
-  async function safely(fn){try{await fn();}catch(e){ctx.notify(e.message||String(e),true);}}
+  async function safely(fn){try{await fn();}catch(e){ctx.notify(ui.problem(e),true);}}
 
   // ---------------------------------------------------------------- pieces --
   const unique=list=>[...new Set(list)];
@@ -272,9 +272,8 @@
   }
 
   // ---------------------------------------------------------------- page --
-  // the chart, drawn as wide as its box, with a tooltip that follows the pointer (and a tap)
-  function place(c){
-    const holder=$("ch-chart");
+  // the chart, drawn as wide as its box, with a tooltip that follows the pointer (and a tap); Ask draws its charts too
+  function place(c,holder=$("ch-chart")){
     if(!holder)return null;
     const made=draw(c,Math.max(300,Math.floor(holder.clientWidth||720)));
     if(!made){holder.innerHTML="";return null;}
@@ -308,7 +307,7 @@
       const picture=draw(c,Math.max(720,Math.min(1100,made?.width||720))),accent=getComputedStyle(document.documentElement).getPropertyValue("--school").trim()||"#52d5f2";
       ctx.download(`${c.file}.png`,await window.R6Pictures.chart(c.title,[c.about],picture.svg,picture.width,picture.height,accent),"image/png");
     });
-    $("ch-xlsx").onclick=()=>safely(async()=>{const made=await ctx.engine("chart",{request:c.request,xlsx:true});ctx.download(`${c.file}.xlsx`,Uint8Array.from(atob(made.xlsx),ch=>ch.charCodeAt(0)),XLSX);});
+    $("ch-xlsx").onclick=()=>safely(async()=>{const made=await ctx.engine("chart",{request:c.request,now:ctx.now(),xlsx:true});ctx.download(`${c.file}.xlsx`,Uint8Array.from(atob(made.xlsx),ch=>ch.charCodeAt(0)),XLSX);});
     $("ch-csv").onclick=()=>ctx.download(`${c.file}.csv`,ctx.csv(c.table),"text/csv");
     $("ch-copy").onclick=()=>safely(async()=>{
       const area=$("ch-chat-text");area.value=c.discord;$("ch-chat").hidden=false;
@@ -317,7 +316,7 @@
     });
   }
   async function run(request){
-    const mine=++drawing,c=await ctx.engine("chart",{request});
+    const mine=++drawing,c=await ctx.engine("chart",{request,now:ctx.now()});
     if(mine!==drawing||!$("ch-out"))return;
     shown=c;asked=c.request||"";ui.store.set(STORED,asked);
     result(c);
@@ -326,7 +325,7 @@
     const box=$("charts-content"),mine=++drawing;
     if(!box)return;
     if(!ctx.state().matches.length){shown=null;box.innerHTML='<p class="dim">Confirm a match on Dashboard to chart your stats: your K/D over time, win rate by map, and more.</p>';return;}
-    const c=await ctx.engine("chart",{request:asked});
+    const c=await ctx.engine("chart",{request:asked,now:ctx.now()});
     if(mine!==drawing||!document.body.contains(box))return;
     shown=c;
     box.innerHTML=`<p class="dim">Ask for a chart in plain English. The same engine as the Windows app's Charts reads it, on this device.</p>
@@ -336,9 +335,12 @@
     box.querySelectorAll("[data-chart]").forEach(b=>b.onclick=()=>{$("ch-request").value=b.dataset.chart;safely(()=>run(b.dataset.chart));});
     result(c);
   }
+  window.R6Charts={place};
   let resized=0;
   window.addEventListener("resize",()=>{clearTimeout(resized);resized=setTimeout(()=>{if(shown?.rows?.length&&!$("charts").hidden)place(shown);},150);});
   document.addEventListener("r6workspace",()=>{if(!$("charts").hidden)safely(page);});
   document.addEventListener("r6tab",e=>{if(e.detail==="charts")safely(page);});
+  // a chart Ask drew ("Change it on Charts"): this page's request, before the tab shows it
+  document.addEventListener("r6chart",e=>{asked=String(e.detail||"").trim().slice(0,300);ui.store.set(STORED,asked);});
   if(ui.store.get("r6web.tab","report")==="charts")safely(page);
 })();

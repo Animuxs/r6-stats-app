@@ -1,13 +1,15 @@
 """Portable match-day planning data; no network requests or inferred availability."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from zoneinfo import ZoneInfo
 
 from metrics_engine import chat_safe
-from scouting import scout
+from scouting import every_meeting, meeting_row, meetings, record
+from stats_db import nice_day
 
 AVAILABILITY = ("Unconfirmed", "Confirmed", "Unavailable")
 KINDS = ("League · BO3", "League · BO5", "League · BO1", "Practice · BO3", "Tournament", "Other")
@@ -90,11 +92,23 @@ def head_to_head(db, opponent: str, before: str | None = None, leave_out: str | 
     earlier than the replay's). None when there's no name or it's not known who you are."""
     if not db.me() or not opponent.strip():
         return None
-    report = scout(db, opponent, before, leave_out)  # the same meetings as Match day's scouting report
-    if not report.meetings:
+    return _record_line(meetings(db, opponent, before, leave_out))  # the same meetings as Match day's scouting report
+
+
+def head_to_heads(db, opponents: Iterable[str]) -> dict[str, str | None]:
+    """head_to_head for each of `opponents` (by its name in lower case), from one read of your matches: the
+    match-day panel shows a line for each upcoming one on every page."""
+    if not db.me():
+        return {o.casefold(): None for o in opponents}
+    among = every_meeting(db)
+    return {o.casefold(): _record_line(meetings(db, o, among=among)) if o.strip() else None for o in opponents}
+
+
+def _record_line(games: list[dict]) -> str:
+    if not games:
         return "First meeting in your stats"
-    wins, losses, draws = report.record
-    last = report.meetings[0]
+    wins, losses, draws = record(games)
+    last = meeting_row(games[0])
     when = f" {last['When']}" if last["When"] else ""
     return (f"Your record: {wins}–{losses}" + (f"–{draws}" if draws else "")
             + f" · last met{when}, {last['Result'].lower()} {last['Score']}")
@@ -104,6 +118,11 @@ def fixture_when(fixture: dict, zone: bool = True) -> str:
     """When a fixture is, the same everywhere: "Mon, Oct 19 · 19:00 · Central Time"."""
     when = f"{datetime.fromisoformat(fixture['when']):%a, %b %d · %H:%M}"
     return when + (f" · {fixture['timezone']}" if zone and fixture.get("timezone") else "")
+
+
+def fixture_detail(fixture: dict) -> str:
+    """Whose match and what kind, leaving out what wasn't entered: "Lakeside Varsity · League · BO3"."""
+    return " · ".join(part for part in (fixture.get("team"), fixture.get("kind")) if part)
 
 
 _STATUS_WORDS = {"Confirmed": "In", "Unconfirmed": "Not confirmed yet", "Unavailable": "Out"}
@@ -187,32 +206,44 @@ def calendar_file(fixtures: list[dict], now: datetime | None = None) -> str:
     return "\r\n".join(part for line in lines for part in _ics_line(line)) + "\r\n"
 
 
-def panel_html(workspace: MatchdayWorkspace, recent: list[dict], roster: list[str], demo: bool = False,
-               records: dict[str, str] | None = None) -> str:
-    """The match-day panel. `records` is each upcoming opponent's head-to-head line (see head_to_head)."""
-    esc = lambda value: escape(str(value), quote=True)
-    label = "Example schedule · demo only" if demo else "Manually entered schedule"
-    cards = []
-    for fixture in workspace.upcoming()[:3]:
-        when = fixture_when(fixture, zone=False)
-        record = (records or {}).get(fixture["opponent"].casefold())
-        record_html = f'<small class="md-record">{esc(record)}</small>' if record else ""
-        cards.append(f'<article class="md-fixture"><small>{esc(when)} · {esc(fixture["timezone"])}</small>'
-                     f'<b>vs {esc(fixture["opponent"])}</b><small>{esc(fixture["team"])} · {esc(fixture["kind"])}</small>'
-                     f'{record_html}</article>')
-    upcoming = ''.join(cards) or '<p class="md-empty">No upcoming matches entered.</p>'
+def _esc(value) -> str:
+    """A value as text in the panel's HTML."""
+    return escape(str(value), quote=True)
+
+
+def recent_form_html(recent: list[dict]) -> str:
+    """The match-day panel's Recent form: the last five matches (StatsDB.match_list rows, newest first), each
+    won or lost, its map and day, and the score from your side. The browser edition shows the same (bridge.py)."""
     form = []
     for match in recent[:5]:
-        result = {1: "W", 0: "L"}.get(match.get("won"), "—")
+        result, outcome = {1: ("W", " md-win"), 0: ("L", " md-loss")}.get(match.get("won"), ("—", ""))
         own, other = ((match.get("score1"), match.get("score0")) if match.get("team") == 1
                       else (match.get("score0"), match.get("score1")))
-        form.append(f'<div class="md-recent"><b class="md-result">{result}</b><span>{esc(match.get("map") or "Unknown map")}'
-                    f'<small>{esc((match.get("played_at") or "")[:10])}</small></span>'
-                    f'<span>{esc("—" if own is None else own)}–{esc("—" if other is None else other)}</span></div>')
-    recent_html = ''.join(form) or '<p class="md-empty">Confirm matches to see recent form.</p>'
-    people = ''.join(f'<div class="md-person"><span>{esc(name)}</span><small>{esc(workspace.availability.get(name, "Unconfirmed"))}</small></div>'
+        form.append(f'<div class="md-recent"><b class="md-result{outcome}">{result}</b>'
+                    f'<span class="md-map">{_esc(match.get("map") or "Unknown map")}'
+                    f'<small>{_esc(nice_day(match.get("played_at")))}</small></span>'
+                    f'<span>{_esc("—" if own is None else own)}–{_esc("—" if other is None else other)}</span></div>')
+    return ''.join(form) or '<p class="md-empty">Confirm matches to see recent form.</p>'
+
+
+def panel_html(workspace: MatchdayWorkspace, recent: list[dict], roster: list[str], demo: bool = False,
+               records: dict[str, str] | None = None, today: date | None = None) -> str:
+    """The match-day panel. `records` is each upcoming opponent's head-to-head line (see head_to_head); `today`
+    is the viewer's (Session.today)."""
+    label = "Example schedule · demo only" if demo else "Manually entered schedule"
+    cards = []
+    for fixture in workspace.upcoming(today)[:3]:
+        record = (records or {}).get(fixture["opponent"].casefold())
+        record_html = f'<small class="md-record">{_esc(record)}</small>' if record else ""
+        detail = fixture_detail(fixture)
+        detail_html = f'<small>{_esc(detail)}</small>' if detail else ""
+        cards.append(f'<article class="md-fixture"><small>{_esc(fixture_when(fixture))}</small>'
+                     f'<b>vs {_esc(fixture["opponent"])}</b>{detail_html}{record_html}</article>')
+    upcoming = ''.join(cards) or '<p class="md-empty">No upcoming matches entered.</p>'
+    recent_html = recent_form_html(recent)
+    people = ''.join(f'<div class="md-person"><span>{_esc(name)}</span><small>{_esc(workspace.availability.get(name, "Unconfirmed"))}</small></div>'
                      for name in roster[:10]) or '<p class="md-empty">Save a team to see its roster.</p>'
-    notes = esc(workspace.notes).replace('\n', '<br>') if workspace.notes else 'No preparation notes saved.'
+    notes = _esc(workspace.notes).replace('\n', '<br>') if workspace.notes else 'No preparation notes saved.'
     return (f'<aside class="matchday-panel"><section><h3>Upcoming matches</h3><p class="md-label">{label}</p>{upcoming}</section>'
             f'<section><h3>Recent form</h3><p class="md-label">{"Made-up demo results" if demo else "Confirmed matches"}</p>{recent_html}</section>'
             f'<section><h3>Roster availability</h3><p class="md-label">{"Sample availability" if demo else "Manual confirmations · never inferred"}</p>{people}</section>'

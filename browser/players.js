@@ -5,7 +5,7 @@
   if(!ctx)return;
   let picked={player:"",vs:""}, drawing=0;
   const XLSX="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  async function safely(fn){try{await fn();}catch(e){ctx.notify(e.message||String(e),true);}}
+  async function safely(fn){try{await fn();}catch(e){ctx.notify(ui.problem(e),true);}}
   const options=(choices,chosen)=>choices.map(([key,label])=>`<option value="${esc(key)}" ${key===chosen?"selected":""}>${esc(label)}</option>`).join("");
   function one(p){
     const s=p.sheets;
@@ -49,5 +49,7 @@
   }
   document.addEventListener("r6workspace",()=>{if(!$("players").hidden)safely(page);});
   document.addEventListener("r6tab",e=>{if(e.detail==="players")safely(page);});
+  // a player or two Ask's answer was about ("See them side by side on Players"), before the tab shows them
+  document.addEventListener("r6players",e=>{const {player="",vs=""}=e.detail||{};picked={player:String(player),vs:String(vs)};});
   if(ui.store.get("r6web.tab","report")==="players")safely(page);
 })();

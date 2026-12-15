@@ -15,7 +15,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping, MutableMapping
 from contextlib import AbstractContextManager
+from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import streamlit as st
 
@@ -75,6 +77,23 @@ class Session:
     @property
     def demo(self) -> bool:
         return sources.demo_active()
+
+    @property
+    def now(self) -> datetime:
+        """The viewer's own clock, by their browser's time zone, without a zone (as the stats keep times): the
+        website's server keeps UTC, a day ahead of America each evening, when that day's matches would drop off
+        the schedule and "yesterday" would be the day before. The computer's own clock where the browser doesn't
+        say, or names anything but a zone this computer knows."""
+        try:
+            zone = st.context.timezone
+            return datetime.now(ZoneInfo(zone)).replace(tzinfo=None) if zone else datetime.now()
+        except (ZoneInfoNotFoundError, ValueError, OSError):  # not a zone, a path, a folder of zones or too long
+            return datetime.now()
+
+    @property
+    def today(self) -> date:
+        """The viewer's own date (now)."""
+        return self.now.date()
 
     @property
     def replays(self) -> sources.ReplaySource | None:
@@ -170,10 +189,15 @@ class Session:
         if not self.demo and current_team():
             value, revision = store().document(self.team_token, 'planning')
             self.setdefault('team_planning_revision', revision)
-            return MatchdayWorkspace.from_dict(value)
+            try:
+                return MatchdayWorkspace.from_dict(value)
+            except ValueError:  # saved by a version of the app that keeps something this one doesn't
+                self.leave_note("matchday", "warning", "Your team's planning data can't be read by this version of "
+                                                       "the app: update it to see it. Saving here replaces it.")
+                return MatchdayWorkspace()
         key = "matchday_demo" if self.demo else "matchday_real"
         if key not in self._state:
-            value = demo_workspace().to_dict() if self.demo else {}
+            value = demo_workspace(self.today).to_dict() if self.demo else {}
             if not self.demo and is_windows_app():
                 try:
                     value = json.loads((desktop_data_dir() / "matchday.json").read_text(encoding="utf-8"))
@@ -197,8 +221,11 @@ class Session:
         value = MatchdayWorkspace.from_dict(workspace.to_dict()).to_dict()
         from team_runtime import current_team, store
         if not self.demo and current_team():
-            store().save_document(self.team_token, 'planning', value,
-                                  self.get('team_planning_revision', 0))
+            try:
+                store().save_document(self.team_token, 'planning', value, self.get('team_planning_revision', 0))
+            except ValueError:
+                self.pop('team_planning_revision')  # someone else saved first: theirs is shown next, then saving works
+                raise
             self.set('team_planning_revision', self.get('team_planning_revision', 0) + 1)
             return
         if not self.demo and is_windows_app():

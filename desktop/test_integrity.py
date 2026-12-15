@@ -32,7 +32,7 @@ class TestAppIntegrity(unittest.TestCase):
         (self.dir / "_internal" / "scripts").mkdir(parents=True)
         (self.dir / "R6MatchStats.exe").write_bytes(b"MZ app")
         (self.dir / "_internal" / "python312.dll").write_bytes(b"MZ python")
-        (self.dir / "_internal" / "scripts" / "parser.py").write_text("print('hi')\n")
+        (self.dir / "_internal" / "scripts" / "parser.py").write_text("print('hi')\n", encoding="utf-8")
         self.check = AppIntegrity(self.dir)
         self.assertEqual(self.check.create(), 3)
 
@@ -43,7 +43,7 @@ class TestAppIntegrity(unittest.TestCase):
         self.assertEqual(self.check.verify(), [])
 
     def test_changed_added_and_removed_files_are_caught(self):
-        (self.dir / "_internal" / "scripts" / "parser.py").write_text("import os; os.system('evil')\n")
+        (self.dir / "_internal" / "scripts" / "parser.py").write_text("import os; os.system('evil')\n", encoding="utf-8")
         (self.dir / "_internal" / "version.dll").write_bytes(b"MZ planted")
         (self.dir / "_internal" / "scripts" / "__pycache__").mkdir()
         (self.dir / "_internal" / "scripts" / "__pycache__" / "parser.cpython-312.pyc").write_bytes(b"x")

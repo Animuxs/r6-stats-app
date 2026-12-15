@@ -157,20 +157,43 @@ def same_team(a: str | None, b: str | None) -> bool:
     return bool(a and b) and " ".join(a.casefold().split()) == " ".join(b.casefold().split())
 
 
-def meetings(db: StatsDB, opponent: str, before: str | None = None, leave_out: str | None = None) -> list[dict]:
+def meetings(db: StatsDB, opponent: str, before: str | None = None, leave_out: str | None = None,
+             among: list[dict] | None = None) -> list[dict]:
     """Your matches against `opponent`, newest first: only those before `before` (a played_at), and never the match
-    `leave_out` (the one on screen). Every view of a head-to-head (Match day, the rail, the Dashboard, the dock)
-    reads them from here, so they always agree."""
-    me = db.me()
-    if not me or not opponent.strip():
+    `leave_out` (the one on screen); from `among` (every_meeting's, read once for several opponents) when given.
+    Every view of a head-to-head (Match day, the rail, the Dashboard, the dock) reads them from here, so they
+    always agree."""
+    if not opponent.strip():
         return []
-    rows = db.query(
+    rows = every_meeting(db, before, leave_out) if among is None else among
+    return [r for r in rows if same_team(r["name"], opponent)]
+
+
+def every_meeting(db: StatsDB, before: str | None = None, leave_out: str | None = None) -> list[dict]:
+    """Your matches against any team the replays name, newest first, as meetings takes them ([] when it's not known
+    who you are)."""
+    me = db.me()
+    if not me:
+        return []
+    return db.query(
         f"""SELECT m.match_id, m.played_at, m.map, m.score0, m.score1, t.team, t.won, {OPPONENT_SQL} AS name
             FROM match_players t JOIN matches m ON m.match_id = t.match_id
             WHERE t.player_key = ? AND {OPPONENT_SQL} IS NOT NULL AND m.match_id IS NOT ?
               AND (? IS NULL OR m.played_at < ?)
             ORDER BY m.played_at DESC, m.match_id DESC""", [me.casefold(), leave_out, before, before])
-    return [r for r in rows if same_team(r["name"], opponent)]
+
+
+def meeting_row(game: dict[str, Any]) -> dict[str, Any]:
+    """One of `meetings`' matches as a row: when, the map, and the result and score from your side."""
+    own, other = (game["score1"], game["score0"]) if game["team"] == 1 else (game["score0"], game["score1"])
+    return {"When": nice_day(game["played_at"]), "Map": game["map"] or "—",
+            "Result": {1: "Won", 0: "Lost"}.get(game["won"], "Drew"), "Score": f"{own}–{other}"}
+
+
+def record(games: list[dict[str, Any]]) -> tuple[int, int, int]:
+    """Wins, losses and draws in `meetings`' matches."""
+    return (sum(g["won"] == 1 for g in games), sum(g["won"] == 0 for g in games),
+            sum(g["won"] is None for g in games))
 
 
 def _veto(pool: list[dict[str, Any]], maps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -204,12 +227,8 @@ def scout(db: StatsDB, opponent: str, before: str | None = None, leave_out: str 
     me = (db.me() or "").casefold()
     if games:
         report.opponent = games[0]["name"]  # as the replays spell it
-    for g in games:
-        own, other = (g["score1"], g["score0"]) if g["team"] == 1 else (g["score0"], g["score1"])
-        report.meetings.append({"When": nice_day(g["played_at"]), "Map": g["map"] or "—",
-                                "Result": {1: "Won", 0: "Lost"}.get(g["won"], "Drew"), "Score": f"{own}–{other}"})
-    report.record = (sum(g["won"] == 1 for g in games), sum(g["won"] == 0 for g in games),
-                     sum(g["won"] is None for g in games))
+    report.meetings = [meeting_row(g) for g in games]
+    report.record = record(games)
     by_map: dict[str, list[int | None]] = {}
     for g in games:
         by_map.setdefault(g["map"] or "—", []).append(g["won"])

@@ -260,8 +260,8 @@ GUIDE: list[Topic] = [
           ("report", "report a question", "report a bug", "bug", "feedback", "wrong answer", "suggest",
            "feature request", "developers", "contact"),
           "When I or the Ask page can't answer a question, or answer it the wrong way, press **Report**. "
-          "The question is saved on this computer, and you can send it to the developers as a GitHub issue "
-          "(you see and can edit it first). Your stats aren't included.",
+          "The Windows app keeps the question on this computer, and you can send it to the developers as a GitHub "
+          "issue (you see and can edit it first). Your stats aren't included.",
           "ask"),
     Topic("privacy", "Your data",
           ("privacy", "my data", "data", "online", "offline", "internet", "ubisoft account", "ban", "banned",

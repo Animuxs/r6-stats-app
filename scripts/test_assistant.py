@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from streamlit.testing.v1 import AppTest
 
+import assistant
 import assistant_knowledge as kb
 import demo_season
 import desktop_settings
@@ -23,9 +25,10 @@ import parser as replay_parser
 import question_reports as qr
 import season_stats
 from ask_engine import Vocab
-from assistant import Conversation, answer_anything, starters
+from assistant import Conversation, answer_anything, as_message, starters
 from stats_db import StatsDB
 from tab import PAGES
+from ui import md
 
 APP = str(Path(__file__).with_name("app.py"))
 NOW = datetime(2026, 10, 17, 12, 0)
@@ -161,6 +164,18 @@ class TestAnswers(unittest.TestCase):
         self.assertEqual(self.answer("thanks!").kind, "smalltalk")
         self.assertEqual(self.answer("2 + 2 * 3").text, "**8**")
         self.assertIsNone(answer_anything("__import__('os')", self.db).answer)  # nothing is evaluated
+        self.assertEqual(self.answer("2^10").text, "**1024**")
+
+    def test_arithmetic_too_big_is_turned_down_at_once(self):
+        """A power of a power of a power, a dozen characters, isn't worked out: it would take minutes."""
+        for question in ("(((10^100)^100)^100)^100", "((((99^99)^99)^99)^99)", "9^9^9^9", "10^301", "(10^200)*(10^200)"):
+            with self.subTest(question):
+                started = time.monotonic()
+                self.assertIsNone(assistant._arithmetic(question))
+                self.assertLess(time.monotonic() - started, 1)
+        self.assertEqual(assistant._arithmetic("(10^100)^2"), 1e200)
+        self.assertEqual(assistant._arithmetic("0.5^-10"), 1024)
+        self.assertIsNone(assistant._arithmetic("(-8)^0.5"))  # not a real number
 
     def test_what_it_cant_answer_is_still_answered_and_can_be_reported(self):
         for question in ("what's the weather like", "asdkjh qwe", "how many teabags do I have"):
@@ -242,6 +257,58 @@ class TestMoreAnswers(unittest.TestCase):
 
     def test_a_ranking_where_nobody_has_any(self):
         self.assertEqual(self.text("who has the most aces"), "Nobody has any aces yet.")
+
+
+class TestRepliesAreMarkdown(unittest.TestCase):
+    """A reply's text is Markdown, drawn as it is: its bold shows as bold, while the names in it and the Ask
+    engine's words show as written ("_Kanto_" isn't an italic Kanto)."""
+
+    NAME = "_Kanto_"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.db = StatsDB(":memory:")
+        roster = [cls.NAME if n == "Kanto" else n for n in demo_season.ROSTER]
+        with cls.db.adding_many():
+            for folder, match in demo_season.season().items():
+                match = json.loads(json.dumps(match).replace('"Kanto"', json.dumps(cls.NAME)))
+                cls.db.import_match(folder, match, files=len(match["rounds"]), players=roster)
+        cls.db.save_roster(demo_season.TEAM, roster)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def answer(self, question: str):
+        return answer_anything(question, self.db, now=NOW)
+
+    def test_names_are_escaped_and_bold_is_not(self):
+        for question in ("who do I win most with", "who should I bench", "what should our lineup be",
+                         "who has improved the most", "analyze _Kanto_", "analyze my team", "How is _Kanto_ doing?",
+                         "_Kanto_'s win streak", "who has the most kills in a round", "who is on my team"):
+            with self.subTest(question=question):
+                text = self.answer(question).text
+                self.assertNotIn(self.NAME, text.replace(md(self.NAME), ""))  # every mention escaped
+                self.assertNotIn("\\*", text)  # an escaped asterisk: bold that would show its stars
+
+    def test_the_name_is_in_the_reply(self):
+        self.assertIn(md(self.NAME), self.answer("How is _Kanto_ doing?").text)
+        self.assertIn(f"**{md(self.NAME)}**", self.answer("analyze my team").text + self.answer("who do I win most with").text)
+
+    def test_the_reply_is_drawn_as_it_is(self):
+        def draw(message):
+            from assistant_ui import show_reply
+            show_reply(message)
+
+        reply = self.answer("who do I win most with")
+        at = AppTest.from_function(draw, args=(as_message(reply),)).run()
+        self.assertEqual(at.markdown[0].value, reply.text)
+        self.assertTrue(reply.text.startswith("You win most with **"))
+
+    def test_a_report_summary_shows_names_as_written(self):
+        summary = self.answer("How is _Kanto_ doing?").summary()
+        self.assertIn("Kanto", summary)
+        self.assertNotIn("\\", summary)
 
 
 class TestEverydayQuestions(unittest.TestCase):
@@ -564,8 +631,10 @@ class TestReports(unittest.TestCase):
     def test_a_damaged_file_loses_only_the_damaged_lines(self):
         qr.save_report(self.folder, qr.new_report("one"))
         with open(self.folder / qr.REPORTS_FILE, "a", encoding="utf-8") as file:
-            file.write("{not json\n[1, 2]\n")
+            file.write('{not json\n[1, 2]\n{"question": 5}\n{"question": ""}\n')
         self.assertEqual([r["question"] for r in qr.load_reports(self.folder)], ["one"])
+        qr.save_report(self.folder, qr.new_report("two"))  # and saving the next one goes as ever
+        self.assertEqual([r["question"] for r in qr.load_reports(self.folder)], ["two", "one"])
         self.assertEqual(qr.load_reports(self.folder / "missing"), [])
         self.assertEqual(qr.load_reports(None), [])
 
@@ -580,6 +649,12 @@ class TestReports(unittest.TestCase):
         body = query["body"][0]
         for text in ("> How many teabags do I have?", "Count them please", "Assistant (on history)", "1.6.5"):
             self.assertIn(text, body)
+
+    def test_every_line_of_an_answer_is_quoted(self):
+        report = qr.new_report("my K/D\nby map", answer="| Map | K/D |\n|---|---|\n| Bank | 1.20 |\n\nMore below.")
+        body = qr.issue_body(report)
+        self.assertIn("> my K/D\n> by map\n", body)
+        self.assertIn("> | Map | K/D |\n> |---|---|\n> | Bank | 1.20 |\n>\n> More below.\n", body)
 
     def test_long_reports_are_cut_short(self):
         report = qr.new_report("x" * 5000, comment="y" * 5000)
@@ -686,11 +761,25 @@ class TestPanel(unittest.TestCase):
         at.button(key="ask_report_button").click().run()
         at.button(key="FormSubmitter:ask_report_form-Save report").click().run()
         self.assertEqual(qr.load_reports(self.data)[0]["question"], "how many teabags do I have")
+        self.assertTrue(any("saved on this computer" in s.value for s in at.success))
         self.assertTrue(any("Reported questions" in e.label for e in at.expander))
         at.text_input(key="ask_question").set_value("analyze my team")
         at.button(key="FormSubmitter:ask_form-Ask").click().run()
         self.assertTrue(any("team analysis" in m.value for m in at.markdown))
 
+
+    def test_a_report_the_disk_wont_take_is_kept_for_the_session_and_listed(self):
+        at = self.start()
+        at.switch_page("ask.py").run()
+        at.text_input(key="ask_question").set_value("how many teabags do I have")
+        at.button(key="FormSubmitter:ask_form-Ask").click().run()
+        at.button(key="ask_report_button").click().run()
+        with mock.patch("assistant_ui.save_report", side_effect=PermissionError(13, "Permission denied")):
+            at.button(key="FormSubmitter:ask_report_form-Save report").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(qr.load_reports(self.data), [])
+        self.assertTrue(any("kept until you close the app" in s.value for s in at.success))
+        self.assertTrue(any(e.label == "Reported questions (1)" for e in at.expander))
 
 if __name__ == "__main__":
     unittest.main()

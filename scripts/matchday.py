@@ -1,11 +1,12 @@
 """Match-day planning with explicit manual data and isolated demo storage."""
 import json
-from datetime import date, datetime, time
+from datetime import datetime, time
 from uuid import uuid4
 
 import streamlit as st
 
 from branding import current_theme
+from file_guard import json_value
 from matchday_data import (AVAILABILITY, KINDS, MatchdayWorkspace, calendar_file, fixture_when, fixture_zone,
                            team_post)
 from metrics_engine import DISCORD_LIMIT
@@ -22,6 +23,18 @@ VETO_PERCENTS = ("Rounds won %", "Attack %", "Defense %")
 class MatchdayTab(Tab):
     title, name = "Match-day workspace", "matchday"
 
+    def save(self, workspace: MatchdayWorkspace, done: str = "") -> None:
+        """Save the planning data and show the page again (with `done` said), or say why it couldn't be saved:
+        a full disk, or a team workspace another member saved first."""
+        try:
+            self.session.save_matchday(workspace)
+        except (ValueError, OSError) as problem:
+            st.error(f"Couldn't save it: {problem}")
+            return
+        if done:
+            self.note("success", done)
+        st.rerun()
+
     def render(self):
         st.caption("Plan upcoming matches, confirm your roster and keep preparation notes. No schedule or availability is inferred from replays.")
         if self.session.demo:
@@ -34,7 +47,7 @@ class MatchdayTab(Tab):
             opponent = st.text_input("Opponent", max_chars=180)
             team = st.text_input("Your team", value=self.session.competition["team"], max_chars=180)
             left, right = st.columns(2)
-            day = left.date_input("Match date", value=date.today())
+            day = left.date_input("Match date", value=self.session.today)
             start = right.time_input("Start time", value=time(19, 0))
             timezone = st.text_input("Time zone label", value="Central Time", max_chars=180,
                                      help="Eastern, Central, Mountain or Pacific Time, UK time, CET, UTC, or a zone "
@@ -48,54 +61,48 @@ class MatchdayTab(Tab):
             else:
                 workspace.fixtures.append(dict(id=uuid4().hex, opponent=opponent.strip(), team=team.strip(),
                                                when=datetime.combine(day, start).isoformat(), timezone=timezone, kind=kind))
-                self.session.save_matchday(workspace)
-                self.note("success", "Fixture saved.")
-                st.rerun()
+                self.save(workspace, "Fixture saved.")
         if workspace.fixtures:
-            choices = {f["id"]: f for f in workspace.fixtures}
+            choices = {f["id"]: f for f in sorted(workspace.fixtures, key=lambda f: f["when"][:19])}
             selected = st.selectbox("Saved fixture", list(choices),
                                     format_func=lambda key: f'{fixture_when(choices[key])} · {choices[key]["opponent"]}')
             row = st.container(horizontal=True)
             if row.button("Remove fixture"):
                 workspace.fixtures = [f for f in workspace.fixtures if f["id"] != selected]
-                self.session.save_matchday(workspace)
-                st.rerun()
-            self.calendar(workspace.upcoming(), row)
+                self.save(workspace)
+            self.calendar(workspace.upcoming(self.session.today), row)
         report = self.scouting(workspace)
         with self.stats() as db:
             teams = db.rosters()
         st.subheader("Roster availability & preparation")
         with st.form("matchday_notes"):
             roster = list(dict.fromkeys(p for players in teams.values() for p in players))
-            selections = {p: st.selectbox(p, AVAILABILITY, index=AVAILABILITY.index(workspace.availability.get(p, "Unconfirmed")),
+            selections = {p: st.selectbox(md(p), AVAILABILITY, index=AVAILABILITY.index(workspace.availability.get(p, "Unconfirmed")),
                                          key=f"availability:{p}") for p in roster}
             notes = st.text_area("Preparation notes", value=workspace.notes, max_chars=10000)
             save = st.form_submit_button("Save availability and notes", type="primary")
         if save:
             workspace.availability.update(selections)
             workspace.notes = notes
-            self.session.save_matchday(workspace)
-            self.note("success", "Match-day notes and availability saved.")
-            st.rerun()
+            self.save(workspace, "Match-day notes and availability saved.")
         post = st.popover("Post the plan", icon=":material/forum:",
                           help="The next match, the map veto, who's in and your notes, as one message for Discord or a "
                                "team chat")
         post.caption("Copy this (the icon at its corner) and paste it into your team's chat.")
-        post.code(team_post(workspace, roster, DISCORD_LIMIT, veto=report.veto_advice if report else ""), language=None,
+        post.code(team_post(workspace, roster, DISCORD_LIMIT, self.session.today, veto=report.veto_advice if report else ""), language=None,
                   wrap_lines=True, height=220)
         st.download_button("Export match-day JSON", json.dumps(workspace.to_dict(), indent=2),
                            file_name="R6MatchStats-Matchday.json", mime="application/json")
-        uploaded = st.file_uploader("Restore match-day JSON", type=["json"], max_upload_size=1)
+        uploaded = st.file_uploader("Restore match-day JSON", type=["json"], max_upload_size=1, key="matchday_restore")
         if uploaded and st.button("Restore planning data"):
             try:
                 if uploaded.size > 1000000:
                     raise ValueError("Choose a match-day backup under 1 MB.")
-                restored = MatchdayWorkspace.from_dict(json.loads(uploaded.getvalue()))
-                self.session.save_matchday(restored)
-                self.note("success", "Match-day planning data restored.")
-                st.rerun()
-            except (ValueError, OSError) as exc:
+                restored = MatchdayWorkspace.from_dict(json_value(uploaded.getvalue()))
+            except ValueError as exc:
                 st.error(str(exc))
+            else:
+                self.save(restored, "Match-day planning data restored.")
         st.caption("The Windows app saves planning data on this computer. The hosted app keeps it in your private browser session; export a backup before leaving.")
 
 
@@ -103,7 +110,7 @@ class MatchdayTab(Tab):
         """A report on a team you've played: the next fixture's opponent first, then everyone else you've met.
         Returns the report shown (None with no team to scout), for the plan posted to the team."""
         with self.stats() as db:
-            choices = opponent_choices(db, workspace.upcoming())
+            choices = opponent_choices(db, workspace.upcoming(self.session.today))
             if not choices:
                 return None
             st.subheader("Scout an opponent")

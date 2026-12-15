@@ -18,6 +18,9 @@ from connections import https_link, remote
 from season_stats import DEFAULT_DB_PATH
 
 DEFAULT_THEME = dict(name='R6 Match Stats', team='', primary='#52d5f2', secondary='#f6be4f', logo='')
+# What Pillow raises for a file that isn't a whole image it can read: OSError, SyntaxError for a PNG with a broken
+# chunk, and DecompressionBombError for a small file that says it's an enormous picture.
+NOT_AN_IMAGE = (OSError, SyntaxError, Image.DecompressionBombError)
 # the default theme's name before 1.6.0, when the app was NECC's only: a saved theme may still carry it
 OLD_DEFAULT_NAMES = {'Siege / NECC'}
 # where the team plays: a Liquipedia event, a NECC division, or a league the team named itself
@@ -42,7 +45,7 @@ def clean_theme(value):
                     raise ValueError('Invalid logo')
                 image.verify()
             result['logo'] = logo
-        except (ValueError, OSError):
+        except (ValueError, *NOT_AN_IMAGE):  # a teammate's shared theme, or a damaged settings file
             result['logo'] = ''
     else:
         result['logo'] = ''
@@ -134,19 +137,20 @@ def apply_theme(value):
 
 
 def uploaded_logo(raw):
+    """A logo file as the PNG the theme keeps. ValueError, saying what to use instead, for anything else."""
     if len(raw) > 2 * 1024 * 1024:
         raise ValueError('Choose an image smaller than 2 MB.')
+    unusable = 'Use a PNG, JPEG or WebP image up to 4096 pixels.'
     try:
-        opened = Image.open(io.BytesIO(raw))
-    except Image.DecompressionBombError:  # a small file that says it's an enormous image
-        raise ValueError('Use a PNG, JPEG or WebP image up to 4096 pixels.') from None
-    with opened as image:
-        if image.format not in ('PNG', 'JPEG', 'WEBP') or max(image.size) > 4096:
-            raise ValueError('Use a PNG, JPEG or WebP image up to 4096 pixels.')
-        image = image.convert('RGBA')
-        image.thumbnail((512, 512))
-        output = io.BytesIO()
-        image.save(output, format='PNG')
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.format not in ('PNG', 'JPEG', 'WEBP') or max(image.size) > 4096:
+                raise ValueError(unusable)
+            image = image.convert('RGBA')
+            image.thumbnail((512, 512))
+            output = io.BytesIO()
+            image.save(output, format='PNG')
+    except NOT_AN_IMAGE:
+        raise ValueError(unusable) from None
     return 'data:image/png;base64,' + base64.b64encode(output.getvalue()).decode('ascii')
 
 

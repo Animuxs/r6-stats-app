@@ -19,9 +19,9 @@ APP_FILES = ["app.py", "report.py", "dock.py", "ask.py", "history.py", "operator
              "necc_season.json", "season_stats.py", "sources.py", "stats_db.py", "ask_engine.py",
              "parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py", "demo_season.py", "session.py", "tab.py", "matchday.py", "match_types.py", "older_matches.py", "updates.py", "welcome.py", "team_board.py", "boards.py", "matchday_data.py", "matchday_hub.py",
              "desktop_settings.py", "team_accounts.py", "team_runtime.py", "team_hub.py", "map_pool.py", "scoreboard_image.py",
-             "assistant.py", "assistant_knowledge.py", "assistant_tasks.py", "assistant_ui.py", "question_reports.py",
+             "assistant.py", "assistant_knowledge.py", "assistant_tasks.py", "assistant_actions.py", "assistant_ui.py", "question_reports.py",
              "charts.py", "chart_engine.py", "chart_view.py", "players.py", "player_profile.py", "chemistry.py", "coach.py", "coaching.py", "confidence.py", "recap.py", "scouting.py", "team_finder.py", "parse_cache.py",
-             "replay.py", "heatmaps.py", "replay_view.py", "replay_header.py", "spreadsheet.py", "table_export.py", "table_text.py", "export.py", "season_export.py", "menu.py", "display.py", "privacy.py", "connections.py", "devices.py", "library_sync.py", "library_crypto.py",
+             "replay.py", "heatmaps.py", "replay_view.py", "replay_header.py", "spreadsheet.py", "table_export.py", "table_text.py", "export.py", "season_export.py", "menu.py", "menu_pages.py", "display.py", "privacy.py", "connections.py", "devices.py", "library_sync.py", "library_crypto.py",
              "display_settings.py", "icon.png"]
 datas = [(str(ROOT / "scripts" / name), "scripts") for name in APP_FILES]
 # the pages' fonts and their licenses, served by Streamlit at /app/static (scripts/presentation.py)

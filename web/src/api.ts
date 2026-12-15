@@ -21,7 +21,6 @@ export interface TeamSeason {
   clutch_success_rate: number | null;
   kost_avg: number;
   eps?: number | null;
-  member_stats: PlayerSeason[];
 }
 
 export interface SeasonSummary {
@@ -54,6 +53,13 @@ export interface School {
   teams: SchoolTeam[];
 }
 
+/** One match the parser found in an upload: its name, the match, and anything the parser warned about. */
+export interface ParsedReplay {
+  name: string;
+  match: NormalizedMatch;
+  warnings: string[];
+}
+
 export interface NormalizedMatch {
   map: string;
   match_id: string;
@@ -74,8 +80,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
     try {
-      const body = await response.json() as { detail?: string };
-      detail = body.detail || detail;
+      const body = await response.json() as { detail?: unknown };
+      // FastAPI says what was wrong as text, or as a list of fields for a request of the wrong shape
+      if (typeof body.detail === "string" && body.detail) detail = body.detail;
+      else if (Array.isArray(body.detail) && body.detail.length) {
+        detail = body.detail.map((item: { msg?: unknown }) => String(item?.msg ?? item)).join("; ");
+      }
     } catch {
       // Use the HTTP status when the API did not return JSON.
     }
@@ -86,26 +96,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
+  seasons: () => request<{ seasons: string[] }>("/seasons"),
   summary: (season: string) => request<SeasonSummary>(`/seasons/${encodeURIComponent(season)}/summary`),
   matches: (season: string) => request<{ matches: MatchHistoryItem[] }>(`/seasons/${encodeURIComponent(season)}/matches`),
   schools: () => request<{ schools: School[]; source: string }>("/schools"),
-  importCatalog: async (file: File) => {
-    const payload = JSON.parse(await file.text()) as unknown;
-    return request<{ schools: School[]; source: string }>("/schools/catalog", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  },
+  // sent as it is: the API reads and checks it, and says what's wrong with a file that isn't a catalog
+  importCatalog: async (file: File) => request<{ schools: School[]; source: string }>("/schools/catalog", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: await file.text(),
+  }),
   parseReplays: (files: File[]) => {
     const form = new FormData();
     files.forEach((file) => form.append("files", file));
-    return request<{ matches: { name: string; match: NormalizedMatch; warnings: string[] }[]; skipped: string | null }>(
+    return request<{ matches: ParsedReplay[]; skipped: string | null }>(
       "/replays/parse", { method: "POST", body: form },
     );
   },
   parseReplayPath: (path: string) => request<{
-    matches: { name: string; match: NormalizedMatch; warnings: string[] }[];
+    matches: ParsedReplay[];
     skipped: string | null;
   }>("/replays/parse-path", {
     method: "POST",

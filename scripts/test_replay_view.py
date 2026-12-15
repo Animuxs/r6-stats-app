@@ -393,7 +393,7 @@ class TestViewerPage(unittest.TestCase):
         """viewer/test_replay_viewer.cjs: where players are, which team is yours, the round's timeline
         and what the heat maps count, run in Node without a page."""
         test = SCRIPTS.parent / "viewer" / "test_replay_viewer.cjs"
-        done = subprocess.run([shutil.which("node"), str(test)], capture_output=True, text=True, timeout=60)
+        done = subprocess.run([shutil.which("node"), str(test)], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
 
 

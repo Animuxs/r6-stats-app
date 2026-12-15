@@ -5,9 +5,12 @@ import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
+from zoneinfo import ZoneInfo
 
-from matchday_data import (MatchdayWorkspace, calendar_file, demo_workspace, fixture_zone, head_to_head, panel_html,
-                           team_post)
+import streamlit as st
+
+from matchday_data import (MatchdayWorkspace, calendar_file, demo_workspace, fixture_detail, fixture_zone, head_to_head,
+                           head_to_heads, panel_html, team_post)
 from session import Session
 
 
@@ -115,6 +118,14 @@ class TestMatchday(unittest.TestCase):
         self.assertIn("Unconfirmed", html)
         self.assertIn("No upcoming matches entered", html)
 
+    def test_a_fixture_leaves_out_what_was_not_entered(self):
+        workspace = MatchdayWorkspace(fixtures=[{"id": "a", "opponent": "Owls", "team": "", "when": "2030-03-02T19:00:00",
+                                                 "timezone": "", "kind": "League · BO3"}])
+        html = panel_html(workspace, [], [], today=date(2030, 3, 1))
+        self.assertIn("<small>Sat, Mar 02 · 19:00</small><b>vs Owls</b><small>League · BO3</small>", html)
+        self.assertEqual(fixture_detail({"team": "Lakeside", "kind": ""}), "Lakeside")
+        self.assertEqual(fixture_detail({}), "")
+
     def test_demo_edits_never_touch_desktop_planning_file(self):
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch("app_info.desktop_data_dir", return_value=Path(folder)), \
@@ -128,7 +139,7 @@ class TestMatchday(unittest.TestCase):
             self.assertEqual(len(example.fixtures), 3)
             example.notes = "changed demo notes"
             session.save_matchday(example)
-            self.assertEqual(json.loads((Path(folder) / "matchday.json").read_text())["notes"], "real notes")
+            self.assertEqual(json.loads((Path(folder) / "matchday.json").read_text(encoding="utf-8"))["notes"], "real notes")
             demo.return_value = False
             self.assertEqual(session.matchday.notes, "real notes")
             self.assertEqual(Session({}).matchday.notes, "real notes")
@@ -138,6 +149,34 @@ class TestMatchday(unittest.TestCase):
             first, second = Session({}), Session({})
             first.save_matchday(MatchdayWorkspace(notes="private session"))
             self.assertEqual(second.matchday.notes, "")
+
+
+class TestTheViewersDay(unittest.TestCase):
+    """The schedule goes by the viewer's date, from their browser's time zone, not the server's."""
+
+    def today_in(self, zone):
+        with mock.patch.object(type(st.context), "timezone", new_callable=mock.PropertyMock, return_value=zone):
+            return Session({}).today
+
+    def test_by_the_browsers_time_zone(self):
+        ahead, behind = self.today_in("Pacific/Kiritimati"), self.today_in("Pacific/Pago_Pago")  # UTC+14, UTC-11
+        self.assertEqual(ahead, datetime.now(ZoneInfo("Pacific/Kiritimati")).date())
+        self.assertEqual(behind, datetime.now(ZoneInfo("Pacific/Pago_Pago")).date())
+        self.assertGreater(ahead, behind)  # 25 hours apart: never the same day
+
+    def test_the_computers_own_date_when_the_browser_doesnt_say(self):
+        # a folder of zones and a name too long for a file are errors of their own (OSError), not "not found"
+        for zone in (None, "", "Not/A_Zone", "../../etc/passwd", "America", "x" * 300):
+            with self.subTest(zone=zone):
+                self.assertEqual(self.today_in(zone), date.today())
+
+    def test_tonights_match_stays_on_the_schedule(self):
+        """At 7 pm in Chicago it's already tomorrow in UTC: the match at 19:00 is still upcoming there."""
+        workspace = MatchdayWorkspace([{"id": "a", "opponent": "Owls", "when": "2030-03-02T19:00:00",
+                                        "timezone": "Central Time", "kind": "Other", "team": ""}])
+        html = panel_html(workspace, [], [], today=date(2030, 3, 2))
+        self.assertIn("vs Owls", html)
+        self.assertNotIn("vs Owls", panel_html(workspace, [], [], today=date(2030, 3, 3)))
 
 
 class TestHeadToHead(unittest.TestCase):
@@ -171,6 +210,33 @@ class TestHeadToHead(unittest.TestCase):
                          f"Your record: {wins - (last['won'] == 1)}–{losses - (last['won'] == 0)}")
         self.assertEqual(head_to_head(self.db, "Metro Tech", before="2000-01-01 00:00:00"), "First meeting in your stats")
 
+    def test_it_agrees_with_the_scouting_report_without_making_one(self):
+        """The panel on every page shows it for each upcoming match, so it reads only the meetings."""
+        import scouting
+        for opponent in ("Metro Tech", "Harbor State", "A team never played"):
+            report = scouting.scout(self.db, opponent)
+            with mock.patch.object(scouting, "_players", side_effect=AssertionError("a whole report")), \
+                    mock.patch.object(scouting, "_tendencies", side_effect=AssertionError("a whole report")):
+                line = head_to_head(self.db, opponent)
+            if report.meetings:
+                wins, losses, draws = report.record
+                last = report.meetings[0]
+                self.assertTrue(line.startswith(f"Your record: {wins}–{losses}" + (f"–{draws}" if draws else "")))
+                self.assertTrue(line.endswith(f"{last['Result'].lower()} {last['Score']}"))
+            else:
+                self.assertEqual(line, "First meeting in your stats")
+
+    def test_every_upcoming_opponent_at_once_from_one_read_of_your_matches(self):
+        opponents = ["Metro Tech", "  harbor STATE", "A team never played", " "]
+        asked = []
+        self.db._conn.set_trace_callback(lambda sql: asked.append(sql) if "AS name" in sql else None)
+        self.addCleanup(self.db._conn.set_trace_callback, None)
+        records = head_to_heads(self.db, opponents)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(records, {o.casefold(): head_to_head(self.db, o) for o in opponents})
+        with mock.patch.object(self.db, "me", return_value=None):  # not known who you are yet
+            self.assertEqual(head_to_heads(self.db, opponents), {o.casefold(): None for o in opponents})
+
     def test_every_demo_fixture_has_a_record(self):
         for fixture in demo_workspace(date(2026, 10, 16)).upcoming(date(2026, 10, 16)):
             self.assertTrue(head_to_head(self.db, fixture["opponent"]).startswith("Your record: "))
@@ -183,3 +249,5 @@ class TestHeadToHead(unittest.TestCase):
                                            "score0": 4, "score1": 7}], [], records=records)
         self.assertIn('<small class="md-record">Your record vs Metro Tech</small>', html)
         self.assertIn("<span>7–4</span>", html)  # won 7-4 from team 1's side, not "4–7"
+        # a win, said in words and in its colour, on the day written as everywhere else
+        self.assertIn('<b class="md-result md-win">W</b><span class="md-map">Bank<small>Oct 1', html)

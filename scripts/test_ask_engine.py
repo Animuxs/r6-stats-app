@@ -711,7 +711,7 @@ class TestTeamsAndComparisons(EngineTest):
             with self.subTest(min_players=need):
                 matches, per = team_truth(["Alpha.TAG", "Bravo.TAG", "Charlie"], need)
                 report = team_report(self.db, "TAG", need)
-                self.assertEqual(len(report["matches"]), len(matches))
+                self.assertEqual(len(self.db.team_matches(["Alpha.TAG", "Bravo.TAG", "Charlie"], need)), len(matches))
                 got = {r["name"]: r for r in report["players"]}
                 self.assertEqual(set(got), set(per))
                 for p, t in per.items():

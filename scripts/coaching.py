@@ -137,7 +137,7 @@ class Match:
 
     @property
     def title(self) -> str:
-        """"Sep 25 · Oregon · vs Ridgeview · Won 7-5"."""
+        """"Sep 25 · Oregon · vs Ridgeview · Won 7–5"."""
         return " · ".join(p for p in (nice_day(self.played_at), self.map,
                                       f"vs {self.opponent}" if self.opponent else None, self.result) if p)
 

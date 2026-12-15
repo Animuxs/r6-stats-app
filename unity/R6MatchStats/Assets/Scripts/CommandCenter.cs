@@ -30,7 +30,10 @@ namespace R6MatchIntelligence
         private string _schoolsJson = "";
         private string _selectedSchoolName = "";
         private string _selectedTeamName = "";
-        private ParsedReplay _currentReplay;
+        // every match the last parse returned, and the one on show
+        private ParsedReplay[] _parsedReplays = Array.Empty<ParsedReplay>();
+        private int _shownReplay;
+        private ParsedReplay _currentReplay => _shownReplay < _parsedReplays.Length ? _parsedReplays[_shownReplay] : null;
         // the players picked to save from the parsed match: nobody until picked, since someone on
         // your team in Ranked may be a stranger
         private readonly HashSet<string> _pickedPlayers = new HashSet<string>();
@@ -265,6 +268,8 @@ namespace R6MatchIntelligence
                 CreateText(_pageBody, score[0] + " : " + score[1] + "     " + (_currentReplay.match.players == null ? 0 : _currentReplay.match.players.Length) + " PLAYERS     PICK THE PLAYERS TO TRACK",
                     new Vector2(0f, -284f), new Vector2(520f, 22f), 12, new Color(0.65f, 0.76f, 0.71f), FontStyle.Normal, TextAnchor.MiddleLeft);
                 CreateButton(_pageBody, "SAVE " + _pickedPlayers.Count + " TO SEASON", new Vector2(578f, -278f), new Vector2(180f, 34f), () => StartCoroutine(SaveCurrentMatch()));
+                if (_parsedReplays.Length > 1)
+                    CreateButton(_pageBody, "MATCH " + (_shownReplay + 1) + " OF " + _parsedReplays.Length + "  >", new Vector2(578f, -222f), new Vector2(180f, 30f), ShowNextReplay);
                 DrawPlayerPicks(_currentReplay.match);
             }
             else
@@ -273,7 +278,7 @@ namespace R6MatchIntelligence
                     new Vector2(0f, -226f), new Vector2(690f, 46f), 12, new Color(0.63f, 0.71f, 0.68f), FontStyle.Normal, TextAnchor.MiddleLeft);
             }
             CreateText(_pageBody, "SEASON", new Vector2(0f, -385f), new Vector2(70f, 18f), 9, new Color(0.56f, 0.64f, 0.60f), FontStyle.Bold, TextAnchor.MiddleLeft);
-            CreateInput(_pageBody, "Season label", new Vector2(78f, -379f), new Vector2(180f, 33f), _season).onEndEdit.AddListener(value => _season = string.IsNullOrWhiteSpace(value) ? "current" : value.Trim());
+            CreateInput(_pageBody, "Season label", new Vector2(78f, -379f), new Vector2(180f, 33f), _season).onEndEdit.AddListener(ChangeSeason);
             _apiInput = CreateInput(_pageBody, "Local or hosted API URL", new Vector2(285f, -379f), new Vector2(350f, 33f), _apiBase);
             CreateButton(_pageBody, "CONNECT", new Vector2(646f, -379f), new Vector2(112f, 33f), ConnectApi);
         }
@@ -329,7 +334,7 @@ namespace R6MatchIntelligence
             if (_currentReplay == null) CreateText(_pageBody, "No replay loaded in this session.", new Vector2(0f, -46f), new Vector2(600f, 25f), 12, _accent, FontStyle.Bold, TextAnchor.MiddleLeft);
             else
             {
-                CreateText(_pageBody, _currentReplay.match.map + "  /  " + _currentReplay.match_id, new Vector2(0f, -46f), new Vector2(700f, 25f), 16, Color.white, FontStyle.Bold, TextAnchor.MiddleLeft);
+                CreateText(_pageBody, _currentReplay.match.map + "  /  " + _currentReplay.match.match_id, new Vector2(0f, -46f), new Vector2(700f, 25f), 16, Color.white, FontStyle.Bold, TextAnchor.MiddleLeft);
                 var picks = new Dictionary<string, int>();
                 foreach (var player in _currentReplay.match.players ?? Array.Empty<MatchPlayer>())
                     foreach (var operatorName in player.operator_history ?? Array.Empty<string>())
@@ -399,10 +404,22 @@ namespace R6MatchIntelligence
             }
         }
 
+        private void ChangeSeason(string value)
+        {
+            var season = string.IsNullOrWhiteSpace(value) ? "current" : value.Trim();
+            if (season == _season) return;
+            _season = season;
+            StartCoroutine(RefreshData());  // its numbers at once, as a save now goes to it
+        }
+
         private IEnumerator RefreshData()
         {
-            yield return Get("/seasons/" + UnityWebRequest.EscapeURL(_season) + "/summary", value => _summaryJson = value);
-            yield return Get("/seasons/" + UnityWebRequest.EscapeURL(_season) + "/matches", value => _historyJson = value);
+            // both swapped in once loaded, and emptied by a load that fails: never another season's numbers
+            string summary = "", history = "";
+            yield return Get(SeasonPath() + "/summary", value => summary = value);
+            yield return Get(SeasonPath() + "/matches", value => history = value);
+            _summaryJson = summary;
+            _historyJson = history;
             DrawPage();
         }
 
@@ -414,11 +431,29 @@ namespace R6MatchIntelligence
             yield return Post("/replays/parse-path", body, value =>
             {
                 var response = JsonUtility.FromJson<ParseResponse>(value);
-                _currentReplay = response != null && response.matches != null && response.matches.Length > 0 ? response.matches[0] : null;
+                _parsedReplays = response?.matches ?? Array.Empty<ParsedReplay>();
+                _shownReplay = 0;
                 _pickedPlayers.Clear();
-                SetStatus(_currentReplay == null ? "No replay match returned." : "Replay parsed / " + _currentReplay.match.map);
+                SetStatus(_currentReplay == null ? "No replay match returned." : ReplayStatus());
             });
             DrawPage();
+        }
+
+        private void ShowNextReplay()
+        {
+            _shownReplay = (_shownReplay + 1) % _parsedReplays.Length;
+            _pickedPlayers.Clear();  // nobody until picked, as for the first match
+            SetStatus(ReplayStatus());
+            DrawPage();
+        }
+
+        // the match on show, which of how many, and what the parser warned about in it
+        private string ReplayStatus()
+        {
+            var status = "Replay parsed / " + _currentReplay.match.map;
+            if (_parsedReplays.Length > 1) status += " (match " + (_shownReplay + 1) + " of " + _parsedReplays.Length + ")";
+            if (_currentReplay.warnings != null && _currentReplay.warnings.Length > 0) status += " / " + string.Join(" ", _currentReplay.warnings);
+            return status;
         }
 
         private IEnumerator SaveCurrentMatch()
@@ -427,7 +462,7 @@ namespace R6MatchIntelligence
             if (_pickedPlayers.Count == 0) { SetStatus("Pick the players to track from this match first."); yield break; }
             var body = BuildLogPayload(_currentReplay);
             SetStatus("Saving tracked rounds...");
-            yield return Post("/seasons/" + UnityWebRequest.EscapeURL(_season) + "/matches/log", body, value =>
+            yield return Post(SeasonPath() + "/matches/log", body, value =>
             {
                 var result = JsonUtility.FromJson<LogResult>(value);
                 SetStatus("Saved " + result.rounds_logged + " player-rounds; " + result.rounds_skipped_duplicate + " duplicates skipped.");
@@ -472,7 +507,7 @@ namespace R6MatchIntelligence
         {
             if (team.roster == null || team.roster.Length == 0) { SetStatus("This school team has no published roster."); yield break; }
             var body = JsonUtility.ToJson(new RosterBody { team = team.name, players = team.roster });
-            yield return Post("/seasons/" + UnityWebRequest.EscapeURL(_season) + "/rosters", body,
+            yield return Post(SeasonPath() + "/rosters", body,
                 value => SetStatus(team.roster.Length + " players added to " + team.name + "."));
             yield return RefreshData();
         }
@@ -507,6 +542,12 @@ namespace R6MatchIntelligence
         {
             var wrapped = JsonUtility.ToJson(new StringWrapper { value = value });
             return wrapped.Substring(9, wrapped.Length - 10);
+        }
+
+        // EscapeURL writes a space as "+", which a path keeps as a plus: "Fall 2026" would reach the API as "Fall+2026"
+        private string SeasonPath()
+        {
+            return "/seasons/" + UnityWebRequest.EscapeURL(_season).Replace("+", "%20");
         }
 
         private IEnumerator Get(string path, Action<string> onSuccess)

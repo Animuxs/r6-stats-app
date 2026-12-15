@@ -32,9 +32,10 @@ from __future__ import annotations
 
 import ast
 import difflib
+import math
 import operator as op
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from functools import cached_property
 from collections.abc import Callable
@@ -51,11 +52,12 @@ import recap
 import scouting
 from map_pool import map_pool, veto_hint
 from matchday_data import MatchdayWorkspace, fixture_when, head_to_head
-from menu import TITLES
+from menu_pages import TITLES
 from metrics_engine import round_eps
 import player_profile
 from player_profile import streaks
 from stats_db import StatsDB, nice_time
+from ui import md
 
 
 @dataclass
@@ -90,7 +92,21 @@ class Reply:
 
     def summary(self) -> str:
         """The reply in one line, for a report."""
-        return re.sub(r"\s+", " ", re.sub(r"[*_`#>]", "", self.text)).strip()[:300]
+        # bold and headings off, then the names as written
+        text = re.sub(r"\\(.)", r"\1", re.sub(r"(?<!\\)[*_`#>]", "", self.text))
+        return re.sub(r"\s+", " ", text).strip()[:300]
+
+
+def as_message(reply: Reply) -> dict[str, Any]:
+    """A reply as kept in the chat: plain values only, so the Session can hold it."""
+    columns, rows, formats = reply.table
+    answer = reply.answer
+    return {"role": "assistant", "text": reply.text, "kind": reply.kind, "answered": reply.answered,
+            "columns": columns, "rows": rows[:12], "more_rows": max(0, len(rows) - 12), "formats": formats,
+            "links": reply.links, "suggestions": reply.next_questions(), "question": reply.question,
+            "resolved": reply.resolved, "understood": answer.understood if answer else "",
+            "notes": list(answer.notes) if answer else [],
+            "chart": asdict(reply.chart) if reply.chart else None, "task": reply.task}
 
 
 # ------------------------------------------------------------- small talk --
@@ -206,6 +222,7 @@ _NAMES = {"kd": "K/D", "kpr": "kills per round", "eps": "EPS", "kost": "KOST", "
 
 _OPS = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul, ast.Div: op.truediv, ast.USub: op.neg,
         ast.Pow: op.pow, ast.Mod: op.mod}
+_LARGEST = 300  # the most digits a number worked out on the way to an answer can have (a float holds 308)
 
 
 def _arithmetic(text: str) -> float | None:
@@ -221,13 +238,20 @@ def _arithmetic(text: str) -> float | None:
         if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
             return node.value
         if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
-            right = run(node.right)
-            if isinstance(node.op, ast.Pow) and abs(right) > 100:
-                raise ValueError
-            return _OPS[type(node.op)](run(node.left), right)
+            left, right = run(node.left), run(node.right)
+            # a power too big for a float is turned down before it's worked out: whole numbers have no limit, and
+            # a power of a power of a power (a dozen characters) would keep the app busy for minutes
+            if isinstance(node.op, ast.Pow) and abs(left) > 1 and right * math.log10(abs(left)) > _LARGEST:
+                raise OverflowError
+            return bounded(_OPS[type(node.op)](left, right))
         if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
             return _OPS[type(node.op)](run(node.operand))
         raise ValueError
+
+    def bounded(value: float) -> float:  # every step within a float's range, so none can grow without end
+        if abs(value) > 10.0 ** _LARGEST:
+            raise OverflowError
+        return value
 
     try:
         value = float(run(ast.parse(expr, mode="eval")))
@@ -269,7 +293,7 @@ def analyze_player(db: StatsDB, vocab: Vocab, key: str, focus: bool = False) -> 
     mine = _aggregate(db, Query(kind="summary", who="players", players=[key]), vocab, ANALYSIS_METRICS, None,
                       level="match")
     if not mine or not mine[0].get("matches"):
-        return Reply(f"I don't have any matches for **{name}** yet.", "analysis", answered=True,
+        return Reply(f"I don't have any matches for **{md(name)}** yet.", "analysis", answered=True,
                      links=[("dashboard", "Add matches on the Dashboard")])
     p = mine[0]
     lobby = _aggregate(db, Query(kind="summary", who="everyone"), vocab, ANALYSIS_METRICS, None, level="match")[0]
@@ -299,8 +323,8 @@ def analyze_player(db: StatsDB, vocab: Vocab, key: str, focus: bool = False) -> 
         elif p["win_rate"] <= 42:
             work.append(("win_rate", f"**Results: {p['wins']}–{p['losses']}** ({fmt(p['win_rate'], 'pct')})"))
 
-    parts = [f"### {'Your' if you else name + chr(39) + 's'} analysis",
-             f"{who}: {p['matches']} match{'es' if p['matches'] != 1 else ''}, {p['wins']}–{p['losses']}, "
+    parts = [f"### {'Your' if you else md(name) + chr(39) + 's'} analysis",
+             f"{md(who)}: {p['matches']} match{'es' if p['matches'] != 1 else ''}, {p['wins']}–{p['losses']}, "
              f"K/D {fmt(p.get('kd'), 'ratio')}, EPS {fmt(p.get('eps'), 'eps')}, KOST {fmt(p.get('kost'), 'pct')}."]
     if p["matches"] < 5:
         parts.append(f"_Only {p['matches']} match{'es' if p['matches'] != 1 else ''} so far, so take this as a first "
@@ -371,7 +395,7 @@ def analyze_team(db: StatsDB, vocab: Vocab, team: str) -> Reply:
     least = min(3, len(roster)) or 1
     s = team_summary(db, roster, least)
     if not s["maps"]:
-        return Reply(f"**{team}** hasn't played a match together in your stats yet (at least {least} of them on "
+        return Reply(f"**{md(team)}** hasn't played a match together in your stats yet (at least {least} of them on "
                      "one side).", "analysis", links=[("teams", "Team Analytics")])
     strengths, work = [], []
 
@@ -412,7 +436,7 @@ def analyze_team(db: StatsDB, vocab: Vocab, team: str) -> Reply:
     players = sorted((p for p in report["players"] if p.get("eps") is not None), key=lambda p: -p["eps"])
     for p in players:
         p["kd"] = (p.get("kills") or 0) / p["deaths"] if p.get("deaths") else p.get("kills")
-    parts = [f"### {team}: team analysis",
+    parts = [f"### {md(team)}: team analysis",
              f"{s['maps']} map{'s' if s['maps'] != 1 else ''}, **{s['maps_won']}–{s['maps_lost']}**, rounds "
              f"{s['rounds_won']}–{s['rounds_lost']} ({fmt(round_win, 'pct')} won)."]
     parts.append("**Strengths**\n" + (_bullet(strengths) or "- No situation stands out yet."))
@@ -421,10 +445,10 @@ def analyze_team(db: StatsDB, vocab: Vocab, team: str) -> Reply:
     lines = []
     if players:
         top = players[0]
-        lines.append(f"Top performer **{top['name']}** (EPS {fmt(top['eps'], 'eps')}, K/D {fmt(top.get('kd'), 'ratio')}).")
+        lines.append(f"Top performer **{md(top['name'])}** (EPS {fmt(top['eps'], 'eps')}, K/D {fmt(top.get('kd'), 'ratio')}).")
         if len(players) >= 3:
             low = players[-1]
-            lines.append(f"Lowest EPS **{low['name']}** ({fmt(low['eps'], 'eps')}): worth a look at their role and "
+            lines.append(f"Lowest EPS **{md(low['name'])}** ({fmt(low['eps'], 'eps')}): worth a look at their role and "
                          "operators.")
     hint = veto_hint(map_pool(db, roster, min_players=least))
     if hint:
@@ -432,7 +456,7 @@ def analyze_team(db: StatsDB, vocab: Vocab, team: str) -> Reply:
         lines.append(f"Pick **{best['map']}** ({fmt(best['round_win'], 'pct')} of rounds won), ban or practice "
                      f"**{worst['map']}** ({fmt(worst['round_win'], 'pct')}).")
     if report["missing"]:
-        lines.append(f"No matches yet for {', '.join(report['missing'])}.")
+        lines.append(f"No matches yet for {', '.join(md(n) for n in report['missing'])}.")
     if lines:
         parts.append("**Players and maps**\n" + _bullet(lines))
     rows = [{"Player": p["name"], "Matches": p.get("matches"), "EPS": fmt(p["eps"], "eps"),
@@ -462,10 +486,10 @@ def analyze_match(db: StatsDB, vocab: Vocab, player: str | None) -> Reply:
         result = {1: "won", 0: "lost"}.get(m.get("won"), "drew")
         us, them = (m["score0"], m["score1"]) if m.get("team") == 0 else (m["score1"], m["score0"])
         who = "You" if player and player.casefold() == vocab.me else _name(vocab, player.casefold())
-        lines.append(f"{who} {result} **{us}–{them}**.")
+        lines.append(f"{md(who)} {result} **{us}–{them}**.")
         if mine:
             place = rows.index(mine) + 1
-            lines.append(f"{'Your' if who == 'You' else who + chr(39) + 's'} game: {mine['kills']}–{mine['deaths']}, "
+            lines.append(f"{'Your' if who == 'You' else md(who) + chr(39) + 's'} game: {mine['kills']}–{mine['deaths']}, "
                          f"EPS {fmt(mine['eps'], 'eps')}, KOST {fmt(mine['kost'], 'pct')}, "
                          f"{place}{'st' if place == 1 else 'nd' if place == 2 else 'rd' if place == 3 else 'th'} "
                          f"of the {len(rows)} tracked players.")
@@ -477,7 +501,7 @@ def analyze_match(db: StatsDB, vocab: Vocab, player: str | None) -> Reply:
     elif score:
         lines.append(f"Final score **{score}**.")
     if rows:
-        lines.append(f"Top performer: **{rows[0]['name']}** (EPS {fmt(rows[0]['eps'], 'eps')}, "
+        lines.append(f"Top performer: **{md(rows[0]['name'])}** (EPS {fmt(rows[0]['eps'], 'eps')}, "
                      f"{rows[0]['kills']}–{rows[0]['deaths']}).")
     table = [{"Player": r["name"], "EPS": fmt(r["eps"], "eps"), "K–D": f"{r['kills']}–{r['deaths']}",
               "KOST": fmt(r["kost"], "pct")} for r in rows]
@@ -500,7 +524,7 @@ def _analysis(question: str, db: StatsDB, vocab: Vocab) -> Reply:
         if team:
             return analyze_team(db, vocab, team)
         answer = ask("How are we doing?", db, vocab=vocab)
-        return Reply(f"You haven't saved your team yet, so here's your side in your matches. {answer.headline}\n\n"
+        return Reply(f"You haven't saved your team yet, so here's your side in your matches. {md(answer.headline)}\n\n"
                      "Build your team on **Team Analytics** (or pick it on League & Team) and I can analyze it "
                      "properly: its plants, retakes, comebacks, players and maps.", "analysis", answer=answer,
                      links=[("teams", "Build a team"), ("league", "League & Team")])
@@ -529,13 +553,13 @@ def _streaks(question: str, db: StatsDB, vocab: Vocab) -> Reply:
         results = [m["won"] for m in db.match_list(key) if m.get("player")]
         who = "You" if key == vocab.me else _name(vocab, key)
     if not results:
-        return Reply(f"No matches for {who} yet.", "stats")
+        return Reply(f"No matches for {md(who)} yet.", "stats")
     run = streaks(results)
     current, best_w, best_l = run.current, run.best_win, run.best_loss
     state = {1: f"on a **{current}-match win streak**", 0: f"on a **{current}-match losing streak**"}.get(
         results[0], "coming off a draw")
     verb = "are" if who == "You" else "is"
-    return Reply(f"{who} {verb} {state}. Longest win streak: **{best_w}**, longest losing streak: **{best_l}** "
+    return Reply(f"{md(who)} {verb} {state}. Longest win streak: **{best_w}**, longest losing streak: **{best_l}** "
                  f"(over {len(results)} matches).", "stats",
                  suggestions=["My record this week", "Analyze my stats"])
 
@@ -547,7 +571,7 @@ def _session_recap(db: StatsDB, vocab: Vocab) -> Reply:
         return Reply("No matches yet, so there's no session to recap.", "stats", links=[("dashboard", "Add matches")])
     me = vocab.players.get(vocab.me, vocab.me) if vocab.me else None
     summary = recap.recap(db, found[0], me)
-    return Reply(f"**{found[0].label}**: {recap.headline(summary)}", "stats", rows=summary.players,
+    return Reply(f"**{md(found[0].label)}**: {md(recap.headline(summary))}", "stats", rows=summary.players,
                  columns=["Player", "Matches", "K-D", "K/D", "EPS", "KOST %"],
                  links=[("history", "Earlier sessions on Match History")],
                  suggestions=["My win streak", "Analyze my stats"])
@@ -567,7 +591,7 @@ def _last_played(question: str, db: StatsDB, vocab: Vocab, first: bool = False, 
     if q and q.opponents:
         played = [m for m in played if any(scouting.same_team(m.get(f"team{1 - (m.get('team') or 0)}"), o)
                                            for o in q.opponents)]
-        where += f" against {' or '.join(q.opponents)}"
+        where += f" against {' or '.join(md(o) for o in q.opponents)}"
     if not played:
         return Reply(f"There are no matches{where} yet." if where else "There are no matches for that yet.", "stats")
     m = played[-1] if first else played[0]
@@ -575,9 +599,9 @@ def _last_played(question: str, db: StatsDB, vocab: Vocab, first: bool = False, 
     what = "first" if first else "last"
     result = {1: ", and won", 0: ", and lost"}.get(m.get("won"), "")
     own, other = (m["score1"], m["score0"]) if m.get("team") == 1 else (m["score0"], m["score1"])
-    lead = f"{who} {'first' if first else 'last'} played" if key else f"The {what} match in your stats was"
+    lead = f"{md(who)} {'first' if first else 'last'} played" if key else f"The {what} match in your stats was"
     them = m.get(f"team{1 - (m.get('team') or 0)}") if m.get("player") else None
-    against = f" against **{them}**" if named_team(them) else ""
+    against = f" against **{md(them)}**" if named_team(them) else ""
     return Reply(f"{lead}{against} on **{nice_time(m['played_at'])}**, on {m.get('map') or 'an unknown map'}"
                  f"{result} ({own}–{other}).", "stats",
                  suggestions=["Analyze my last match", "Show my last 5 matches"])
@@ -594,17 +618,17 @@ def _goals(question: str, db: StatsDB, vocab: Vocab) -> Reply:
     link = [("players", "Set goals on Players", {"player": key})]
     ahead = player_profile.milestones(db, key)
     if ahead and re.search(r"\bmilestones?\b", question, re.IGNORECASE):
-        whose = "Your" if who == "You" else f"{who}'s"
+        whose = "Your" if who == "You" else f"{md(who)}'s"
         return Reply(f"{whose} next milestones, over every match {'you are' if who == 'You' else 'they are'} in:\n"
                      + _bullet([m.text for m in ahead]), "stats", links=link)
     next_up = ("\n\n**Next milestones**\n" + _bullet([m.text for m in ahead])) if ahead else ""
     if not goals:
-        return Reply(f"{who} {'have' if who == 'You' else 'has'} no goals yet. Set one on a player's profile on "
+        return Reply(f"{md(who)} {'have' if who == 'You' else 'has'} no goals yet. Set one on a player's profile on "
                      f"**Players**: a stat and a target, measured over the last {player_profile.GOAL_MATCHES} "
                      "matches." + next_up, "stats", links=link)
     met = sum(g["met"] for g in goals)
     lines = [f"- {'✅' if g['met'] else '🎯'} **{g['label']}**: {g['shown']} (goal {g['target_shown']})" for g in goals]
-    return Reply(f"{who} {'have' if who == 'You' else 'has'} met {met} of {len(goals)} goal"
+    return Reply(f"{md(who)} {'have' if who == 'You' else 'has'} met {met} of {len(goals)} goal"
                  f"{'s' if len(goals) != 1 else ''} over the last {player_profile.GOAL_MATCHES} matches:\n"
                  + "\n".join(lines) + next_up, "stats", links=link)
 
@@ -626,8 +650,8 @@ def _opponents(text: str, db: StatsDB, vocab: Vocab) -> Reply:
                      "(on the Dashboard, from your league's rosters); Ranked only says \"ENEMY TEAM\".", "stats")
     if not shown:
         return Reply("Nobody has beaten you yet: " if beaten else "You haven't beaten anyone yet: "
-                     + ", ".join(f"**{r['Opponent']}** {r['Record']}" for r in rows) + ".", "stats", links=link)
-    listed = ", ".join(f"**{r['Opponent']}** {r['Record']}" for r in shown)
+                     + ", ".join(f"**{md(r['Opponent'])}** {r['Record']}" for r in rows) + ".", "stats", links=link)
+    listed = ", ".join(f"**{md(r['Opponent'])}** {r['Record']}" for r in shown)
     teams = f"{len(shown)} team{'s' if len(shown) != 1 else ''}"
     lead = (f"{teams} {'has' if len(shown) == 1 else 'have'} beaten you" if beaten else
             f"You've beaten {teams}" if won else f"You've played {teams}")
@@ -668,8 +692,8 @@ def _round_best(question: str, db: StatsDB, vocab: Vocab, q: Query | None) -> Re
         return Reply("No kills in a round for that yet.", "stats")
     top = rows[0]
     whose = "Your" if top["player_key"] == vocab.me and not everyone else \
-        "The" if everyone else f"{_name(vocab, top['player_key'])}'s"
-    by = f" ({'you' if top['player_key'] == vocab.me else top['player']})" if everyone else ""
+        "The" if everyone else f"{md(_name(vocab, top['player_key']))}'s"
+    by = f" ({'you' if top['player_key'] == vocab.me else md(top['player'])})" if everyone else ""
     as_op = f" as {top['operator']}" if top["operator"] else ""
     ace = " An ace!" if top["kills"] >= 5 else ""
     return Reply(f"{whose} most kills in a round: **{top['kills']}**{by}, round {top['round']} on "
@@ -708,7 +732,7 @@ def _bench(db: StatsDB, vocab: Vocab) -> Reply:
     table = _side_table(rows)
     low = table[0]
     average = round_eps(sum(r["eps"] * r["matches"] for r in rows) / sum(r["matches"] for r in rows))
-    return Reply(f"On the numbers, **{low['Player']}** has had the lowest EPS on your side: {low['EPS']} over "
+    return Reply(f"On the numbers, **{md(low['Player'])}** has had the lowest EPS on your side: {low['EPS']} over "
                  f"{low['Matches']} matches (your side's average is {average}). One number isn't the whole story: "
                  f"role, KOST and trades matter too.", "stats", rows=table, columns=list(table[0]),
                  suggestions=[f"Analyze {low['Player']}", f"Is {low['Player']} improving?"], subject=low["Player"])
@@ -724,7 +748,7 @@ def _lineup(db: StatsDB, vocab: Vocab) -> Reply:
                      "matches or more, so there aren't five to pick from yet.", "stats",
                      rows=_side_table(rows), columns=list(_side_table(rows)[0]) if rows else [])
     table = _side_table(rows)
-    names = ["you" if r["key"] == vocab.me else r["player"] for r in rows]
+    names = ["you" if r["key"] == vocab.me else md(r["player"]) for r in rows]
     five, out = names[:5], names[5:]
     text = f"On the numbers, your strongest five by EPS: **{_and(five, 4)}**."
     if out:
@@ -750,11 +774,11 @@ def _duos(question: str, db: StatsDB, vocab: Vocab) -> Reply:
     rows.sort(key=lambda r: (-r["rate"], -r["matches"]))
     who = "you" if key == vocab.me else _name(vocab, key)
     if not rows:
-        return Reply(f"{who.capitalize()} haven't played two matches with the same teammate yet.", "stats")
+        return Reply(f"{'You' if who == 'you' else md(who)} haven't played two matches with the same teammate yet.", "stats")
     best = rows[0]
     table = [{"Teammate": vocab.players.get(r["key"], r["key"]), "Matches": r["matches"],
               "Record": f"{r['wins']}–{r['losses']}", "Win %": fmt(r["rate"], "pct")} for r in rows[:10]]
-    return Reply(f"{'You win' if who == 'you' else who + ' wins'} most with **{table[0]['Teammate']}**: "
+    return Reply(f"{'You win' if who == 'you' else md(who) + ' wins'} most with **{md(table[0]['Teammate'])}**: "
                  f"{best['wins']}–{best['losses']} ({fmt(best['rate'], 'pct')}) over {best['matches']} matches.",
                  "stats", rows=table, columns=["Teammate", "Matches", "Record", "Win %"],
                  suggestions=[f"Compare me and {table[0]['Teammate']}"])
@@ -766,7 +790,7 @@ def _game_guide(entity, db: StatsDB, vocab: Vocab) -> Reply:
     answer = ask(lookup, db, vocab=vocab)
     what = "operator guides (gadgets, loadouts, counters)" if entity.kind == "operator" else         "map guides (callouts, strats, setups)"
     text = f"I don't have {what} yet, only what your matches say. "
-    text += (f"About **{entity.display}**: {answer.headline}" if answer.ok else
+    text += (f"About **{entity.display}**: {md(answer.headline)}" if answer.ok else
              f"You haven't played {'as' if entity.kind == 'operator' else 'on'} {entity.display} in your stats yet.")
     text += " If a guide would help, press **Report** and the developers can add one."
     return Reply(text, "fallback", answered=False, answer=answer if answer.ok else None, resolved=lookup,
@@ -800,7 +824,7 @@ def _ban(question: str, db: StatsDB, vocab: Vocab) -> Reply:
     hint = veto_hint(pool)
     who = team or ("you" if player == vocab.me else _name(vocab, player))
     if not hint:
-        return Reply(f"There aren't enough maps played twice or more to say which to pick or ban for {who} yet. The map "
+        return Reply(f"There aren't enough maps played twice or more to say which to pick or ban for {md(who)} yet. The map "
                      "pool on Team Analytics shows each map's record so far.", "stats",
                      links=[("teams", "Map pool on Team Analytics")])
     best, worst = hint
@@ -811,7 +835,7 @@ def _ban(question: str, db: StatsDB, vocab: Vocab) -> Reply:
              "Rounds won": fmt(m["round_win"], "pct"), "Attack": fmt(m["attack_win"], "pct"),
              "Defense": fmt(m["defense_win"], "pct")} for m in pool]
     return Reply(f"{'Pick' if picking else 'Ban'} **{chosen['map']}**: {fmt(chosen['round_win'], 'pct')} of rounds won "
-                 f"there. Strongest map for {who}: {best['map']} ({fmt(best['round_win'], 'pct')}); weakest: "
+                 f"there. Strongest map for {md(who)}: {best['map']} ({fmt(best['round_win'], 'pct')}); weakest: "
                  f"{worst['map']} ({fmt(worst['round_win'], 'pct')}). Only maps played at least twice count.",
                  "stats", rows=rows, columns=list(rows[0]) if rows else [],
                  links=[("teams", "Map pool on Team Analytics"), ("matchday", "Map veto for your next opponent")],
@@ -866,11 +890,11 @@ def _when_best(question: str, db: StatsDB, vocab: Vocab) -> Reply:
                      "EPS": fmt(scores[label], "eps")})
     who = "You" if key == vocab.me else _name(vocab, key)
     if not rows:
-        return Reply(f"No matches for {who} yet.", "stats")
+        return Reply(f"No matches for {md(who)} yet.", "stats")
     fair = [r for r in rows if r["Matches"] >= 2] or rows
     worst = bool(re.search(r"\b(worst|worse)\b", text)) and len(fair) > 1  # "when do I play worst?"
     best = (min if worst else max)(fair, key=lambda r: scores[r["When"]])
-    text = (f"{who} {'play' if who == 'You' else 'plays'} {'worst' if worst else 'best'} "
+    text = (f"{md(who)} {'play' if who == 'You' else 'plays'} {'worst' if worst else 'best'} "
             f"{'on' if by_day else 'at' if by_hour else 'in the'} "
             f"**{best['When'] + ('s' if by_day else '')}**: EPS {best['EPS']}, K/D {best['K/D']} over {best['Matches']} "
             f"match{'es' if best['Matches'] != 1 else ''}.")
@@ -897,12 +921,12 @@ def _consistency(question: str, db: StatsDB, vocab: Vocab) -> Reply:
     mine = next((r for r in rows if owner[id(r)] == key), None)
     who = "You" if key == vocab.me else _name(vocab, key)
     if not mine:
-        return Reply(f"I need at least 3 matches for {'you' if who == 'You' else who} to say how consistent "
+        return Reply(f"I need at least 3 matches for {'you' if who == 'You' else md(who)} to say how consistent "
                      f"{'you are' if who == 'You' else 'they are'}.", "stats")
     rows.sort(key=lambda r: r["Swing (±)"])
     swing = mine["Swing (±)"]
     verdict = "very consistent" if swing <= 6 else "fairly consistent" if swing <= 12 else "streaky"
-    text = (f"{who} {'are' if who == 'You' else 'is'} **{verdict}**: EPS {mine['Average EPS']} on average, usually "
+    text = (f"{md(who)} {'are' if who == 'You' else 'is'} **{verdict}**: EPS {mine['Average EPS']} on average, usually "
             f"within ±{swing} (from {mine['Worst']} to {mine['Best']}).")
     if len(rows) > 1:
         text += (f" That's #{rows.index(mine) + 1} of {len(rows)} for steadiness among "
@@ -930,17 +954,17 @@ def _improving(db: StatsDB, vocab: Vocab, decline: bool = False) -> Reply:
         rows.reverse()
         if bottom["Change"] >= 0:
             text = (f"Nobody's slipping: everyone's recent EPS is at or above their earlier matches. "
-                    f"{top['Player']} has improved the most ({top['Earlier EPS']} → {top['Recent EPS']}).")
+                    f"{md(top['Player'])} has improved the most ({top['Earlier EPS']} → {top['Recent EPS']}).")
         else:
-            text = (f"**{bottom['Player']}** has dropped the most: EPS {bottom['Earlier EPS']} → "
+            text = (f"**{md(bottom['Player'])}** has dropped the most: EPS {bottom['Earlier EPS']} → "
                     f"{bottom['Recent EPS']} ({bottom['Change']:+d}), comparing their earlier half of matches with "
                     f"their recent half.")
         return Reply(text, "stats", rows=rows, columns=list(rows[0]),
                      suggestions=[f"Chart {bottom['Player']}'s EPS over time", f"Analyze {bottom['Player']}"])
-    text = (f"**{top['Player']}** has improved the most: EPS {top['Earlier EPS']} → {top['Recent EPS']} "
+    text = (f"**{md(top['Player'])}** has improved the most: EPS {top['Earlier EPS']} → {top['Recent EPS']} "
             f"({top['Change']:+d}), comparing their earlier half of matches with their recent half.")
     if bottom is not top and bottom["Change"] < 0:
-        text += f" {bottom['Player']} has dropped the most ({bottom['Earlier EPS']} → {bottom['Recent EPS']})."
+        text += f" {md(bottom['Player'])} has dropped the most ({bottom['Earlier EPS']} → {bottom['Recent EPS']})."
     return Reply(text, "stats", rows=rows, columns=list(rows[0]),
                  suggestions=[f"Chart {top['Player']}'s EPS over time", f"Analyze {top['Player']}"])
 
@@ -962,7 +986,7 @@ def _average(question: str, db: StatsDB, vocab: Vocab, now: datetime | None) -> 
         _name(vocab, q.players[0]) if q.players else "They")
     verb = "average" if who in ("You", "Everyone", "They") else "averages"
     whose = "my" if mine else "our" if q.who == "my_team" else f"{who}'s"
-    return Reply(f"{who} {verb} **{per:.1f} {METRICS[metric].phrase}** per match ({r[metric]} over {r['matches']} "
+    return Reply(f"{md(who)} {verb} **{per:.1f} {METRICS[metric].phrase}** per match ({r[metric]} over {r['matches']} "
                  f"matches).", "stats", suggestions=[f"Chart {whose} {METRICS[metric].phrase} over time"])
 
 
@@ -1016,7 +1040,7 @@ def _best_guess(question: str, db: StatsDB, vocab: Vocab, notes: list[str]) -> R
             extra = (" I don't have guides to operators themselves, but" if e.kind == "operator" else
                      " I don't have guides to maps themselves, but" if e.kind == "map" else "")
             return Reply(f"I'm not sure exactly what you're after.{extra} here's what your stats say about "
-                         f"**{e.display}**: {answer.headline}", "fallback", answered=False, answer=answer,
+                         f"**{md(e.display)}**: {md(answer.headline)}", "fallback", answered=False, answer=answer,
                          resolved=lookup, suggestions=_closest(question, vocab, db))
     lines = ["I couldn't work that one out."]
     if notes:
@@ -1165,8 +1189,11 @@ _WHATS_NEW = re.compile(r"^(what'?s|what is|whats) new\b|\bwhat (changed|is new|
 def _on_whats_new(a: Asked) -> Reply | None:
     """ "What's new?": what this version added."""
     if _WHATS_NEW.search(a.text):
-        from welcome import whats_new_text
-
+        try:
+            from welcome import whats_new_text
+        except ImportError:  # the browser edition, which has no tour: its release notes say what's new
+            return Reply("This version's release notes, on the app's GitHub page, say what's new.", "guide",
+                         suggestions=["What can you do?"])
         return Reply(whats_new_text(), "guide", suggestions=["Show me the tour", "What can you do?"])
 
 
@@ -1188,10 +1215,10 @@ def _schedule(a: Asked) -> Reply | None:
                      "guide", links=[("matchday", "Match day")])
     first = fixtures[0]
     kind = f" ({first['kind']})" if first.get("kind") else ""
-    text = f"Your next match: **{first['opponent']}**, {fixture_when(first)}{kind}."
+    text = f"Your next match: **{md(first['opponent'])}**, {fixture_when(first)}{kind}."
     if a.matches and (record := head_to_head(a.db, first["opponent"])):
         text += f" {record}."
-    if later := [f"{f['opponent']} ({fixture_when(f, zone=False)})" for f in fixtures[1:]]:
+    if later := [f"{md(f['opponent'])} ({fixture_when(f, zone=False)})" for f in fixtures[1:]]:
         text += f" After that: {_and(later)}."
     rows = [{"Opponent": f["opponent"], "When": fixture_when(f), "Type": f.get("kind", "")} for f in fixtures[:10]]
     return Reply(text, "guide", rows=rows, columns=["Opponent", "When", "Type"], links=[("matchday", "Match day")],
@@ -1243,7 +1270,7 @@ def _roster(a: Asked) -> Reply:
     vocab = a.vocab
     if not vocab.me:
         names = sorted(vocab.players.values(), key=str.casefold)
-        return Reply(f"Your stats have {_plural(len(names), 'player')}: {_and(names)}. Add a match you recorded, so "
+        return Reply(f"Your stats have {_plural(len(names), 'player')}: {_and([md(n) for n in names])}. Add a match you recorded, so "
                      "I know which one is you, to see your teammates.", "stats",
                      links=[("dashboard", "Add matches on the Dashboard")])
     rows = a.db.query(
@@ -1256,9 +1283,9 @@ def _roster(a: Asked) -> Reply:
     text = f"Your stats have {_plural(len(vocab.players), 'player')}: {_and(who)}."
     if table:
         most = table[0]
-        text += f" You've played most with **{most['Teammate']}** ({_plural(most['Matches together'], 'match')})."
+        text += f" You've played most with **{md(most['Teammate'])}** ({_plural(most['Matches together'], 'match')})."
     if vocab.rosters:
-        teams = [f"{team} ({_plural(len(keys), 'player')})" for team, keys in sorted(vocab.rosters.items())]
+        teams = [f"{md(team)} ({_plural(len(keys), 'player')})" for team, keys in sorted(vocab.rosters.items())]
         text += f" Teams you've built: {_and(teams)}."
     return Reply(text, "stats", rows=table[:20], columns=["Teammate", "Matches together"] if table else [],
                  links=[("teams", "Build a team on Team Analytics")], suggestions=["Who do I win most with?"])
@@ -1359,8 +1386,8 @@ def _on_scout(a: Asked) -> Reply | None:
     if _SCOUT.search(a.text) and q and len(q.opponents) == 1 and not a.clean_metrics and not _ME.search(a.asking) \
             and not re.search(r"\bstats\b", a.text):
         report = scouting.scout(a.db, q.opponents[0])
-        tendencies = f"\n\n**Their tendencies**\n{_bullet(report.tendencies)}" if report.tendencies else ""
-        return Reply(report.headline + tendencies, "stats", rows=report.ours, columns=list(report.ours[0]) if report.ours else [],
+        tendencies = f"\n\n**Their tendencies**\n{_bullet([md(line) for line in report.tendencies])}" if report.tendencies else ""
+        return Reply(md(report.headline) + tendencies, "stats", rows=report.ours, columns=list(report.ours[0]) if report.ours else [],
                      links=[("matchday", "Their full scouting report on Match day")],
                      suggestions=[f"My stats vs {report.opponent}", "Which opponent is the hardest?"])
 
@@ -1387,7 +1414,7 @@ def _on_situation(a: Asked) -> Reply | None:
     situations, here before a handler below takes "our retakes on Bank" for something else)."""
     if a.matches and _SITUATION.search(a.text):
         answer = ask(a.question, a.db, now=a.now, vocab=a.vocab, q=a.q)
-        return Reply(answer.headline, "stats", answered=answer.ok or bool(answer.understood), answer=answer,
+        return Reply(md(answer.headline), "stats", answered=answer.ok or bool(answer.understood), answer=answer,
                      links=[("teams", "Team Analytics")],
                      suggestions=["Analyze my team", "Which opponent is the hardest?"])
 
@@ -1476,7 +1503,7 @@ def _ask_or_guess(a: Asked) -> Reply:
     answer = ask(a.question, a.db, now=a.now, vocab=a.vocab, q=a.q)
     if not (answer.ok or (answer.understood and answer.query and answer.query.kind != "unknown")):
         return _best_guess(a.question, a.db, a.vocab, answer.notes)
-    reply = Reply(answer.headline, "stats", answered=True, answer=answer, suggestions=_next_questions(answer, a.vocab))
+    reply = Reply(md(answer.headline), "stats", answered=True, answer=answer, suggestions=_next_questions(answer, a.vocab))
     q = answer.query
     if answer.ok and q and q.kind == "compare" and q.compare == "player" and len(q.players) == 2:
         reply.links.append(("players", "See them side by side on Players", {"player": q.players[0], "vs": q.players[1]}))
@@ -1512,7 +1539,7 @@ def answer_anything(question: str, db: StatsDB, *, vocab: Vocab | None = None, n
 def chart_reply(question: str, db: StatsDB, vocab: Vocab, now: datetime | None = None) -> Reply:
     """A chart of what was asked for."""
     spec = chart_engine.parse(question, vocab, now)
-    chart = chart_engine.build(spec, db, vocab)
+    chart = chart_engine.build(spec, db, vocab, now)
     if not chart.ok:
         return Reply(f"I couldn't draw that: {' '.join(chart.notes)}", "chart", answered=False,
                      links=[("charts", "Build it on Charts")])

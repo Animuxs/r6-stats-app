@@ -106,10 +106,10 @@ class TeamAccountsTests(unittest.TestCase):
     def test_desktop_chime_preferences_survive_restart_and_keep_other_settings(self):
         folder = Path(self.temp.name)
         self.assertTrue(launch_chime_enabled(folder))
-        (folder / 'desktop-settings.json').write_text(json.dumps({'other': 'kept'}))
+        (folder / 'desktop-settings.json').write_text(json.dumps({'other': 'kept'}), encoding="utf-8")
         save_launch_chime(folder, False)
         self.assertFalse(launch_chime_enabled(folder))
-        self.assertEqual(json.loads((folder / 'desktop-settings.json').read_text())['other'], 'kept')
+        self.assertEqual(json.loads((folder / 'desktop-settings.json').read_text(encoding="utf-8"))['other'], 'kept')
         save_launch_chime(folder, True)
         self.assertTrue(launch_chime_enabled(folder))
 

@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import copy
 import functools
+import io
 import json
 import sqlite3
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -86,6 +88,17 @@ class TestApi(unittest.TestCase):
         players = self.client.get("/api/v1/seasons/S1/summary").json()["players"]
         self.assertEqual(sorted(p["username"] for p in players), sorted(TEAM0[:2]))
 
+    def test_each_teams_players_have_their_rows_in_the_summary(self):
+        # the web client's Team Analytics lists a team's players from the summary's players, by name
+        self.client.post("/api/v1/seasons/S1/rosters", json={"team": "Varsity", "players": TEAM0 + ["Bench"]})
+        body = {"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:3]}}
+        self.assertEqual(self.client.post("/api/v1/seasons/S1/matches/log", json=body).status_code, 200)
+        summary = self.client.get("/api/v1/seasons/S1/summary").json()
+        rows = {p["username"]: p for p in summary["players"]}
+        [team] = summary["teams"]
+        self.assertEqual(sorted(team["players"]), sorted(TEAM0[:3]))
+        self.assertTrue(all(rows[name]["team"] == "Varsity" for name in team["players"]))
+
     def test_a_match_saved_without_picking_players_is_a_400(self):
         self.client.post("/api/v1/seasons/S1/rosters", json={"team": "Varsity", "players": TEAM0})
         for rosters in ({}, {"Varsity": [" "]}):
@@ -115,6 +128,25 @@ class TestApi(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual([m["name"] for m in response.json()["matches"]], ["Match-A", "Match-B"])
         self.assertEqual(parse.call_count, 2)
+
+    def test_a_zipped_match_folder_is_parsed(self):  # was a 500: the upload couldn't be read as a zip
+        rec = b"dissect\x00" + bytes(2000)
+        zipped = io.BytesIO()
+        with zipfile.ZipFile(zipped, "w") as zf:
+            zf.writestr("Match-A/Match-A-R01.rec", rec)
+            zf.writestr("Match-A/Match-A-R02.rec", rec)
+            zf.writestr("Match-A/notes.txt", b"hello")
+        with mock.patch.object(api, "r6_dissect_available", return_value=True), \
+                mock.patch.object(api, "parse_match", return_value=(SAMPLE_MATCH, {}, [])) as parse:
+            response = self.client.post("/api/v1/replays/parse", files=[
+                ("files", ("Match-A.zip", zipped.getvalue(), "application/zip"))])
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual([m["name"] for m in response.json()["matches"]], ["Match-A"])
+            self.assertEqual([Path(p).name for p in parse.call_args.args[0]], ["Match-A-R01.rec", "Match-A-R02.rec"])
+            damaged = self.client.post("/api/v1/replays/parse", files=[
+                ("files", ("Match-B.zip", zipped.getvalue()[:-30], "application/zip"))])
+        self.assertEqual(damaged.status_code, 400, damaged.text)
+        self.assertIn("Match-B.zip is not a valid zip file", damaged.json()["detail"])
 
     def test_school_catalog_keeps_non_ascii_names(self):
         catalog = {"schools": [{"name": "Université Laval", "teams": [{"name": "R6", "roster": ["Émile"]}]}]}
@@ -196,6 +228,30 @@ class TestApi(unittest.TestCase):
         self.assertEqual((north["teams"][0]["logo_url"], north["teams"][0]["primary_color"]),
                          ("https://cdn.example/r6.png", "#1A2b3C"))
         self.assertEqual((south["logo_url"], south["teams"][0]["logo_url"]), (None, None))
+
+    def test_a_catalog_nested_too_deeply_is_turned_away_and_nothing_saved(self):
+        """Python's JSON reader raises RecursionError, not ValueError, on this: a 400 saying so, not a server error."""
+        response = self.client.post("/api/v1/schools/catalog", content=b"[" * 100_000,
+                                    headers={"Content-Type": "application/json"})
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("nested too deeply", response.json()["detail"])
+        self.assertFalse(api._catalog_path().exists())
+
+    def test_a_match_with_values_of_the_wrong_kind_is_turned_away(self):
+        """Values the stats database can't store (a list, a number past 64 bits) are a 400 saying so, not a 500."""
+        for path, value in ((("team_names", 1), ["Team", "Liquid"]), (("final_score", 1), 10**30),
+                            (("rounds", 0, "operators"), [1, 2]), (("rounds", 0, "site"), {"a": 1})):
+            with self.subTest(path=path):
+                match = copy.deepcopy(SAMPLE_MATCH)
+                match["match_id"] = "wrong-" + "-".join(map(str, path))
+                *parents, last = path
+                target = match
+                for key in parents:
+                    target = target[key]
+                target[last] = value
+                response = self.client.post(LOG, json={"match": match, "rosters": {"Varsity": TEAM0[:2]}})
+                self.assertEqual(response.status_code, 400, response.text)
+                self.assertIn("That isn't a parsed match", response.json()["detail"])
 
     def test_one_unreadable_logo_doesnt_turn_the_catalog_away(self):
         """"https://[" makes Python's URL parser raise: that logo is dropped, and the rest of the catalog kept."""

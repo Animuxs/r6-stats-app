@@ -590,30 +590,83 @@ def _batch_checks():
         raise ReplayParseError(str(e)) from e
 
 
+# Names Windows keeps for devices, whatever comes after a dot: "con.rec" isn't a file there.
+_DEVICE_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))}
+
+
+def _plain_name(name: str, default: str) -> str:
+    """A zip member's file or folder name as one that stays where it's put, on Windows too: not "..", no drive
+    ("C:x.rec" is a file in drive C's current folder there), no other folder, no device."""
+    plain = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", name).strip(" .")
+    if not plain:
+        return default
+    return f"_{plain}" if plain.split(".")[0].upper() in _DEVICE_NAMES else plain
+
+
+class _Unreadable(Exception):
+    """A zip member that can't be unpacked."""
+
+
+class _Member:
+    """A zip member opened for reading, whose opening and reads raise only _Unreadable. A damaged or made-up zip
+    makes each unpacker raise its own errors (zlib's, bz2's OSError, lzma's, BadZipFile for a wrong checksum,
+    RuntimeError for a password, NotImplementedError for a method Python lacks, ValueError for an offset that
+    isn't in the file); writing the copy somewhere is outside this, so a full disk is still said as one."""
+
+    def __init__(self, zf: zipfile.ZipFile, member: zipfile.ZipInfo) -> None:
+        try:
+            self._stream = zf.open(member)
+        except Exception as e:  # see above
+            raise _Unreadable from e
+
+    def read(self, size: int = -1) -> bytes:
+        try:
+            return self._stream.read(size)
+        except Exception as e:  # see above
+            raise _Unreadable from e
+
+    def __enter__(self) -> "_Member":
+        return self
+
+    def __exit__(self, *_) -> None:
+        self._stream.close()
+
+
 def extract_zip_recs(zf: zipfile.ZipFile, dest_dir: Path, scanner: ReplayScanner | None = None) -> list[str]:
     """Extract only the replays that pass `scanner`, keeping each one's parent folder
-    name so a zip holding several match folders doesn't mix their R01, R02, ... up."""
+    name so a zip holding several match folders doesn't mix their R01, R02, ... up.
+    A replay that can't be unpacked is skipped, with the reason. A name already unpacked (the same round in a copy of
+    its match folder) keeps the first copy, which group_by_match would keep only once anyway."""
     scanner = scanner or ReplayScanner()
     members = [m for m in zf.infolist() if not m.is_dir()]
     with _batch_checks():
         scanner.check_batch(len(members), sum(m.file_size for m in members))
-    paths = []
+    paths: set[str] = set()
     for member in members:
-        if not scanner.check(member.filename, member.file_size, lambda m=member: zf.open(m)):
-            continue
         src = PurePosixPath(member.filename.replace("\\", "/"))
-        dest = dest_dir / (src.parent.name or "match") / src.name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with zf.open(member) as fsrc, open(dest, "wb") as out:
-            shutil.copyfileobj(fsrc, out)
-        paths.append(str(dest))
+        dest = dest_dir / _plain_name(src.parent.name, "match") / _plain_name(src.name, "round.rec")
+        if str(dest) in paths:  # a set, as a zip can hold thousands
+            continue
+        try:
+            if not scanner.check(member.filename, member.file_size, lambda m=member: _Member(zf, m)):
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with _Member(zf, member) as fsrc, open(dest, "wb") as out:
+                shutil.copyfileobj(fsrc, out)
+        except _Unreadable:
+            dest.unlink(missing_ok=True)
+            scanner.skip(member.filename, "couldn't be unpacked: the zip is damaged or has a password")
+            continue
+        paths.add(str(dest))
     return sorted(paths)
 
 
 def _open_zip(source, name: str) -> zipfile.ZipFile:
+    """The zip; ReplayParseError if it's damaged or made up (BadZipFile, ValueError for a directory pointing outside
+    the file, NotImplementedError for a zip version Python can't read)."""
     try:
         return zipfile.ZipFile(source)
-    except zipfile.BadZipFile as e:
+    except (zipfile.BadZipFile, ValueError, EOFError, NotImplementedError) as e:
         raise ReplayParseError(f"{name} is not a valid zip file ({e}).") from e
 
 

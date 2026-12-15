@@ -23,7 +23,7 @@ import desktop_settings
 import replay_view
 import updates
 from connections import CONNECTIONS, NEVER_SENT, OFFLINE_NOTE, offline, remote, set_offline
-from presentation import FONT_CSS, FONT_FILES, render_styles
+from presentation import FONT_CSS, FONT_FILES, font_css, render_styles
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -122,6 +122,19 @@ class TestWhatGoesOnline(unittest.TestCase):
         self.assertTrue(css.startswith("<style>" + FONT_CSS) and css.endswith("x</style>"))  # display settings last
         self.assertIn(FONT_CSS, viewer)
         self.assertNotRegex(css + viewer, r"@import|fonts\.g(oogleapis|static)\.com")
+
+    def test_the_web_client_uses_the_apps_own_fonts(self):
+        """The React client's font rules are the app's, read from the same files, so it loads no font from another
+        site either."""
+        web = SCRIPTS.parent / "web" / "src"
+        rules = (web / "fonts.css").read_text(encoding="utf-8").split("*/\n", 1)[1]
+        self.assertEqual(rules, font_css(lambda name: f"../../scripts/static/fonts/{name}"))
+        self.assertIn('import "./fonts.css";', (web / "main.tsx").read_text(encoding="utf-8"))
+        for path in web.rglob("*"):
+            if path.suffix in {".css", ".ts", ".tsx", ".html"}:
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"fonts\.g(oogleapis|static)\.com", path.name)
+        self.assertNotRegex((SCRIPTS.parent / "web" / "index.html").read_text(encoding="utf-8"),
+                            r"fonts\.g(oogleapis|static)\.com")
 
     def test_every_way_the_app_starts_serves_its_fonts(self):
         """Streamlit serves static/ (the fonts) only when it's told to: the Windows app, `python app.py`, and

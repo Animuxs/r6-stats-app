@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -23,7 +24,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 import events
 from necc_data import MAX_CATALOG_BYTES, bundled_school_catalog, fetch_school_catalog, normalize_school_catalog
-from file_guard import ReplayScanner
+from file_guard import ReplayScanner, json_value
 from parser import ReplayParseError, collect_rec_files, group_by_match, parse_match, r6_dissect_available, save_uploads
 from season_stats import DEFAULT_DB_PATH, GENERIC_TEAM_NAMES, StatsError, StatsManager
 from stats_db import NotAdded, StatsDB
@@ -113,13 +114,12 @@ class ReplayPathRequest(BaseModel):
     path: str
 
 
-class _MemoryUpload:
-    def __init__(self, name: str, data: bytes):
-        self.name = name
-        self._data = data
+class _MemoryUpload(io.BytesIO):
+    """An uploaded file as save_uploads takes one: its bytes, readable and seekable as a zip needs, and its name."""
 
-    def getbuffer(self) -> memoryview:
-        return memoryview(self._data)
+    def __init__(self, name: str, data: bytes):
+        super().__init__(data)
+        self.name = name
 
 
 def _season_or_400(season: str) -> str:
@@ -234,7 +234,9 @@ def log_match(season: str, payload: MatchLogRequest) -> dict[str, Any]:
                 stats_id, stats_note = None, str(error)
         except (StatsError, NotAdded) as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
-        except (KeyError, TypeError, ValueError, AttributeError) as error:
+        # a value of the wrong kind somewhere in it: sqlite3 can't store a list, nor a number past 64 bits
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError,
+                sqlite3.InterfaceError, sqlite3.ProgrammingError) as error:
             raise HTTPException(status_code=400, detail=f"That isn't a parsed match: {error!r}") from error
         except sqlite3.OperationalError as error:  # the database is busy: the app saving at the same moment, say
             raise HTTPException(status_code=503, detail=f"Your stats couldn't be saved just now ({error}). Save the "
@@ -310,9 +312,8 @@ async def import_school_catalog(request: Request) -> dict[str, Any]:
     if len(body) > MAX_CATALOG_BYTES:
         raise HTTPException(status_code=413, detail="The catalog exceeds the 2 MB limit.")
     try:
-        payload = json.loads(body)
-        normalized = normalize_school_catalog(payload)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+        normalized = normalize_school_catalog(json_value(body))
+    except ValueError as error:
         raise HTTPException(status_code=400, detail=f"Invalid school catalog: {error}") from error
     path = _catalog_path()
     path.parent.mkdir(parents=True, exist_ok=True)
