@@ -82,18 +82,18 @@ class TestMatchday(unittest.TestCase):
                  "2100-12-31T07:00:00", "2000-01-03T12:00:00"]
         done = subprocess.run([shutil.which("node"), "-e", f"{function}\nconsole.log(JSON.stringify("
                                f"{json.dumps(whens)}.map(fixtureWhen)))"],
-                              capture_output=True, text=True, timeout=30, check=True)
+                              capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
         self.assertEqual(json.loads(done.stdout), [fixture_when({"when": w}, zone=False) for w in whens])
         labels = subprocess.run([shutil.which("node"), "-e", f"{function}\n{label}\nconsole.log(JSON.stringify("
                                  f"{json.dumps(fixtures)}.map(fixtureLabel)))"],
-                                capture_output=True, text=True, timeout=30, check=True)
+                                capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
         self.assertEqual(json.loads(labels.stdout), [fixture_when(f) for f in fixtures])
         detail = re.search(r"^  (function fixtureDetail\(f\)\{.*\})$", script, re.M).group(1)
         kinds = [{"team": "Lakeside", "kind": "League · BO3"}, {"team": "", "kind": "Practice · BO3"}, {"kind": "Tournament"},
                  {"team": "Lakeside", "kind": ""}, {}]
         details = subprocess.run([shutil.which("node"), "-e", f"{detail}\nconsole.log(JSON.stringify("
                                   f"{json.dumps(kinds)}.map(fixtureDetail)))"],
-                                 capture_output=True, text=True, timeout=30, check=True)
+                                 capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
         self.assertEqual(json.loads(details.stdout), [fixture_detail(f) for f in kinds])
         # both the panel and the saved-fixture list say it this way, not "2026-12-17 · 19:00"
         self.assertEqual(script.count("${esc(fixtureLabel(f))}"), 2)
@@ -135,7 +135,7 @@ class TestSharedHelpers(unittest.TestCase):
                   f"{{name:'PythonError',message:{json.dumps(traceback + 'TypeError: unhashable type')}}}"]
         done = subprocess.run([shutil.which("node"), "-e", f"{problem}\nconsole.warn=()=>{{}};\nconst e=[{','.join(errors)}];\n"
                                "console.log(JSON.stringify([...e.map(x=>problem(x)), problem(e[2], 'Not restored.')]))"],
-                              capture_output=True, text=True, timeout=30, check=True)
+                              capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
         plain, own, other, told = json.loads(done.stdout)
         self.assertEqual((plain, own, told), ("Choose a workspace backup under 150 MB.", said, "Not restored."))
         self.assertNotIn("Traceback", other)
@@ -157,7 +157,7 @@ class TestSharedHelpers(unittest.TestCase):
         done = subprocess.run([shutil.which("node"), "-e", f"const profiles={{directory:d=>d}};\n{validate}\n"
                                f"console.log(JSON.stringify({json.dumps(backups)}.map(b=>{{try{{validate(b);return 'ok';}}"
                                "catch(e){return e.message;}})))"],
-                              capture_output=True, text=True, timeout=30, check=True)
+                              capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
         self.assertEqual(json.loads(done.stdout), ["ok"] * 4 + ["A saved match is incomplete."] * 5)
 
     @staticmethod
@@ -167,7 +167,7 @@ class TestSharedHelpers(unittest.TestCase):
         page = "const window={R6UI:{esc:s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}};\n"
         done = subprocess.run([shutil.which("node"), "-e", f"{page}{script}\nconst table=window.R6Tables.table;\n"
                                f"console.log(JSON.stringify([{','.join(calls)}]))"],
-                              capture_output=True, text=True, check=True, timeout=30)
+                              capture_output=True, text=True, encoding="utf-8", check=True, timeout=30)
         return json.loads(done.stdout)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
@@ -184,7 +184,7 @@ class TestSharedHelpers(unittest.TestCase):
                    "<script>x</script> a*b*c snake_case `co*de`", "one\ntwo"]
         done = subprocess.run([shutil.which("node"), "-e", f"{page}{script}\nconsole.log(JSON.stringify("
                                f"{json.dumps(replies)}.map(window.R6Markdown.html)))"],
-                              capture_output=True, text=True, check=True, timeout=30)
+                              capture_output=True, text=True, encoding="utf-8", check=True, timeout=30)
         name, analysis, image, tags, lines = json.loads(done.stdout)
         self.assertEqual(name, "<p><b>K/D of _Sniper_</b>: 1.20</p>")
         self.assertEqual(analysis, "<h4>Your analysis</h4><p>You: 12 matches.</p><p><b>Strengths</b></p><ul><li><b>"
@@ -485,6 +485,18 @@ class TestCharts(DemoSeason, unittest.TestCase):
             cells = book.read("xl/worksheets/sheet1.xml").decode()
         for row in shown["table"]:
             self.assertIn(row["Map"], cells)
+
+    def test_this_week_is_the_viewers(self):
+        """The page sends the viewer's own clock (the server's is UTC), so "this week" is theirs, as on the Windows app."""
+        week = "My K/D this week"
+        self.assertTrue(self.chart(request=week, now="2026-10-09T23:00:00")["rows"])  # the week of the demo's last match
+        self.assertEqual(self.chart(request=week, now="2031-01-01T12:00:00")["rows"], [])
+        script = (BROWSER / "charts.js").read_text(encoding="utf-8")
+        calls = re.findall(r'ctx\.engine\("chart",\{[^}]*\}', script)
+        self.assertEqual(len(calls), 3)
+        for call in calls:
+            self.assertIn("now:ctx.now()", call)
+        self.assertIn("now:localNow", (BROWSER / "workspace.js").read_text(encoding="utf-8"))
 
     def test_a_long_request_is_cut_and_nothing_found_says_so(self):
         self.assertEqual(len(self.chart(request="My K/D over time " + "x" * 400)["request"]), 300)
@@ -963,5 +975,5 @@ class TestOffline(unittest.TestCase):
             for name, content in broken.items():
                 (out / name).write_bytes(content)
             done = subprocess.run([shutil.which("node"), str(BROWSER / "test_unzip.cjs"), folder],
-                                  capture_output=True, text=True, timeout=60)
+                                  capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr or done.stdout)

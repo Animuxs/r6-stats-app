@@ -276,6 +276,19 @@ class TestTheStructureHolds(unittest.TestCase):
                 for number, line in enumerate((SCRIPTS / name).read_text(encoding="utf-8").splitlines(), 1):
                     self.assertIsNone(pattern.search(line), f"{name}:{number}: {line.strip()}")
 
+    def test_another_programs_text_is_read_as_utf_8(self):
+        """Go and Node write UTF-8, but text=True alone decodes with the computer's own code page, which on
+        Windows turns "·" and "–" into "�": the Windows app's build ran its tests that way and failed where
+        Linux passed. Name the encoding: text=True, encoding="utf-8"."""
+        here = SCRIPTS.parent
+        for path in sorted([*SCRIPTS.glob("*.py"), *(here / "browser").glob("*.py"), *(here / "desktop").glob("*.py")]):
+            with self.subTest(file=path.name):
+                for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    keywords = {k.arg: k.value for k in getattr(call, "keywords", [])} if isinstance(call, ast.Call) else {}
+                    if any(isinstance(keywords.get(k), ast.Constant) and keywords[k].value is True
+                           for k in ("text", "universal_newlines")):
+                        self.assertIn("encoding", keywords, f"{path.name}:{call.lineno} reads text without an encoding")
+
     def test_the_browser_edition_bundles_everything_its_python_imports(self):
         """browser/build.py lists the app modules the browser edition runs; each one's own imports of app
         modules (at any depth in the file) must be in that list too, or the page fails as it loads. An import in a

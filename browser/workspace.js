@@ -199,7 +199,7 @@
   }
   // The viewer's clock as their own local time ("2026-12-14T21:30:00"), so "this week" and "tonight" are theirs.
   const localNow = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
-  let lastQuestion = "";
+  let lastQuestion = "", asked = 0;
   // Ask, as the Windows app's Ask page: the same assistant answers about your stats, explains them and shows you around.
   function askPage() {
     const examples = ["What's my best map?", "Analyze my stats", "Who should I bench?", "When's our next match?"];
@@ -208,8 +208,13 @@
     const run = () => safely(async () => {
       const question = $("question").value.trim();
       if (!question) return;
+      const mine = ++asked;
       lastQuestion = question; $("answer").textContent = "Reading your stats…";
       const a = await engine("ask", {question, now: localNow()}), said = a.answer;
+      // Python is loaded (it just answered), so the report's page opens in the click itself: a browser blocks a tab
+      // opened after waiting on something.
+      const bridge = await ui.bridge();
+      if (mine !== asked || !$("answer")) return;  // a newer question was asked meanwhile: its answer is the one shown
       const words = said ? `${said.understood ? `<p class="dim">${esc(said.understood)}</p>` : ""}${said.ok ? `<h3>${esc(said.headline)}</h3>` : `<p class="notice">${esc(said.headline)}</p>`}${said.notes.map(n=>`<p class="dim">${esc(n)}</p>`).join("")}${said.ok ? chart({chart: said.chart, rows: a.rows}) : ""}`
         : `<div class="${a.answered ? "reply" : "notice reply"}">${window.R6Markdown.html(a.text)}</div>${a.chart ? '<div class="ch-chart" id="ask-chart"></div>' : ""}`;
       const buttons = [...(a.open ? [`<button class="btn small" data-open="${esc(a.open)}">Open it on the Dashboard</button>`] : []),
@@ -226,9 +231,6 @@
         ui.showTab(b.dataset.tab);
       });
       box.querySelector("[data-chart]")?.addEventListener("click", () => { document.dispatchEvent(new CustomEvent("r6chart", {detail: a.chart.request})); ui.showTab("charts"); });
-      // Python is loaded (it just answered), so the report's page opens in the click itself: a browser blocks a tab
-      // opened after waiting on something.
-      const bridge = await ui.bridge();
       $("report-form").onsubmit = e => {
         e.preventDefault();
         try {
@@ -502,7 +504,7 @@
     if((real.matches.length||online)&&!confirm(online?"Replace the shared team workspace with this backup? Every teammate will see the replacement. Export the current workspace first if needed.":"Replace this browser's saved workspace with the backup? Export the current workspace first if you need it."))return;
     real=incoming;viewingAs="";sample=null;if(raw.theme)applyTheme(raw.theme);if(raw.league)ui.saveLeague(raw.league);await save();notify("Workspace restored.");if(pages[activeTab])await pages[activeTab]();$("workspace-file").value="";
   });
-  window.R6Workspace={state,isShared:()=>!!online,isDemo:()=>!!sample,save,engine,notify,download,csv};
+  window.R6Workspace={state,isShared:()=>!!online,isDemo:()=>!!sample,save,engine,notify,download,csv,now:localNow};
   applyTheme(ui.store.get("r6web.theme",defaultTheme));
   read().then(value=>{if(value){real=validate(value);if(value.theme)applyTheme(value.theme);if(value.league)ui.saveLeague(value.league);}}).catch(e=>notify(ui.problem(e),true)).finally(()=>{
     ready=true;status();enhanceReport(currentReport,currentMeta);

@@ -142,7 +142,7 @@ def ensure_parser() -> None:
                        check=True)
         (HERE / "wasm_exec.js").unlink(missing_ok=True)  # it has to be the same Go's
     if not (HERE / "wasm_exec.js").is_file():
-        goroot = Path(subprocess.run(["go", "env", "GOROOT"], capture_output=True, text=True, check=True).stdout.strip())
+        goroot = Path(subprocess.run(["go", "env", "GOROOT"], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip())
         found = next(p for p in (goroot / "lib" / "wasm" / "wasm_exec.js", goroot / "misc" / "wasm" / "wasm_exec.js")
                      if p.is_file())
         shutil.copyfile(found, HERE / "wasm_exec.js")

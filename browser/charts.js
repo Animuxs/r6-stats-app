@@ -307,7 +307,7 @@
       const picture=draw(c,Math.max(720,Math.min(1100,made?.width||720))),accent=getComputedStyle(document.documentElement).getPropertyValue("--school").trim()||"#52d5f2";
       ctx.download(`${c.file}.png`,await window.R6Pictures.chart(c.title,[c.about],picture.svg,picture.width,picture.height,accent),"image/png");
     });
-    $("ch-xlsx").onclick=()=>safely(async()=>{const made=await ctx.engine("chart",{request:c.request,xlsx:true});ctx.download(`${c.file}.xlsx`,Uint8Array.from(atob(made.xlsx),ch=>ch.charCodeAt(0)),XLSX);});
+    $("ch-xlsx").onclick=()=>safely(async()=>{const made=await ctx.engine("chart",{request:c.request,now:ctx.now(),xlsx:true});ctx.download(`${c.file}.xlsx`,Uint8Array.from(atob(made.xlsx),ch=>ch.charCodeAt(0)),XLSX);});
     $("ch-csv").onclick=()=>ctx.download(`${c.file}.csv`,ctx.csv(c.table),"text/csv");
     $("ch-copy").onclick=()=>safely(async()=>{
       const area=$("ch-chat-text");area.value=c.discord;$("ch-chat").hidden=false;
@@ -316,7 +316,7 @@
     });
   }
   async function run(request){
-    const mine=++drawing,c=await ctx.engine("chart",{request});
+    const mine=++drawing,c=await ctx.engine("chart",{request,now:ctx.now()});
     if(mine!==drawing||!$("ch-out"))return;
     shown=c;asked=c.request||"";ui.store.set(STORED,asked);
     result(c);
@@ -325,7 +325,7 @@
     const box=$("charts-content"),mine=++drawing;
     if(!box)return;
     if(!ctx.state().matches.length){shown=null;box.innerHTML='<p class="dim">Confirm a match on Dashboard to chart your stats: your K/D over time, win rate by map, and more.</p>';return;}
-    const c=await ctx.engine("chart",{request:asked});
+    const c=await ctx.engine("chart",{request:asked,now:ctx.now()});
     if(mine!==drawing||!document.body.contains(box))return;
     shown=c;
     box.innerHTML=`<p class="dim">Ask for a chart in plain English. The same engine as the Windows app's Charts reads it, on this device.</p>
