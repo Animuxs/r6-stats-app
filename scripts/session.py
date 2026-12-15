@@ -189,7 +189,12 @@ class Session:
         if not self.demo and current_team():
             value, revision = store().document(self.team_token, 'planning')
             self.setdefault('team_planning_revision', revision)
-            return MatchdayWorkspace.from_dict(value)
+            try:
+                return MatchdayWorkspace.from_dict(value)
+            except ValueError:  # saved by a version of the app that keeps something this one doesn't
+                self.leave_note("matchday", "warning", "Your team's planning data can't be read by this version of "
+                                                       "the app: update it to see it. Saving here replaces it.")
+                return MatchdayWorkspace()
         key = "matchday_demo" if self.demo else "matchday_real"
         if key not in self._state:
             value = demo_workspace(self.today).to_dict() if self.demo else {}

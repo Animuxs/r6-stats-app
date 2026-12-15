@@ -143,6 +143,18 @@ class TeamHubTests(unittest.TestCase):
         self.assertFalse(mine.exception)
         self.assertEqual(self.store.document(self.token, 'planning')[0]['notes'], 'Mine')
 
+    def test_planning_another_version_saved_is_said_and_the_pages_still_open(self):
+        """A teammate's newer app may keep what this one turns down (here, an availability it doesn't know): the Match
+        day panel is on every page, so it's left empty and said, not raised."""
+        planning = {'fixtures': [], 'availability': {'Ash': 'Maybe'}, 'notes': 'Bring snacks'}
+        self.store.save_document(self.token, 'planning', planning, 0)
+        app = self.app(self.token)
+        for page in ('report.py', 'matchday.py'):
+            app.switch_page(page).run()
+            self.assertFalse(app.exception, page)
+        self.assertTrue(any("can't be read by this version" in w.value for w in app.warning))
+        self.assertEqual(self.store.document(self.token, 'planning')[0], planning)  # kept until someone saves
+
     def test_recovery_revokes_a_live_app_session(self):
         app = self.app(self.token)
         self.store.logout(self.token)
