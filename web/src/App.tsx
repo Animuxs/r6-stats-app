@@ -246,7 +246,8 @@ export default function App() {
   const [schoolSource, setSchoolSource] = useState("");
   const [schoolError, setSchoolError] = useState("");
   const [apiOnline, setApiOnline] = useState(false);
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");  // the season couldn't be loaded: the API is likely not running
+  const [error, setError] = useState("");  // what a parse or a save couldn't do
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [parsedMatch, setParsedMatch] = useState<NormalizedMatch | null>(null);
@@ -258,8 +259,8 @@ export default function App() {
     Promise.allSettled([api.health(), api.summary(season), api.matches(season)]).then(([health, stats, history]) => {
       if (cancelled) return;
       setApiOnline(health.status === "fulfilled");
-      if (stats.status === "fulfilled") { setSummary(stats.value); setError(""); }
-      else { setSummary(null); setError(stats.reason instanceof Error ? stats.reason.message : "API unavailable"); }
+      if (stats.status === "fulfilled") { setSummary(stats.value); setLoadError(""); }
+      else { setSummary(null); setLoadError(stats.reason instanceof Error ? stats.reason.message : "API unavailable"); }
       if (history.status === "fulfilled") setMatches(history.value.matches);
     });
     return () => { cancelled = true; };
@@ -362,7 +363,8 @@ export default function App() {
     <Suspense fallback={<div className="scene-header scene-fallback"><span>INITIALIZING TACTICAL SCENE</span></div>}><SceneHeader accent={accent} school={selectedSchool} /></Suspense>
     <div className="content-shell">
       <div className="subbar"><div className="breadcrumb"><span>COMMAND CENTER</span><i>/</i><strong>{activeModule.toUpperCase()}</strong></div><label className="season-control"><span>SEASON</span><select value={season} onChange={(event) => setSeason(event.target.value)}><option value="current">CURRENT</option>{(summary?.players.length ? [summary.season] : []).filter((item) => item !== "current").map((item) => <option key={item} value={item}>{item.toUpperCase()}</option>)}</select><ChevronDown size={13} /></label></div>
-      {error && !summary && <div className="notice notice-error"><WifiOff size={15} /><span>API unavailable: {error}. Start `uvicorn api:app --app-dir scripts --host 127.0.0.1 --port 8000`.</span></div>}
+      {loadError && !summary && <div className="notice notice-error"><WifiOff size={15} /><span>API unavailable: {loadError}. Start `uvicorn api:app --app-dir scripts --host 127.0.0.1 --port 8000`.</span></div>}
+      {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
       {notice && <div className="notice notice-success"><Check size={15} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Dismiss notice">×</button></div>}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={activeModule} className="module-transition" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
