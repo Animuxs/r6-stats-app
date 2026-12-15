@@ -327,15 +327,19 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                         for name, players in manager.tracked_teams().items()}
                     result["situations"] = {name: situation_table(s) for name, s in result["summaries"].items()}
             else:
-                from matchday_data import recent_form_html
+                from matchday_data import head_to_head, recent_form_html
                 from stats_db import match_result, nice_time
 
                 matches = db.match_list(db.me())
+                # Match day's upcoming opponents (the panel's three), each with your record against them
+                asked = args.get("opponents") if isinstance(args.get("opponents"), list) else []
+                opponents = [str(o)[:180] for o in asked[:3]]
                 result = {"summary": db.summary(), "me": db.me(), "players": list(db.players().values()),
                           "matches": matches, "teams": db.rosters(), "tracked": db.players_by_match(),
                           "form": recent_form_html(matches),  # Match day's Recent form, as the Windows app's
                           # Match History's list, newest played first, the result from your side when you played
                           "history": [{"source": r["source"], "when": nice_time(r["played_at"]),
                                        "result": match_result(r) if r["player"] else f"{r['score0']}–{r['score1']}"}
-                                      for r in matches]}
+                                      for r in matches],
+                          "records": [head_to_head(db, o) for o in opponents]}
         return json.dumps(result, ensure_ascii=False, allow_nan=False)

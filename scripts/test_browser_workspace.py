@@ -259,6 +259,21 @@ class TestRecentForm(DemoSeason, unittest.TestCase):
         self.assertIn("recentHtml=info.form", script)
         self.assertNotIn("m.score0", script)  # the score is from your side, worked out once, in Python
 
+    def test_upcoming_opponents_with_your_record_against_them(self):
+        """The panel's next opponents each come with the Windows app's head-to-head line, in the order asked."""
+        from matchday_data import head_to_head
+
+        asked = ["Metro Tech", "Somebody New", "harbor state", "x" * 400, "Pine Valley"]
+        shown = json.loads(bridge.workspace(json.dumps(self.state), "overview", json.dumps({"opponents": asked})))
+        db = self.desktop()
+        self.assertEqual(shown["records"], [head_to_head(db, name) for name in ["Metro Tech", "Somebody New",
+                                                                                 "harbor state"]])  # three at most
+        self.assertTrue(shown["records"][0].startswith("Your record: "))
+        self.assertEqual(shown["records"][1], "First meeting in your stats")
+        self.assertEqual(json.loads(bridge.workspace(json.dumps(self.state)))["records"], [])  # only when asked
+        self.assertEqual(json.loads(bridge.workspace(json.dumps(self.state), "overview",
+                                                     json.dumps({"opponents": "Metro Tech"})))["records"], [])
+
 
 class TestCharts(DemoSeason, unittest.TestCase):
     """The page's Charts: a request in plain English read and worked out by the Windows app's chart engine."""
