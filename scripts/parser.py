@@ -635,15 +635,18 @@ class _Member:
 def extract_zip_recs(zf: zipfile.ZipFile, dest_dir: Path, scanner: ReplayScanner | None = None) -> list[str]:
     """Extract only the replays that pass `scanner`, keeping each one's parent folder
     name so a zip holding several match folders doesn't mix their R01, R02, ... up.
-    A replay that can't be unpacked is skipped, with the reason."""
+    A replay that can't be unpacked is skipped, with the reason. A name already unpacked (the same round in a copy of
+    its match folder) keeps the first copy, which group_by_match would keep only once anyway."""
     scanner = scanner or ReplayScanner()
     members = [m for m in zf.infolist() if not m.is_dir()]
     with _batch_checks():
         scanner.check_batch(len(members), sum(m.file_size for m in members))
-    paths = []
+    paths: set[str] = set()
     for member in members:
         src = PurePosixPath(member.filename.replace("\\", "/"))
         dest = dest_dir / _plain_name(src.parent.name, "match") / _plain_name(src.name, "round.rec")
+        if str(dest) in paths:  # a set, as a zip can hold thousands
+            continue
         try:
             if not scanner.check(member.filename, member.file_size, lambda m=member: _Member(zf, m)):
                 continue
@@ -654,7 +657,7 @@ def extract_zip_recs(zf: zipfile.ZipFile, dest_dir: Path, scanner: ReplayScanner
             dest.unlink(missing_ok=True)
             scanner.skip(member.filename, "couldn't be unpacked: the zip is damaged or has a password")
             continue
-        paths.append(str(dest))
+        paths.add(str(dest))
     return sorted(paths)
 
 

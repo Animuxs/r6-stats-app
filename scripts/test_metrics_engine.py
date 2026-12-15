@@ -417,6 +417,20 @@ class TestReplayFiles(unittest.TestCase):
                 self.assertEqual(scanner.summary(), "Skipped 1 file(s): Match-A-R02.rec (couldn't be unpacked: the zip "
                                                     "is damaged or has a password).")
 
+    def test_a_damaged_copy_of_a_round_already_unpacked_leaves_that_round_be(self):
+        """A copy of the match folder inside another one gives the round's name twice: the copy unpacked first is kept,
+        so a damaged second copy can't overwrite or remove it."""
+        good = self.zip_bytes({"Copy/Match-A/Match-A-R01.rec": REC, "Match-A/Match-A-R01.rec": REC})
+        second = good.index(b"PK\x03\x04", 1)
+        damaged = bytearray(good)
+        damaged[second + 30 + len("Match-A/Match-A-R01.rec") + 100] ^= 0xFF  # its data, after the replay signature
+        with tempfile.TemporaryDirectory() as td:
+            scanner = ReplayScanner()
+            recs = save_uploads([self.upload("m.zip", bytes(damaged))], Path(td), scanner)
+            self.assertEqual(recs, [str(Path(td) / "m" / "Match-A" / "Match-A-R01.rec")])
+            self.assertEqual(Path(recs[0]).read_bytes(), REC)
+            self.assertEqual(scanner.skipped, [])
+
     def test_a_zip_of_a_version_python_cant_read_is_said_to_be_invalid(self):
         data = bytearray(self.zip_bytes({"Match-A/Match-A-R01.rec": REC}))
         data[data.index(b"PK\x01\x02") + 6] = 99  # "needs zip 9.9 to unpack"
