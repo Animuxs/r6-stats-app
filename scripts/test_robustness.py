@@ -11,6 +11,7 @@ Run from the repo root:  python -m unittest discover -s scripts"""
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
 import random
@@ -445,6 +446,23 @@ JUNK = [None, 0, -1, 1.5, True, "", "text", "#zzz", [], [1, 2], {}, {"name": Non
         {"source": "liquipedia", "id": None, "name": ["no"], "tier": {}, "season": 12, "url": "javascript:x"}]
 
 
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def png(width: int, height: int) -> bytes:
+    """A PNG's header, saying how big it is, and no picture."""
+    return (b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + png_chunk(b"IDAT", zlib.compress(b"\x00" * 10)) + png_chunk(b"IEND", b""))
+
+
+def broken_png() -> bytes:
+    """An 8x8 PNG whose picture runs into a chunk that isn't one: Pillow raises SyntaxError for it, not OSError."""
+    pixels = zlib.compress(b"".join(b"\x00" + bytes(range(24)) for _ in range(8)))
+    return (b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0))
+            + png_chunk(b"IDAT", pixels[:len(pixels) // 2]) + b"\x00\x00\x00\x04\x01\x02\x03\x04")
+
+
 class TestDamagedSettingsAndFiles(unittest.TestCase):
     """Whatever's in a settings file, a downloaded catalog or a backup, the app either uses a clean
     version of it or says it can't, with the error it shows."""
@@ -472,17 +490,20 @@ class TestDamagedSettingsAndFiles(unittest.TestCase):
         self.assertEqual(set(branding.load_theme(folder / "missing.json")), set(branding.DEFAULT_THEME))
 
     def test_a_logo_that_isnt_an_image(self):
-        """Team Theme shows a ValueError or OSError as "Could not save theme: ..."; nothing else."""
-        def png(width: int, height: int) -> bytes:  # a PNG's header, saying how big it is, and no picture
-            def chunk(kind: bytes, data: bytes) -> bytes:
-                return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-            return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-                    + chunk(b"IDAT", zlib.compress(b"\x00" * 10)) + chunk(b"IEND", b""))
+        """Team Theme shows a ValueError as "Could not save theme: ...", saying what to use instead; nothing else."""
         for raw in (b"", b"not an image", b"\x89PNG\r\n\x1a\n" + b"\x00" * 10, b"GIF89a", b"<svg onload=alert(1)>",
-                    b"\xff" * 3_000_000, png(64, 64), png(5000, 10), png(30_000, 30_000)):
+                    b"\xff" * 3_000_000, png(64, 64), png(5000, 10), png(30_000, 30_000), broken_png()):
             with self.subTest(raw=raw[:12], size=len(raw)):
-                with self.assertRaises((ValueError, OSError)):
+                with self.assertRaises(ValueError):
                     branding.uploaded_logo(raw)
+
+    def test_a_saved_logo_that_isnt_an_image_is_left_out(self):
+        """A teammate's shared theme or a damaged settings file: the theme is still used, without the logo (each page
+        reads it, so anything else Pillow raises would break every page)."""
+        for raw in (broken_png(), png(30_000, 30_000)):
+            with self.subTest(size=len(raw)):
+                theme = branding.clean_theme({"name": "Ours", "logo": "data:image/png;base64," + base64.b64encode(raw).decode()})
+                self.assertEqual((theme["name"], theme["logo"]), ("Ours", ""))
 
     def test_school_catalogs(self):
         for junk in [*JUNK, {"schools": []}, {"schools": [None]}, {"schools": [{"name": ""}]},
