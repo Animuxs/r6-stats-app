@@ -24,8 +24,10 @@ import question_reports as qr
 import season_stats
 from ask_engine import Vocab
 from assistant import Conversation, answer_anything, starters
+from assistant_ui import as_message
 from stats_db import StatsDB
 from tab import PAGES
+from ui import md
 
 APP = str(Path(__file__).with_name("app.py"))
 NOW = datetime(2026, 10, 17, 12, 0)
@@ -242,6 +244,58 @@ class TestMoreAnswers(unittest.TestCase):
 
     def test_a_ranking_where_nobody_has_any(self):
         self.assertEqual(self.text("who has the most aces"), "Nobody has any aces yet.")
+
+
+class TestRepliesAreMarkdown(unittest.TestCase):
+    """A reply's text is Markdown, drawn as it is: its bold shows as bold, while the names in it and the Ask
+    engine's words show as written ("_Kanto_" isn't an italic Kanto)."""
+
+    NAME = "_Kanto_"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.db = StatsDB(":memory:")
+        roster = [cls.NAME if n == "Kanto" else n for n in demo_season.ROSTER]
+        with cls.db.adding_many():
+            for folder, match in demo_season.season().items():
+                match = json.loads(json.dumps(match).replace('"Kanto"', json.dumps(cls.NAME)))
+                cls.db.import_match(folder, match, files=len(match["rounds"]), players=roster)
+        cls.db.save_roster(demo_season.TEAM, roster)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def answer(self, question: str):
+        return answer_anything(question, self.db, now=NOW)
+
+    def test_names_are_escaped_and_bold_is_not(self):
+        for question in ("who do I win most with", "who should I bench", "what should our lineup be",
+                         "who has improved the most", "analyze _Kanto_", "analyze my team", "How is _Kanto_ doing?",
+                         "_Kanto_'s win streak", "who has the most kills in a round", "who is on my team"):
+            with self.subTest(question=question):
+                text = self.answer(question).text
+                self.assertNotIn(self.NAME, text.replace(md(self.NAME), ""))  # every mention escaped
+                self.assertNotIn("\\*", text)  # an escaped asterisk: bold that would show its stars
+
+    def test_the_name_is_in_the_reply(self):
+        self.assertIn(md(self.NAME), self.answer("How is _Kanto_ doing?").text)
+        self.assertIn(f"**{md(self.NAME)}**", self.answer("analyze my team").text + self.answer("who do I win most with").text)
+
+    def test_the_reply_is_drawn_as_it_is(self):
+        def draw(message):
+            from assistant_ui import show_reply
+            show_reply(message)
+
+        reply = self.answer("who do I win most with")
+        at = AppTest.from_function(draw, args=(as_message(reply),)).run()
+        self.assertEqual(at.markdown[0].value, reply.text)
+        self.assertTrue(reply.text.startswith("You win most with **"))
+
+    def test_a_report_summary_shows_names_as_written(self):
+        summary = self.answer("How is _Kanto_ doing?").summary()
+        self.assertIn("Kanto", summary)
+        self.assertNotIn("\\", summary)
 
 
 class TestEverydayQuestions(unittest.TestCase):

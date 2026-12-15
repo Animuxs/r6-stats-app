@@ -100,7 +100,7 @@ class AskTab(Tab):
             asked = st.form_submit_button("Ask", type="primary")
         columns = st.columns(4)
         for i, example in enumerate(suggestions(vocab, db)):
-            columns[i % 4].button(example, key=f"example_{i}", on_click=_set_question, args=(example,),
+            columns[i % 4].button(md(example), key=f"example_{i}", on_click=_set_question, args=(example,),
                                   width="stretch")
         return question, asked
 
@@ -127,7 +127,7 @@ class AskTab(Tab):
         if follow_ups := reply.next_questions():
             columns = st.columns(min(3, len(follow_ups)))
             for i, follow in enumerate(follow_ups[:3]):
-                columns[i].button(follow, key=f"ask_next_{i}", on_click=_set_question, args=(follow,),
+                columns[i].button(md(follow), key=f"ask_next_{i}", on_click=_set_question, args=(follow,),
                                   icon=":material/subdirectory_arrow_right:", width="stretch")
         understood = reply.answer.understood if reply.answer else ""
         report_box(self.session, "ask_report", question=reply.question, answer=reply.summary(),

@@ -19,6 +19,7 @@ import streamlit as st
 from ask_engine import named_team, rate
 from session import Session
 from stats_db import EVENT, MATCH_TYPES, STAGES, BadNote, StatsDB, nice_day, nice_time
+from ui import md
 
 NIGHT = timedelta(hours=5)  # a match that starts before 5 AM is part of the evening before
 # pick()'s rows of buttons: (label, the rows' column, the order of its values, the button for a row without one)
@@ -95,7 +96,7 @@ def pick(rows: list[dict[str, Any]], key: str, maps: bool = False) -> tuple[list
         box = f"{key}_{name}s"
         if session.get(box) not in options:  # its last match changed since
             session.set(box, None)
-        if picked := st.pills(label, options, key=box):
+        if picked := st.pills(label, options, format_func=md, key=box):
             picks.append(picked)
             rows = [r for r in rows if (r[name] or none) == picked or
                     (name == "stage" and (r[name] or "").startswith(picked + ": "))]

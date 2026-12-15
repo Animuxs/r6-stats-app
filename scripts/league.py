@@ -307,7 +307,7 @@ def find_a_team() -> None:
     st.caption(f"{len(found)} team{'s' if len(found) != 1 else ''}" + (", the first 8 shown" if len(found) > 8 else ""))
     for team in found[:8]:
         st.markdown(team_card(team), unsafe_allow_html=True)
-        with st.expander(f"{team['name']}'s roster ({sum(p['player'] for p in team['players'])} players)"):
+        with st.expander(f"{md(team['name'])}'s roster ({sum(p['player'] for p in team['players'])} players)"):
             st.markdown(roster_html(team) or "No players listed yet.", unsafe_allow_html=True)
             st.button("This is my team", key=f"choose:{rosters.team_key(team)}", on_click=_choose, args=(team,))
 

@@ -26,6 +26,7 @@ import app_info
 import parser as replay_parser
 import season_stats
 from tab import PAGES
+from ui import md
 
 SCRIPTS = Path(__file__).parent
 APP = str(SCRIPTS / "app.py")
@@ -489,6 +490,45 @@ class TestPlayersTab(unittest.TestCase):
         self.assertFalse(problems(at))
         self.assertEqual(at.selectbox(key="players_second").index, 0)  # Nobody
         self.assertFalse(any(m.label == "Matches as teammates" for m in at.metric))
+
+
+def _markdown_names(state, folder: Path) -> None:
+    """Three matches where a teammate's gamertag has Markdown's characters in it, and a team of them."""
+    import json
+
+    from sample_data import SAMPLE_MATCH, TEAM0
+    from stats_db import StatsDB
+
+    with StatsDB() as db:
+        for i in range(3):
+            match = json.loads(json.dumps(SAMPLE_MATCH).replace('"Kanto"', json.dumps(TestNamesShowAsWritten.NAME)))
+            match.update(match_id=f"names-{i}", played_at=f"2026-09-2{i} 20:00:00", recording_player="Fabian")
+            db.import_match(f"Match-2026-09-2{i}_20-00-00-1", match, files=1)
+        db.save_roster("Squad", [TestNamesShowAsWritten.NAME if n == "Kanto" else n for n in TEAM0])
+
+
+class TestNamesShowAsWritten(unittest.TestCase):
+    """A gamertag shows as written wherever it's a button, link, picker or section label, which Streamlit
+    reads as Markdown: "_Kan_to_" mustn't come out as an italic "Kan" and "to"."""
+
+    NAME = "_Kan_to_"
+
+    def labels(self, at: AppTest) -> list[str]:
+        return [w.label for kind in ("button", "selectbox", "expander", "toggle", "checkbox") for w in getattr(at, kind)] \
+            + [link.proto.label for link in at.get("page_link")]
+
+    def test_labels_escape_the_name(self):
+        at = Situation("names with Markdown in them", env={"R6_DESKTOP": "1"}, prepare=_markdown_names).start(self)
+        escaped = md(self.NAME)
+        for page, picker in (("players.py", "players_first"), ("matchday.py", None), ("ask.py", None)):
+            at.switch_page(page).run()
+            if picker:
+                at.selectbox(key=picker).select(self.NAME.casefold()).run()
+            self.assertFalse(problems(at), page)
+            labels = self.labels(at)
+            self.assertFalse([label for label in labels if self.NAME in label], page)
+            if page != "ask.py":  # Ask's suggestions name whichever teammate you play with most
+                self.assertTrue(any(escaped in label for label in labels), page)
 
 
 if __name__ == "__main__":

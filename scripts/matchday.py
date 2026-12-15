@@ -67,7 +67,7 @@ class MatchdayTab(Tab):
         st.subheader("Roster availability & preparation")
         with st.form("matchday_notes"):
             roster = list(dict.fromkeys(p for players in teams.values() for p in players))
-            selections = {p: st.selectbox(p, AVAILABILITY, index=AVAILABILITY.index(workspace.availability.get(p, "Unconfirmed")),
+            selections = {p: st.selectbox(md(p), AVAILABILITY, index=AVAILABILITY.index(workspace.availability.get(p, "Unconfirmed")),
                                          key=f"availability:{p}") for p in roster}
             notes = st.text_area("Preparation notes", value=workspace.notes, max_chars=10000)
             save = st.form_submit_button("Save availability and notes", type="primary")

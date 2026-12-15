@@ -641,7 +641,7 @@ class ChartsTab(Tab):
         st.subheader("Kept charts")
         for i, (title, _) in enumerate(kept):
             left, right = st.columns([8, 1], vertical_alignment="center")
-            left.button(title, key=f"chart_saved_{i}", on_click=_restore, args=(i,), icon=":material/insights:",
+            left.button(md(title), key=f"chart_saved_{i}", on_click=_restore, args=(i,), icon=":material/insights:",
                         width="stretch")
             right.button("", key=f"chart_forget_{i}", on_click=_forget, args=(i,), icon=":material/delete:",
                          help="Forget it")

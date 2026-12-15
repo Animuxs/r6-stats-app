@@ -167,7 +167,7 @@ def as_message(reply: Reply) -> dict[str, Any]:
             "columns": columns, "rows": rows[:12], "more_rows": max(0, len(rows) - 12), "formats": formats,
             "links": reply.links, "suggestions": reply.next_questions(), "question": reply.question,
             "resolved": reply.resolved, "understood": answer.understood if answer else "",
-            "notes": list(answer.notes) if answer else [], "plain": reply.kind == "stats",
+            "notes": list(answer.notes) if answer else [],
             "chart": asdict(reply.chart) if reply.chart else None, "task": reply.task}
 
 
@@ -183,7 +183,7 @@ def show_reply(message: dict[str, Any]) -> None:
     """A reply's text, notes and table (the chat's and the Ask page's own replies alike)."""
     if message.get("understood") and message.get("kind") == "stats":
         st.caption(f"🔎 {md(message['understood'])}")
-    text = md(message["text"]) if message.get("plain") else message["text"]
+    text = message["text"]  # Markdown, with names and the Ask engine's words escaped by the assistant
     if message.get("answered", True) or message.get("kind") != "fallback":
         st.markdown(text)
     else:
@@ -402,4 +402,4 @@ def _message(session: Session, i: int, message: dict[str, Any], page: str | None
                        label="Not what I asked")
         if last and message.get("suggestions"):
             for j, follow in enumerate(message["suggestions"][:3]):
-                st.button(follow, key=f"assistant_next_{i}_{j}", on_click=_ask, args=(follow,), type="secondary")
+                st.button(md(follow), key=f"assistant_next_{i}_{j}", on_click=_ask, args=(follow,), type="secondary")
