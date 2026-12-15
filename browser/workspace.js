@@ -214,12 +214,16 @@
         : `<div class="${a.answered ? "reply" : "notice reply"}">${window.R6Markdown.html(a.text)}</div>`;
       const buttons = [...(a.open ? [`<button class="btn small" data-open="${esc(a.open)}">Open it on the Dashboard</button>`] : []),
         ...(a.chart ? [`<button class="btn small" data-chart>Change it on Charts</button>`] : []),
-        ...a.links.map(([tab, label]) => `<button class="btn small" data-tab="${esc(tab)}">${esc(label)}</button>`)];
+        ...a.links.map(([tab, label], i) => `<button class="btn small" data-tab="${esc(tab)}" data-link="${i}">${esc(label)}</button>`)];
       $("answer").innerHTML = `${words}${a.rows.length ? `${table(a.rows, a.columns, a.formats)}<div class="exports"><button class="btn small" id="answer-csv">Download CSV</button></div>` : ""}${buttons.length ? `<div class="exports">${buttons.join("")}</div>` : ""}${a.suggestions.length ? `<p class="dim">Ask next</p><div class="exports">${a.suggestions.map(q=>`<button class="btn small" data-next="${esc(q)}">${esc(q)}</button>`).join("")}</div>` : ""}<details class="ask-report"><summary>${a.answered ? "Not what I asked? Report it" : "Report to developers"}</summary><form id="report-form"><label>What did you expect? (optional)<textarea id="report-comment" maxlength="500"></textarea></label><button class="btn small">Open GitHub's report page</button></form><p class="dim">It opens GitHub's new-issue page with your question filled in, in a new tab. You can edit it before you send it, and it's public. Your stats aren't included, and nothing is sent unless you press GitHub's own button.</p></details>`;
       if (a.rows.length) $("answer-csv").onclick = () => download("r6-answer.csv", csv(a.rows), "text/csv");
       const box = $("answer");
       box.querySelectorAll("[data-next]").forEach(b => b.onclick = () => ask(b.dataset.next));
-      box.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => ui.showTab(b.dataset.tab));
+      box.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
+        const pick = a.links[Number(b.dataset.link)]?.[2];  // Players, on the player or two the answer was about
+        if (pick) document.dispatchEvent(new CustomEvent("r6players", {detail: pick}));
+        ui.showTab(b.dataset.tab);
+      });
       box.querySelector("[data-chart]")?.addEventListener("click", () => { document.dispatchEvent(new CustomEvent("r6chart", {detail: question})); ui.showTab("charts"); });
       $("report-form").onsubmit = e => { e.preventDefault(); safely(async () => {
         const {url} = JSON.parse((await ui.bridge()).question_report(JSON.stringify({question, answer: a.summary, understood: said?.understood || "",

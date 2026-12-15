@@ -49,5 +49,7 @@
   }
   document.addEventListener("r6workspace",()=>{if(!$("players").hidden)safely(page);});
   document.addEventListener("r6tab",e=>{if(e.detail==="players")safely(page);});
+  // a player or two Ask's answer was about ("See them side by side on Players"), before the tab shows them
+  document.addEventListener("r6players",e=>{const {player="",vs=""}=e.detail||{};picked={player:String(player),vs:String(vs)};});
   if(ui.store.get("r6web.tab","report")==="players")safely(page);
 })();

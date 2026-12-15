@@ -222,6 +222,14 @@ _NOT_HERE = ("That's one for the Windows app: this page can't do it yet. Everyth
              "it answers here too.", None)
 
 
+def _link(link: tuple) -> list:
+    """An assistant's link, (page, label[, query parameters]), as [tab, label], and for Players the player or two
+    it opens on: [tab, label, {"player": key, "vs": key}], as the Windows app's link does."""
+    params = link[2] if len(link) > 2 and isinstance(link[2], dict) else {}
+    pick = {k: v for k, v in params.items() if k in ("player", "vs") and isinstance(v, str)}
+    return [_TABS[link[0]], link[1], *([pick] if pick and link[0] == "players" else [])]
+
+
 def _assistant(db, planned, args: dict) -> dict:
     """Ask, as the Windows app's Ask page: the assistant's answer (assistant.answer_anything), with the viewer's
     clock and Match day's fixtures. Its links become this page's tabs. Of its tasks, the page opens a tab or a match
@@ -235,12 +243,12 @@ def _assistant(db, planned, args: dict) -> dict:
     reply = answer_anything(question, db, page="ask", now=_viewers_now(args),
                             fixtures=lambda: planned.fixtures if planned else [])
     answer = reply.answer if reply.kind == "stats" and reply.answer is not None else None
-    links = [(_TABS[link[0]], link[1]) for link in reply.links  # a chart has its own button: Change it on Charts
+    links = [_link(link) for link in reply.links  # a chart has its own button: Change it on Charts
              if link[0] in _TABS and not (link[0] == "charts" and reply.chart is not None)]
     task, text, opens = reply.task or {}, reply.text, None
     if task.get("do") == "go":
         if task.get("page") in _TABS:
-            links.insert(0, (_TABS[task["page"]], task.get("label") or "Open it"))
+            links.insert(0, [_TABS[task["page"]], task.get("label") or "Open it"])
         else:
             text += "\n\nThat page is the Windows app's: this one doesn't have it."
     elif task.get("do") == "open_match":
@@ -254,7 +262,8 @@ def _assistant(db, planned, args: dict) -> dict:
                                                    "headline": answer.headline, "notes": list(answer.notes),
                                                    "chart": answer.chart},
             "columns": columns, "rows": rows, "formats": formats, "chart": reply.chart is not None,
-            "links": list(dict.fromkeys((tab, label) for tab, label in links if tab != "ask")),
+            "links": [link for i, link in enumerate(links) if link[0] != "ask"
+                      and (link[0], link[1]) not in {(l[0], l[1]) for l in links[:i]}],  # each once, in order
             "suggestions": reply.next_questions()[:3], "open": opens,
             "summary": reply.summary()}
 

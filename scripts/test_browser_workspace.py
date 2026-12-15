@@ -392,10 +392,13 @@ class TestAssistant(DemoSeason, unittest.TestCase):
         for question in ["Analyze my stats", "take me to team analytics", "compare me and Sens", "make the text bigger",
                          "open the heatmaps", "How do I add my matches?", "My K/D over time chart"]:
             with self.subTest(question):
-                for tab, label in self.ask(question)["links"]:
+                for tab, *_ in self.ask(question)["links"]:
                     self.assertIn(f'"{tab}"', tabs)
                     self.assertNotEqual(tab, "ask")
         self.assertEqual(self.ask("take me to team analytics")["links"][0], ["teams", "Open Team Analytics"])
+        me, other = (name.casefold() for name in demo_season.ROSTER[1:3])  # Players opens on the two compared
+        self.assertIn(["players", "See them side by side on Players", {"player": me, "vs": other}],
+                      self.ask(f"compare me and {demo_season.ROSTER[2]}")["links"])
         chart = self.ask("My K/D over time chart")
         self.assertTrue(chart["chart"])
         self.assertNotIn("charts", [tab for tab, _ in chart["links"]])  # its own button: Change it on Charts
