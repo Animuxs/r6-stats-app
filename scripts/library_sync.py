@@ -364,7 +364,8 @@ class LibrarySync:
                 done.merge(db, library, library["name"] or path.stem)
                 now_seen[path.name] = stamp
             except (OSError, BadLibrary, sqlite3.Error) as problem:  # tried again next time
-                done.problems.append(f"{path.name}: {problem}")
+                if path.name != own.name:  # this PC's own (an old key's, say) is written afresh just below
+                    done.problems.append(f"{path.name}: {problem}")
         # merged something (stamped earlier than what's here, maybe), changed since, or the file's gone: write it,
         # so this PC's file always holds all it has
         if any(done.changed.values()) or db.last_change() != self._state.get("written") or not own.is_file():

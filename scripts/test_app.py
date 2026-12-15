@@ -26,7 +26,7 @@ import necc_data
 import parser as replay_parser
 import season_stats
 import library_crypto
-from library_sync import FOLDER_NAME, LibrarySync, read
+from library_sync import FOLDER_NAME, LibrarySync, read, write
 from menu import MENU
 from sample_data import SAMPLE_MATCH
 from stats_db import StatsDB
@@ -708,6 +708,83 @@ class TestSyncPage(unittest.TestCase):
         self.assertFalse(at.exception)
         self.assertTrue(any("couldn't write to that folder: Permission denied" in e.value for e in at.error))
 
+    def joined(self) -> AppTest:
+        """The app on this PC, syncing in the laptop's folder."""
+        at = run_app()
+        at.switch_page("devices.py").run()
+        at.text_input(key="devices_typed").set_value(str(self.cloud)).run()
+        at.text_input(key="devices_pass").set_value("purple ladder rains tuesday").run()
+        at.button(key="devices_use").click().run()
+        self.assertTrue(any("encrypted with its sync passphrase" in s.value for s in at.success))
+        return at
+
+    def test_changing_the_passphrase_keeps_this_pc_syncing_and_a_new_one_types_it(self):
+        at = self.joined()
+        at.text_input(key="devices_new").set_value("short").run()
+        at.text_input(key="devices_new_again").set_value("short").run()
+        at.button(key="devices_change").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(at.error)  # too short to lock the folder with
+        at.text_input(key="devices_new").set_value("green kettle sings at noon").run()
+        at.text_input(key="devices_new_again").set_value("green kettle sings at noon").run()
+        at.button(key="devices_change").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("sync passphrase is changed" in s.value for s in at.success))
+        at.button(key="devices_now").click().run()
+        self.assertFalse(at.warning)  # still syncing here, without typing it
+        # a PC that joins now types the new one
+        other = LibrarySync(self.cloud.parent / f"{self.cloud.name}-desktop.json")
+        with self.assertRaises(library_crypto.BadLibrary):
+            other.use(self.cloud, "purple ladder rains tuesday")
+        other.use(self.cloud, "green kettle sings at noon")
+        self.assertEqual(other.needs_passphrase, "")
+
+    def test_a_folder_set_up_again_elsewhere_asks_for_its_new_passphrase(self):
+        self.joined()
+        # the folder's key file removed, and a PC new to it starts it over with a new key and passphrase
+        (self.cloud / FOLDER_NAME / library_crypto.KEY_NAME).unlink()
+        LibrarySync(self.cloud.parent / f"{self.cloud.name}-new.json").use(self.cloud, "green kettle sings at noon")
+        at = run_app()
+        at.switch_page("devices.py").run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("set up again on another PC" in w.value for w in at.warning))
+        self.assertTrue(at.button(key="devices_unlock_go").disabled)
+        at.text_input(key="devices_unlock").set_value("green kettle sings at noon").run()
+        at.button(key="devices_unlock_go").click().run()
+        self.assertFalse(at.exception)
+        # only the laptop's file, made with the folder's old key, can't be opened: never this PC's own
+        laptop_file = LibrarySync(self.cloud.parent / f"{self.cloud.name}-laptop.json").own_file().name
+        self.assertEqual([w.value.split(":")[0] for w in at.warning][1:], [laptop_file])
+        self.assertTrue(any("encrypted with its sync passphrase" in s.value for s in at.success))
+
+    def test_a_sync_that_cant_write_says_so_and_breaks_nothing(self):
+        at = self.joined()
+        with mock.patch("library_sync.LibrarySync.sync", side_effect=OSError(28, "No space left on device")):
+            at.button(key="devices_now").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("couldn't write to the sync folder: No space left on device" in w.value
+                            for w in at.warning))
+
+    def test_merging_a_library_file_by_hand(self):
+        with StatsDB(":memory:") as laptop:
+            laptop.import_match("Match-2026-09-20_19-00-00-1", SAMPLE_MATCH, players=["Kanto"])
+            made = write(laptop.library(), "laptop", passphrase="for the laptop only")
+        at = run_app()
+        at.switch_page("devices.py").run()
+        at.file_uploader(key="devices_upload").set_value(("R6 match library.r6library", made,
+                                                          "application/octet-stream")).run()
+        at.text_input(key="devices_upload_pass").set_value("not the one").run()
+        at.button(key="devices_merge").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(at.error)
+        with StatsDB(self.db) as db:
+            self.assertEqual(db.players_by_match(), {})  # nothing merged from a file it couldn't open
+        at.text_input(key="devices_upload_pass").set_value("for the laptop only").run()
+        at.button(key="devices_merge").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("Merged. 1 match added or updated" in s.value for s in at.success))
+        with StatsDB(self.db) as db:
+            self.assertEqual(db.players_by_match(), {"demo-match-0001": ["Kanto"]})
 
 def table_index(at: AppTest) -> list[str]:
     """The first plain table's row names."""
