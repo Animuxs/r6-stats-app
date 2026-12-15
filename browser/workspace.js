@@ -225,11 +225,17 @@
         ui.showTab(b.dataset.tab);
       });
       box.querySelector("[data-chart]")?.addEventListener("click", () => { document.dispatchEvent(new CustomEvent("r6chart", {detail: question})); ui.showTab("charts"); });
-      $("report-form").onsubmit = e => { e.preventDefault(); safely(async () => {
-        const {url} = JSON.parse((await ui.bridge()).question_report(JSON.stringify({question, answer: a.summary, understood: said?.understood || "",
-          comment: $("report-comment").value, version: R6.version, repo: R6.githubRepo})));
-        window.open(url, "_blank", "noopener");
-      }); };
+      // Python is loaded (it just answered), so the report's page opens in the click itself: a browser blocks a tab
+      // opened after waiting on something.
+      const bridge = await ui.bridge();
+      $("report-form").onsubmit = e => {
+        e.preventDefault();
+        try {
+          const {url} = JSON.parse(bridge.question_report(JSON.stringify({question, answer: a.summary, understood: said?.understood || "",
+            comment: $("report-comment").value, version: R6.version, repo: R6.githubRepo})));
+          window.open(url, "_blank", "noopener");
+        } catch (error) { notify(ui.problem(error), true); }
+      };
       box.querySelector("[data-open]")?.addEventListener("click", () => {
         const entry = state().matches.find(m => m.key === a.open);
         if (entry) openSaved(entry); else notify("That match isn't in your stats any more.", true);
