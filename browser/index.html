@@ -488,7 +488,7 @@ body.matchday-off #matchday-panel {display:none;}
     showMessage("");
     try {
       found = await collect(entries);
-    } catch (e) { showMessage(e.message, true); return; }
+    } catch (e) { showMessage(problem(e), true); return; }
     const keys = Object.keys(found);
     if (keys.length === 1) { openMatch(keys[0]); return; }
     $("match-select").innerHTML = keys.map((k) => `<option value="${esc(k)}">${esc(matchLabel(k, found[k]))}</option>`).join("");
@@ -531,7 +531,7 @@ body.matchday-off #matchday-panel {display:none;}
     } catch (e) {
       const doing = Object.keys(steps).find((s) => steps[s].classList.contains("doing"));
       if (doing) step(doing, "fail");
-      showMessage(e.message || String(e), true);
+      showMessage(problem(e), true);
     } finally {
       setBusy(false);
     }
@@ -548,6 +548,15 @@ body.matchday-off #matchday-panel {display:none;}
     const label = [matchWhen(key), match.map, a && b ? `${a} ${x}–${y} ${b}` : ""].filter(Boolean).join(" · ");
     document.dispatchEvent(new CustomEvent("r6replay", { detail: { key, label, rounds } }));
     $("replay-link").hidden = false;
+  }
+  // What went wrong, in words for the person. Python's errors (Pyodide's PythonError) carry the whole traceback: only a
+  // ValueError's last line is written for people (the bridge's checks of what it's given), so the rest say what to do,
+  // and the traceback goes to the console for whoever reports it.
+  function problem(error, otherwise = "Something in this data couldn't be read. If it keeps happening, report it with the file you used.") {
+    if (error?.name !== "PythonError") return error?.message || String(error);
+    console.warn(error.message);
+    const line = String(error.message).trim().split("\n").pop();
+    return line.startsWith("ValueError: ") ? line.slice(12) : otherwise;
   }
   function showMessage(text, error = false) {
     const el = $("message");
@@ -793,7 +802,7 @@ body.matchday-off #matchday-panel {display:none;}
   $("attribution").innerHTML = `${esc(R6.attribution)} <a href="https://liquipedia.net/rainbowsix/Liquipedia:Copyrights" target="_blank" rel="noopener">License</a>. Your pick is saved in this browser only.`;
   renderChip();
   renderEvents();
-  window.R6UI = {bridge:loadPython, zones:loadZones, renderReport, showTab, current:()=>current, saveLeague:save, currentLeague:()=>saved, store, esc, sideBadge};
+  window.R6UI = {bridge:loadPython, zones:loadZones, renderReport, showTab, current:()=>current, saveLeague:save, currentLeague:()=>saved, store, esc, sideBadge, problem};
 })();
 </script>
 

@@ -20,7 +20,9 @@
     if (value.matches.length > 3000 || Object.keys(value.teams).length > 500) throw Error("This workspace is too large.");
     for (const m of value.matches) {
       if (typeof m.key !== "string" || !m.data || !Array.isArray(m.data.players) || !Array.isArray(m.data.rounds)
-          || !Array.isArray(m.players) || m.players.some(p => typeof p !== "string")) throw Error("A saved match is incomplete.");
+          || !Array.isArray(m.players) || m.players.some(p => typeof p !== "string")
+          || (m.seasons !== undefined && (!Array.isArray(m.seasons) || m.seasons.some(n => typeof n !== "string")))
+          || (m.season != null && typeof m.season !== "string")) throw Error("A saved match is incomplete.");
     }
     for (const [name, players] of Object.entries(value.teams))
       if (!name.trim() || !Array.isArray(players) || players.some(p => typeof p !== "string")) throw Error("A saved team is incomplete.");
@@ -67,7 +69,7 @@
         const data = await vault.encrypt(online.account, online.key, {name:online.name, workspace:shared()});
         const result = await teamRequest(online.server, "/vault", "PUT", {revision:online.revision,data}, online.token);
         online.revision=result.revision;
-      } catch(error) {online.blocked=true;notify(error.message+" Export your pending workspace before refreshing.",true);throw error;}
+      } catch(error) {online.blocked=true;notify(ui.problem(error)+" Export your pending workspace before refreshing.",true);throw error;}
       finally {pendingShared--;status();}
     } else if (!sample) {
       try { await write(portable()); }
@@ -134,7 +136,7 @@
     pythonQueue = run.catch(() => {}); return run;
   }
   async function safely(fn) {
-    try { await fn(); } catch (error) { notify(error.message || String(error), true); }
+    try { await fn(); } catch (error) { notify(ui.problem(error), true); }
   }
   function openSaved(entry) {
     safely(async () => {
@@ -457,13 +459,14 @@
     if(sample)throw Error("Leave the demo before importing a workspace.");
     const file=$("workspace-file").files[0];if(!file)return;if(file.size>150*1024*1024)throw Error("Choose a workspace backup under 150 MB.");
     const raw=JSON.parse(await file.text()),incoming=validate(raw);
-    JSON.parse((await ui.bridge()).workspace(JSON.stringify(incoming)));
+    try { JSON.parse((await ui.bridge()).workspace(JSON.stringify(incoming))); }  // the engine reads every match in it
+    catch (error) { throw Error(ui.problem(error, "This backup can't be restored: some of its saved matches are damaged.")); }
     if((real.matches.length||online)&&!confirm(online?"Replace the shared team workspace with this backup? Every teammate will see the replacement. Export the current workspace first if needed.":"Replace this browser's saved workspace with the backup? Export the current workspace first if you need it."))return;
     real=incoming;viewingAs="";sample=null;if(raw.theme)applyTheme(raw.theme);if(raw.league)ui.saveLeague(raw.league);await save();notify("Workspace restored.");if(pages[activeTab])await pages[activeTab]();$("workspace-file").value="";
   });
   window.R6Workspace={state,isShared:()=>!!online,isDemo:()=>!!sample,save,engine,notify,download,csv};
   applyTheme(ui.store.get("r6web.theme",defaultTheme));
-  read().then(value=>{if(value){real=validate(value);if(value.theme)applyTheme(value.theme);if(value.league)ui.saveLeague(value.league);}}).catch(e=>notify(e.message,true)).finally(()=>{
+  read().then(value=>{if(value){real=validate(value);if(value.theme)applyTheme(value.theme);if(value.league)ui.saveLeague(value.league);}}).catch(e=>notify(ui.problem(e),true)).finally(()=>{
     ready=true;status();enhanceReport(currentReport,currentMeta);
     activeTab=ui.store.get("r6web.tab","report");if(pages[activeTab])safely(pages[activeTab]);
     const remembered=ui.store.get("r6web.teamSession",null);

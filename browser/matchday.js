@@ -41,9 +41,9 @@
   async function refresh(){
     const token=++revision;recentHtml="";records=new Map();panel();
     const opponents=[...new Set(nextFixtures().map(f=>f.opponent))];
-    if(ctx.state().matches.length){try{const info=await ctx.engine("overview",{opponents});if(token===revision){recentHtml=info.form;records=new Map(opponents.map((o,i)=>[o,info.records[i]]));panel();}}catch(e){ctx.notify(e.message,true);}}
+    if(ctx.state().matches.length){try{const info=await ctx.engine("overview",{opponents});if(token===revision){recentHtml=info.form;records=new Map(opponents.map((o,i)=>[o,info.records[i]]));panel();}}catch(e){ctx.notify(ui.problem(e),true);}}
   }
-  async function safely(fn){try{await fn();}catch(e){ctx.notify(e.message||String(e),true);}}
+  async function safely(fn){try{await fn();}catch(e){ctx.notify(ui.problem(e),true);}}
   // the desktop's calendar file and team message, from the same Python (matchday_data); only a calendar needs time zones
   async function shared(zones){if(zones)await ui.zones();return JSON.parse((await ui.bridge()).matchday_files(JSON.stringify(plan()),JSON.stringify(roster()),localDay(),scouted?.vetoAdvice||""));}
   async function calendar(){

@@ -5,7 +5,7 @@
   if(!ctx)return;
   let picked={player:"",vs:""}, drawing=0;
   const XLSX="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  async function safely(fn){try{await fn();}catch(e){ctx.notify(e.message||String(e),true);}}
+  async function safely(fn){try{await fn();}catch(e){ctx.notify(ui.problem(e),true);}}
   const options=(choices,chosen)=>choices.map(([key,label])=>`<option value="${esc(key)}" ${key===chosen?"selected":""}>${esc(label)}</option>`).join("");
   function one(p){
     const s=p.sheets;

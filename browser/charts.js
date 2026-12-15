@@ -13,7 +13,7 @@
   const TIME=new Set(["match","day","week","month"]), XLSX="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   const STORED="r6web.chart", SIZE=11, LINE=2;
   let asked=ui.store.get(STORED,""), shown=null, drawing=0;
-  async function safely(fn){try{await fn();}catch(e){ctx.notify(e.message||String(e),true);}}
+  async function safely(fn){try{await fn();}catch(e){ctx.notify(ui.problem(e),true);}}
 
   // ---------------------------------------------------------------- pieces --
   const unique=list=>[...new Set(list)];

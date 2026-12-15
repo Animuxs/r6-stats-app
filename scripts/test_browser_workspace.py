@@ -117,6 +117,49 @@ class TestSharedHelpers(unittest.TestCase):
                 with self.subTest(script=script.name, helper=name):
                     self.assertIn(name, names)
 
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_what_went_wrong_reads_as_words_not_a_traceback(self):
+        """Python's errors reach the page with their whole traceback: a ValueError's own words are shown (the
+        bridge's checks write them for people), anything else what to do, never the traceback."""
+        from matchday_data import MatchdayWorkspace
+
+        try:
+            MatchdayWorkspace.from_dict({"fixtures": "x"})
+        except ValueError as exc:
+            said = str(exc)
+        page = (BROWSER / "index.html").read_text(encoding="utf-8")
+        problem = re.search(r"^  (function problem\(.*?^  \})$", page, re.M | re.S).group(1)
+        traceback = 'Traceback (most recent call last):\n  File "/home/pyodide/bridge.py", line 263, in workspace\n'
+        errors = ["new Error('Choose a workspace backup under 150 MB.')",
+                  f"{{name:'PythonError',message:{json.dumps(traceback + 'ValueError: ' + said + chr(10))}}}",
+                  f"{{name:'PythonError',message:{json.dumps(traceback + 'TypeError: unhashable type')}}}"]
+        done = subprocess.run([shutil.which("node"), "-e", f"{problem}\nconsole.warn=()=>{{}};\nconst e=[{','.join(errors)}];\n"
+                               "console.log(JSON.stringify([...e.map(x=>problem(x)), problem(e[2], 'Not restored.')]))"],
+                              capture_output=True, text=True, timeout=30, check=True)
+        plain, own, other, told = json.loads(done.stdout)
+        self.assertEqual((plain, own, told), ("Choose a workspace backup under 150 MB.", said, "Not restored."))
+        self.assertNotIn("Traceback", other)
+        self.assertIn("report it", other)
+        for script in sorted(BROWSER.glob("*.js")):  # every page shows errors this way
+            with self.subTest(script=script.name):
+                self.assertNotRegex(script.read_text(encoding="utf-8"), r"notify\((e|error)\.message")
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_backup_with_a_matchs_seasons_garbled_is_turned_away(self):
+        """A match's seasons are a list of names: a backup saying otherwise would break Season Tracker, Match day,
+        Charts and Ask once restored, so it isn't."""
+        script = (BROWSER / "workspace.js").read_text(encoding="utf-8")
+        validate = re.search(r"^  (function validate\(value\) \{.*?^  \})$", script, re.M | re.S).group(1)
+        match = {"key": "a.rec", "data": {"players": [], "rounds": []}, "players": []}
+        seasons = [{}, {"seasons": ["current", "Fall"]}, {"season": "current"}, {"season": None},
+                   {"seasons": 5}, {"seasons": [5]}, {"seasons": "current"}, {"season": {"a": 1}}, {"season": 3}]
+        backups = [{"version": 1, "teams": {}, "matches": [dict(match, **extra)]} for extra in seasons]
+        done = subprocess.run([shutil.which("node"), "-e", f"const profiles={{directory:d=>d}};\n{validate}\n"
+                               f"console.log(JSON.stringify({json.dumps(backups)}.map(b=>{{try{{validate(b);return 'ok';}}"
+                               "catch(e){return e.message;}})))"],
+                              capture_output=True, text=True, timeout=30, check=True)
+        self.assertEqual(json.loads(done.stdout), ["ok"] * 4 + ["A saved match is incomplete."] * 5)
+
     @staticmethod
     def tables(*calls: str) -> list[str]:
         """What tables.js draws for each call of table(...), as the page runs it."""
