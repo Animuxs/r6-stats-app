@@ -406,8 +406,12 @@ namespace R6MatchIntelligence
 
         private IEnumerator RefreshData()
         {
-            yield return Get(SeasonPath() + "/summary", value => _summaryJson = value);
-            yield return Get(SeasonPath() + "/matches", value => _historyJson = value);
+            // both swapped in once loaded, and emptied by a load that fails: never another season's numbers
+            string summary = "", history = "";
+            yield return Get(SeasonPath() + "/summary", value => summary = value);
+            yield return Get(SeasonPath() + "/matches", value => history = value);
+            _summaryJson = summary;
+            _historyJson = history;
             DrawPage();
         }
 
