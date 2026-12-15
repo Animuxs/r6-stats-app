@@ -202,11 +202,15 @@ class TestRules(unittest.TestCase):
         self.assertIsNone(pp.leader("kd", None, 1.0))
 
     def test_form_trend(self):
-        rows = lambda *kds: [{"K/D": k} for k in kds]  # noqa: E731
-        self.assertIsNone(pp.form_trend(rows(1, 2, 3)))
-        self.assertEqual(pp.form_trend(rows(2, 2, 1, 1)), "up")
-        self.assertEqual(pp.form_trend(rows(1, 1, 2, 2)), "down")
-        self.assertEqual(pp.form_trend(rows(1, 1, 1, 1)), "steady")
+        rows = lambda *kds: [{"K/D": k} for k in kds]  # noqa: E731  newest first
+        self.assertIsNone(pp.form_trend(rows(2, 2, 1, 1)))  # five or fewer matches: too few to say
+        self.assertIsNone(pp.form_trend(rows(2, 2, 2, 1, 1)))
+        self.assertEqual(pp.form_trend(rows(2.0, 2.1, 1.9, 1.0, 1.1, 0.9)), "up")
+        self.assertEqual(pp.form_trend(rows(1.0, 1.1, 0.9, 2.0, 2.1, 1.9)), "down")
+        self.assertEqual(pp.form_trend(rows(1, 1, 1, 1, 1, 1)), "steady")
+        # a fifth lower, which the old rule called down: within chance over five matches a side, so steady
+        self.assertEqual(pp.form_trend(rows(1.38, 0.86, 1.0, 1.6, 0.55, 1.22, 1.4, 2.0, 0.9, 1.33)), "steady")
+        self.assertEqual(pp.form_trend(rows(2.0, 2.1, 1.9, 9.9, 1.0, 1.1, 0.9)), "up")  # the odd middle one: neither
 
     def test_verdict_wording(self):
         a = pp.Profile("a", "A", {"matches": 1})
