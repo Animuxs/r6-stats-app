@@ -3,7 +3,7 @@
   "use strict";
   const ctx=window.R6Workspace, ui=window.R6UI, $=id=>document.getElementById(id), esc=ui.esc;
   if(!ctx)return;
-  let recent=[], revision=0, scouted=null, scouting=0;
+  let recentHtml="", revision=0, scouted=null, scouting=0;
   const PERCENT=new Set(["Rounds won %","Attack %","Defense %","Win %"]);
   // the scouting report's tables, by name, with what each shows (scouting.Scout.sheets)
   const SCOUT_TABLES=[["Meetings","Every meeting, newest first"],["Maps","Maps you've played them on"],["Your players","Your side against them, best EPS first"],["Their players","Their players in your stats"]];
@@ -26,15 +26,15 @@
     const p=plan(),demo=ctx.isDemo();
     const fixtures=p.fixtures.filter(f=>f.when.slice(0,10)>=localDay()).sort((a,b)=>a.when.localeCompare(b.when)).slice(0,3);
     const upcoming=fixtures.map(f=>`<article class="md-fixture"><small>${esc(f.when.slice(0,16).replace("T"," · "))} · ${esc(f.timezone)}</small><b>vs ${esc(f.opponent)}</b><small>${esc(f.team)} · ${esc(f.kind)}</small></article>`).join("")||'<p class="md-empty">No upcoming matches entered.</p>';
-    const form=recent.slice(0,5).map(m=>`<div class="md-recent"><b class="md-result">${m.won===1?"W":m.won===0?"L":"—"}</b><span>${esc(m.map||"Unknown map")}<small>${esc((m.played_at||"").slice(0,10))}</small></span><span>${m.score0}–${m.score1}</span></div>`).join("")||'<p class="md-empty">Confirm matches to see recent form.</p>';
+    const form=recentHtml||'<p class="md-empty">Confirm matches to see recent form.</p>';  // the Windows app's (matchday_data.recent_form_html)
     const people=roster().slice(0,10).map(n=>`<div class="md-person"><span>${esc(n)}</span><small>${esc(p.availability[n]||"Unconfirmed")}</small></div>`).join("")||'<p class="md-empty">Save a team to see its roster.</p>';
     $("matchday-panel").innerHTML=`<div class="matchday-panel"><section><h3>Upcoming matches</h3><p class="md-label">${demo?"Example schedule · demo only":"Manually entered schedule"}</p>${upcoming}</section><section><h3>Recent form</h3><p class="md-label">${demo?"Made-up demo results":"Confirmed matches"}</p>${form}</section><section><h3>Roster availability</h3><p class="md-label">${demo?"Sample availability":"Manual confirmations · never inferred"}</p>${people}</section><section><h3>Match prep</h3><p class="md-notes">${p.notes?esc(p.notes).replaceAll("\n","<br>"):"No preparation notes saved."}</p></section></div><button class="btn small" id="md-manage">Manage match-day workspace</button>`;
     $("md-manage").onclick=()=>ui.showTab("matchday");
     document.body.classList.toggle("matchday-off",!ui.store.get("r6web.matchdayPanel",true));
   }
   async function refresh(){
-    const token=++revision;recent=[];panel();
-    if(ctx.state().matches.length){try{const info=await ctx.engine("overview");if(token===revision){recent=info.matches;panel();}}catch(e){ctx.notify(e.message,true);}}
+    const token=++revision;recentHtml="";panel();
+    if(ctx.state().matches.length){try{const info=await ctx.engine("overview");if(token===revision){recentHtml=info.form;panel();}}catch(e){ctx.notify(e.message,true);}}
   }
   async function safely(fn){try{await fn();}catch(e){ctx.notify(e.message||String(e),true);}}
   // the desktop's calendar file and team message, from the same Python (matchday_data); only a calendar needs time zones

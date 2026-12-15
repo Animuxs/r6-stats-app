@@ -327,7 +327,10 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                         for name, players in manager.tracked_teams().items()}
                     result["situations"] = {name: situation_table(s) for name, s in result["summaries"].items()}
             else:
+                from matchday_data import recent_form_html
+
+                matches = db.match_list(db.me())
                 result = {"summary": db.summary(), "me": db.me(), "players": list(db.players().values()),
-                          "matches": db.match_list(db.me()), "teams": db.rosters(),
-                          "tracked": db.players_by_match()}
+                          "matches": matches, "teams": db.rosters(), "tracked": db.players_by_match(),
+                          "form": recent_form_html(matches)}  # Match day's Recent form, as the Windows app's
         return json.dumps(result, ensure_ascii=False, allow_nan=False)

@@ -170,6 +170,21 @@ class TestPlayers(DemoSeason, unittest.TestCase):
         self.assertNotIn("innerHTML=p.", script)  # every name goes through esc()
 
 
+class TestRecentForm(DemoSeason, unittest.TestCase):
+    """Match day's Recent form on the page is the Windows app's (matchday_data.recent_form_html)."""
+
+    def test_the_same_rows_as_the_windows_app(self):
+        from matchday_data import recent_form_html
+
+        shown = json.loads(bridge.workspace(json.dumps(self.state)))
+        db = self.desktop()
+        self.assertEqual(shown["form"], recent_form_html(db.match_list(db.me())))
+        self.assertEqual(shown["form"].count('class="md-recent"'), 5)
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        self.assertIn("recentHtml=info.form", script)
+        self.assertNotIn("m.score0", script)  # the score is from your side, worked out once, in Python
+
+
 class TestCharts(DemoSeason, unittest.TestCase):
     """The page's Charts: a request in plain English read and worked out by the Windows app's chart engine."""
 

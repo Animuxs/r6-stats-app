@@ -183,3 +183,5 @@ class TestHeadToHead(unittest.TestCase):
                                            "score0": 4, "score1": 7}], [], records=records)
         self.assertIn('<small class="md-record">Your record vs Metro Tech</small>', html)
         self.assertIn("<span>7–4</span>", html)  # won 7-4 from team 1's side, not "4–7"
+        # a win, said in words and in its colour, on the day written as everywhere else
+        self.assertIn('<b class="md-result md-win">W</b><span class="md-map">Bank<small>Oct 1', html)
