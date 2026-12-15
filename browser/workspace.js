@@ -174,8 +174,10 @@
     $("result").append(detail);
     const render = () => {
       const s = report.player_details[$("round-player").value]; if (!s) return;
-      const rounds = s.rounds.map(r => ({Round:r.round_num, Side:r.side, Operator:r.operator, Result:r.won ? "Won" : "Lost", Kills:r.kills, Deaths:r.deaths, Assists:r.assists, Highlights:r.highlights.map(h=>h[0]).join(", ")}));
-      $("player-round-results").innerHTML = `<p>EPS ${esc(s.EPS)}</p>${table(rounds)}`;
+      // the Windows app's columns: the side as a badge, the result in colour, K-D-A in one
+      const result = (won) => won === true ? '<span class="pos">Won</span>' : won === false ? '<span class="neg">Lost</span>' : "—";
+      const rows = s.rounds.map(r => `<tr><td>${esc(r.round_num)}</td><td>${ui.sideBadge(r.side)}</td><td>${esc(r.operator || "—")}</td><td>${result(r.won)}</td><td>${esc(`${r.kills}-${r.deaths}-${r.assists}`)}</td><td>${esc(r.highlights.map(h => h[0]).join(", ") || "—")}</td></tr>`).join("");
+      $("player-round-results").innerHTML = `<p>EPS ${esc(s.EPS)}</p><div class="table-wrap"><table><thead><tr>${["Round", "Side", "Operator", "Result", "K-D-A", "Highlights"].map(c => `<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
     };
     $("round-player").addEventListener("change", render); render();
   }

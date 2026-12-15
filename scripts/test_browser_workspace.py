@@ -105,6 +105,18 @@ class TestMatchday(unittest.TestCase):
         self.assertIn("zones:loadZones", (BROWSER / "index.html").read_text(encoding="utf-8"))
 
 
+class TestSharedHelpers(unittest.TestCase):
+    def test_every_helper_the_tabs_call_is_one_the_page_shares(self):
+        """A tab calling a ui.<helper> that window.R6UI leaves out breaks only when that tab draws."""
+        shared = re.search(r"window\.R6UI = \{(.*?)\};", (BROWSER / "index.html").read_text(encoding="utf-8"))
+        self.assertIsNotNone(shared, "index.html no longer shares its helpers as window.R6UI")
+        names = {entry.split(":")[0].strip() for entry in shared.group(1).split(",")}
+        for script in sorted(BROWSER.glob("*.js")):
+            for name in sorted(set(re.findall(r"\bui\.(\w+)", script.read_text(encoding="utf-8")))):
+                with self.subTest(script=script.name, helper=name):
+                    self.assertIn(name, names)
+
+
 class DemoSeason:
     """The demo season's matches in the page's workspace, and the Windows app's stats database of the same."""
 
