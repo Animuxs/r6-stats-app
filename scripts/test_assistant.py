@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from streamlit.testing.v1 import AppTest
 
+import assistant
 import assistant_knowledge as kb
 import demo_season
 import desktop_settings
@@ -163,6 +165,18 @@ class TestAnswers(unittest.TestCase):
         self.assertEqual(self.answer("thanks!").kind, "smalltalk")
         self.assertEqual(self.answer("2 + 2 * 3").text, "**8**")
         self.assertIsNone(answer_anything("__import__('os')", self.db).answer)  # nothing is evaluated
+        self.assertEqual(self.answer("2^10").text, "**1024**")
+
+    def test_arithmetic_too_big_is_turned_down_at_once(self):
+        """A power of a power of a power, a dozen characters, isn't worked out: it would take minutes."""
+        for question in ("(((10^100)^100)^100)^100", "((((99^99)^99)^99)^99)", "9^9^9^9", "10^301", "(10^200)*(10^200)"):
+            with self.subTest(question):
+                started = time.monotonic()
+                self.assertIsNone(assistant._arithmetic(question))
+                self.assertLess(time.monotonic() - started, 1)
+        self.assertEqual(assistant._arithmetic("(10^100)^2"), 1e200)
+        self.assertEqual(assistant._arithmetic("0.5^-10"), 1024)
+        self.assertIsNone(assistant._arithmetic("(-8)^0.5"))  # not a real number
 
     def test_what_it_cant_answer_is_still_answered_and_can_be_reported(self):
         for question in ("what's the weather like", "asdkjh qwe", "how many teabags do I have"):

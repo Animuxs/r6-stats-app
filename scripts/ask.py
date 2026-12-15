@@ -8,7 +8,7 @@ from __future__ import annotations
 import altair as alt
 import streamlit as st
 
-from ask_engine import Answer, Vocab, suggestions
+from ask_engine import LONGEST_QUESTION, Answer, Vocab, suggestions
 from assistant import Reply, answer_anything
 from assistant_ui import as_message, forget_report, report_box, saved_reports, task_button
 from assistant_ui import show_reply as show_message
@@ -96,6 +96,7 @@ class AskTab(Tab):
         """The question box and example questions; returns what's typed and whether Ask was clicked."""
         with st.form("ask_form", border=False):
             question = st.text_input("Your question", key="ask_question", label_visibility="collapsed",
+                                     max_chars=LONGEST_QUESTION,
                                      placeholder="e.g. How has my K/D changed over my last 10 matches?")
             asked = st.form_submit_button("Ask", type="primary")
         columns = st.columns(4)

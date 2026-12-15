@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import ast
 import difflib
+import math
 import operator as op
 import re
 from dataclasses import dataclass, field
@@ -209,6 +210,7 @@ _NAMES = {"kd": "K/D", "kpr": "kills per round", "eps": "EPS", "kost": "KOST", "
 
 _OPS = {ast.Add: op.add, ast.Sub: op.sub, ast.Mult: op.mul, ast.Div: op.truediv, ast.USub: op.neg,
         ast.Pow: op.pow, ast.Mod: op.mod}
+_LARGEST = 300  # the most digits a number worked out on the way to an answer can have (a float holds 308)
 
 
 def _arithmetic(text: str) -> float | None:
@@ -224,13 +226,20 @@ def _arithmetic(text: str) -> float | None:
         if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
             return node.value
         if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
-            right = run(node.right)
-            if isinstance(node.op, ast.Pow) and abs(right) > 100:
-                raise ValueError
-            return _OPS[type(node.op)](run(node.left), right)
+            left, right = run(node.left), run(node.right)
+            # a power too big for a float is turned down before it's worked out: whole numbers have no limit, and
+            # a power of a power of a power (a dozen characters) would keep the app busy for minutes
+            if isinstance(node.op, ast.Pow) and abs(left) > 1 and right * math.log10(abs(left)) > _LARGEST:
+                raise OverflowError
+            return bounded(_OPS[type(node.op)](left, right))
         if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
             return _OPS[type(node.op)](run(node.operand))
         raise ValueError
+
+    def bounded(value: float) -> float:  # every step within a float's range, so none can grow without end
+        if abs(value) > 10.0 ** _LARGEST:
+            raise OverflowError
+        return value
 
     try:
         value = float(run(ast.parse(expr, mode="eval")))

@@ -69,6 +69,7 @@ _WINS_M, _LOSS_M = _WON.format(v=1, unit=_M_UNIT), _WON.format(v=0, unit=_M_UNIT
 _WINS_R, _LOSS_R = _WON.format(v=1, unit=_R_UNIT), _WON.format(v=0, unit=_R_UNIT)
 _HS = "100.0 * SUM(t.headshots) / NULLIF(SUM(t.kills), 0)"
 CLUTCH_SIZES = range(1, 6)  # 1v1 to 1v5
+LONGEST_QUESTION = 500  # characters: Ask's box and the assistant's take no more
 # the clutches won (a metric each) and the clutches played that go with them: which ones (any size, or one), the
 # ending of their keys, and what one and more of them are called
 _CLUTCH_WON = {"clutches": ("> 0", "", "clutch", "clutches"),

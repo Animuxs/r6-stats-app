@@ -23,6 +23,7 @@ import streamlit as st
 from app_info import APP_VERSION, GITHUB_REPO, desktop_data_dir, is_windows_app
 import assistant_tasks
 import sources
+from ask_engine import LONGEST_QUESTION
 from assistant import Conversation, Reply, starters
 from chart_engine import Chart, ChartSpec
 from chart_view import draw
@@ -334,7 +335,7 @@ def _panel(page: str | None) -> None:
             for j, question in enumerate(offered):
                 st.button(question, key=f"assistant_start_{j}", on_click=_ask, args=(question,), width="stretch",
                           type="secondary")
-        typed = st.chat_input("Ask me anything…", key="assistant_input", max_chars=500)
+        typed = st.chat_input("Ask me anything…", key="assistant_input", max_chars=LONGEST_QUESTION)
         question = typed or session.pop(_PENDING, None)
         if question:
             chat.append({"role": "user", "text": question})
