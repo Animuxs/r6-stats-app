@@ -50,7 +50,7 @@ def load_reports(folder: Path | None) -> list[dict[str, Any]]:
             value = json.loads(line)
         except ValueError:
             continue  # a damaged line costs only itself
-        if isinstance(value, dict) and value.get("question"):
+        if isinstance(value, dict) and isinstance(value.get("question"), str) and value["question"]:
             reports.append(value)
     return reports[::-1]
 
@@ -87,12 +87,17 @@ def issue_title(report: dict[str, Any]) -> str:
     return f"Ask couldn't answer: {question[:80]}{'…' if len(question) > 80 else ''}"
 
 
+def _quoted(text: str) -> str:
+    """`text` as a Markdown quote, every line of it (an answer's table or a second line too)."""
+    return "\n".join(f"> {line}".rstrip() for line in text.splitlines())
+
+
 def issue_body(report: dict[str, Any]) -> str:
-    lines = ["**Question**", "", f"> {report['question']}", ""]
+    lines = ["**Question**", "", _quoted(report["question"]), ""]
     if report.get("comment"):
         lines += ["**What I expected**", "", report["comment"], ""]
     if report.get("answer"):
-        lines += ["**What it answered**", "", f"> {report['answer']}", ""]
+        lines += ["**What it answered**", "", _quoted(report["answer"]), ""]
     if report.get("understood"):
         lines += [f"It looked up: {report['understood']}", ""]
     where = report.get("where", "Ask") + (f" (on {report['page']})" if report.get("page") else "")

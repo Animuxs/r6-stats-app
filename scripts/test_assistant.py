@@ -631,8 +631,10 @@ class TestReports(unittest.TestCase):
     def test_a_damaged_file_loses_only_the_damaged_lines(self):
         qr.save_report(self.folder, qr.new_report("one"))
         with open(self.folder / qr.REPORTS_FILE, "a", encoding="utf-8") as file:
-            file.write("{not json\n[1, 2]\n")
+            file.write('{not json\n[1, 2]\n{"question": 5}\n{"question": ""}\n')
         self.assertEqual([r["question"] for r in qr.load_reports(self.folder)], ["one"])
+        qr.save_report(self.folder, qr.new_report("two"))  # and saving the next one goes as ever
+        self.assertEqual([r["question"] for r in qr.load_reports(self.folder)], ["two", "one"])
         self.assertEqual(qr.load_reports(self.folder / "missing"), [])
         self.assertEqual(qr.load_reports(None), [])
 
@@ -647,6 +649,12 @@ class TestReports(unittest.TestCase):
         body = query["body"][0]
         for text in ("> How many teabags do I have?", "Count them please", "Assistant (on history)", "1.6.5"):
             self.assertIn(text, body)
+
+    def test_every_line_of_an_answer_is_quoted(self):
+        report = qr.new_report("my K/D\nby map", answer="| Map | K/D |\n|---|---|\n| Bank | 1.20 |\n\nMore below.")
+        body = qr.issue_body(report)
+        self.assertIn("> my K/D\n> by map\n", body)
+        self.assertIn("> | Map | K/D |\n> |---|---|\n> | Bank | 1.20 |\n>\n> More below.\n", body)
 
     def test_long_reports_are_cut_short(self):
         report = qr.new_report("x" * 5000, comment="y" * 5000)
