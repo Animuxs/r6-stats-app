@@ -74,8 +74,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let detail = `${response.status} ${response.statusText}`;
     try {
-      const body = await response.json() as { detail?: string };
-      detail = body.detail || detail;
+      const body = await response.json() as { detail?: unknown };
+      // FastAPI says what was wrong as text, or as a list of fields for a request of the wrong shape
+      if (typeof body.detail === "string" && body.detail) detail = body.detail;
+      else if (Array.isArray(body.detail) && body.detail.length) {
+        detail = body.detail.map((item: { msg?: unknown }) => String(item?.msg ?? item)).join("; ");
+      }
     } catch {
       // Use the HTTP status when the API did not return JSON.
     }
