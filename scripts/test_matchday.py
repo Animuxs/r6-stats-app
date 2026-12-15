@@ -9,8 +9,8 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from matchday_data import (MatchdayWorkspace, calendar_file, demo_workspace, fixture_zone, head_to_head, panel_html,
-                           team_post)
+from matchday_data import (MatchdayWorkspace, calendar_file, demo_workspace, fixture_detail, fixture_zone, head_to_head,
+                           panel_html, team_post)
 from session import Session
 
 
@@ -117,6 +117,14 @@ class TestMatchday(unittest.TestCase):
         self.assertIn("&lt;Player&gt;", html)
         self.assertIn("Unconfirmed", html)
         self.assertIn("No upcoming matches entered", html)
+
+    def test_a_fixture_leaves_out_what_was_not_entered(self):
+        workspace = MatchdayWorkspace(fixtures=[{"id": "a", "opponent": "Owls", "team": "", "when": "2030-03-02T19:00:00",
+                                                 "timezone": "", "kind": "League · BO3"}])
+        html = panel_html(workspace, [], [], today=date(2030, 3, 1))
+        self.assertIn("<small>Sat, Mar 02 · 19:00</small><b>vs Owls</b><small>League · BO3</small>", html)
+        self.assertEqual(fixture_detail({"team": "Lakeside", "kind": ""}), "Lakeside")
+        self.assertEqual(fixture_detail({}), "")
 
     def test_demo_edits_never_touch_desktop_planning_file(self):
         with tempfile.TemporaryDirectory() as folder, \

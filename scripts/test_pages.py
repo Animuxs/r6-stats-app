@@ -252,6 +252,12 @@ class TestMatchdayTab(unittest.TestCase):
         self.assertEqual(len(fixtures.options), 3)
         self.assertNotIn("matchday_real", at.session_state)
 
+    def test_saved_fixtures_are_listed_soonest_first(self):
+        at = self.add_fixture(self.open(SITUATIONS[2]), "Zebra Esports")  # today's, before the demo's three
+        options = next(s for s in at.selectbox if s.label == "Saved fixture").options
+        self.assertEqual(len(options), 4)
+        self.assertTrue(options[0].endswith("· Zebra Esports"), options)
+
     def test_unreadable_planning_data_is_kept_and_reported(self):
         at = self.open(SITUATIONS[5])
         self.assertFalse(problems(at))

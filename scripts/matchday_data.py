@@ -107,6 +107,11 @@ def fixture_when(fixture: dict, zone: bool = True) -> str:
     return when + (f" · {fixture['timezone']}" if zone and fixture.get("timezone") else "")
 
 
+def fixture_detail(fixture: dict) -> str:
+    """Whose match and what kind, leaving out what wasn't entered: "Lakeside Varsity · League · BO3"."""
+    return " · ".join(part for part in (fixture.get("team"), fixture.get("kind")) if part)
+
+
 _STATUS_WORDS = {"Confirmed": "In", "Unconfirmed": "Not confirmed yet", "Unavailable": "Out"}
 
 
@@ -215,12 +220,12 @@ def panel_html(workspace: MatchdayWorkspace, recent: list[dict], roster: list[st
     label = "Example schedule · demo only" if demo else "Manually entered schedule"
     cards = []
     for fixture in workspace.upcoming(today)[:3]:
-        when = fixture_when(fixture, zone=False)
         record = (records or {}).get(fixture["opponent"].casefold())
         record_html = f'<small class="md-record">{_esc(record)}</small>' if record else ""
-        cards.append(f'<article class="md-fixture"><small>{_esc(when)} · {_esc(fixture["timezone"])}</small>'
-                     f'<b>vs {_esc(fixture["opponent"])}</b><small>{_esc(fixture["team"])} · {_esc(fixture["kind"])}</small>'
-                     f'{record_html}</article>')
+        detail = fixture_detail(fixture)
+        detail_html = f'<small>{_esc(detail)}</small>' if detail else ""
+        cards.append(f'<article class="md-fixture"><small>{_esc(fixture_when(fixture))}</small>'
+                     f'<b>vs {_esc(fixture["opponent"])}</b>{detail_html}{record_html}</article>')
     upcoming = ''.join(cards) or '<p class="md-empty">No upcoming matches entered.</p>'
     recent_html = recent_form_html(recent)
     people = ''.join(f'<div class="md-person"><span>{_esc(name)}</span><small>{_esc(workspace.availability.get(name, "Unconfirmed"))}</small></div>'

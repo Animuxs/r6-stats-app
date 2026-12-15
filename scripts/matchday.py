@@ -52,7 +52,7 @@ class MatchdayTab(Tab):
                 self.note("success", "Fixture saved.")
                 st.rerun()
         if workspace.fixtures:
-            choices = {f["id"]: f for f in workspace.fixtures}
+            choices = {f["id"]: f for f in sorted(workspace.fixtures, key=lambda f: f["when"][:19])}
             selected = st.selectbox("Saved fixture", list(choices),
                                     format_func=lambda key: f'{fixture_when(choices[key])} · {choices[key]["opponent"]}')
             row = st.container(horizontal=True)

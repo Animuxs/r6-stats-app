@@ -69,18 +69,34 @@ class TestMatchday(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_fixture_times_read_as_the_desktops(self):
-        """The panel's upcoming matches say when as the Windows app does: "Thu, Dec 17 · 19:00"."""
-        from matchday_data import fixture_when
+        """Upcoming matches say when as the Windows app does: "Thu, Dec 17 · 19:00 · Central Time", no zone if none."""
+        from matchday_data import fixture_detail, fixture_when
 
         script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
         function = re.search(r"^  (function fixtureWhen\(when\)\{.*\})$", script, re.M).group(1)
+        label = re.search(r"^  (function fixtureLabel\(f\)\{.*\})$", script, re.M).group(1)
+        fixtures = [{"when": "2026-12-17T19:00:00", "timezone": "Central Time"}, {"when": "2027-01-01T00:05:00", "timezone": ""},
+                    {"when": "2028-02-29T23:59:00"}]
         whens = ["2026-12-17T19:00:00", "2027-01-01T00:05:00", "2028-02-29T23:59:00", "2030-03-09T18:30:00",
                  "2100-12-31T07:00:00", "2000-01-03T12:00:00"]
         done = subprocess.run([shutil.which("node"), "-e", f"{function}\nconsole.log(JSON.stringify("
                                f"{json.dumps(whens)}.map(fixtureWhen)))"],
                               capture_output=True, text=True, timeout=30, check=True)
         self.assertEqual(json.loads(done.stdout), [fixture_when({"when": w}, zone=False) for w in whens])
-        self.assertIn("${esc(fixtureWhen(f.when))}", script)
+        labels = subprocess.run([shutil.which("node"), "-e", f"{function}\n{label}\nconsole.log(JSON.stringify("
+                                 f"{json.dumps(fixtures)}.map(fixtureLabel)))"],
+                                capture_output=True, text=True, timeout=30, check=True)
+        self.assertEqual(json.loads(labels.stdout), [fixture_when(f) for f in fixtures])
+        detail = re.search(r"^  (function fixtureDetail\(f\)\{.*\})$", script, re.M).group(1)
+        kinds = [{"team": "Lakeside", "kind": "League · BO3"}, {"team": "", "kind": "Practice · BO3"}, {"kind": "Tournament"},
+                 {"team": "Lakeside", "kind": ""}, {}]
+        details = subprocess.run([shutil.which("node"), "-e", f"{detail}\nconsole.log(JSON.stringify("
+                                  f"{json.dumps(kinds)}.map(fixtureDetail)))"],
+                                 capture_output=True, text=True, timeout=30, check=True)
+        self.assertEqual(json.loads(details.stdout), [fixture_detail(f) for f in kinds])
+        # both the panel and the saved-fixture list say it this way, not "2026-12-17 · 19:00"
+        self.assertEqual(script.count("${esc(fixtureLabel(f))}"), 2)
+        self.assertNotIn('replace("T"," · ")', script)
 
     def test_the_page_offers_them(self):
         script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
