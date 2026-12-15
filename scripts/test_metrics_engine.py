@@ -379,6 +379,48 @@ class TestReplayFiles(unittest.TestCase):
                 with self.assertRaisesRegex(ReplayParseError, "too much data"):
                     save_uploads([self.upload("big.zip", big)], Path(td))
 
+    def test_a_zips_names_cant_put_a_replay_anywhere_else(self):
+        """Only the folder and file names are used, made plain: no "..", and no drive, which on Windows puts "C:x.rec"
+        in drive C's current folder."""
+        names = ("../x.rec", "C:/y.rec", "C:z.rec", "a/../../w.rec", "con/aux.rec", "x.rec:stream.rec",
+                 "Match-A/Match-A-R01.rec")
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "out"
+            zp = Path(td) / "m.zip"
+            zp.write_bytes(self.zip_bytes({name: REC for name in names}))
+            recs = collect_rec_files(zp, out, ReplayScanner())
+            self.assertEqual(sorted(str(Path(p).relative_to(out).as_posix()) for p in recs),
+                             ["C_/y.rec", "Match-A/Match-A-R01.rec", "_con/_aux.rec", "match/C_z.rec", "match/w.rec",
+                              "match/x.rec", "match/x.rec_stream.rec"])
+            self.assertEqual({p for p in Path(td).rglob("*") if p.is_file()}, {zp, *map(Path, recs)})
+
+    def test_a_replay_that_cant_be_unpacked_is_skipped_and_said(self):
+        """Damaged, or packed with a password or a method Python lacks: the rest of the zip is still read."""
+        good = self.zip_bytes({"Match-A/Match-A-R01.rec": REC, "Match-A/Match-A-R02.rec": REC})
+        second = good.index(b"PK\x03\x04", 1)  # the second replay's header, then its central directory entry
+        central = good.index(b"PK\x01\x02", good.index(b"PK\x01\x02") + 1)
+        flagged = bytearray(good)
+        flagged[second + 6] |= 1  # "encrypted"
+        flagged[central + 8] |= 1
+        unpackable = bytearray(good)
+        unpackable[second + 8] = unpackable[central + 10] = 9  # Deflate64, which Python can't unpack
+        damaged = bytearray(good)
+        damaged[second + 30 + len("Match-A/Match-A-R02.rec") + 100] ^= 0xFF  # its data, after the replay signature
+        for why, data in (("password", flagged), ("method", unpackable), ("damaged", damaged)):
+            with self.subTest(why=why), tempfile.TemporaryDirectory() as td:
+                scanner = ReplayScanner()
+                recs = save_uploads([self.upload("m.zip", bytes(data))], Path(td), scanner)
+                self.assertEqual([Path(p).name for p in recs], ["Match-A-R01.rec"])
+                self.assertEqual(scanner.skipped, [("Match-A-R02.rec", "couldn't be unpacked (the zip is damaged or "
+                                                                       "has a password)")])
+                self.assertFalse((Path(td) / "m" / "Match-A" / "Match-A-R02.rec").exists())
+
+    def test_a_zip_of_a_version_python_cant_read_is_said_to_be_invalid(self):
+        data = bytearray(self.zip_bytes({"Match-A/Match-A-R01.rec": REC}))
+        data[data.index(b"PK\x01\x02") + 6] = 99  # "needs zip 9.9 to unpack"
+        with tempfile.TemporaryDirectory() as td, self.assertRaisesRegex(ReplayParseError, "not a valid zip"):
+            save_uploads([self.upload("m.zip", bytes(data))], Path(td))
+
     def test_a_single_file_that_is_not_a_replay(self):
         with tempfile.TemporaryDirectory() as td:
             fake = Path(td) / "Match-A-R01.rec"

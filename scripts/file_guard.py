@@ -74,9 +74,13 @@ class ReplayScanner:
             with open_stream() as stream:
                 problem = self.content_problem(stream)
         if problem:
-            self.skipped.append((PurePath(name.replace("\\", "/")).name, problem))
+            self.skip(name, problem)
             return False
         return True
+
+    def skip(self, name: str, reason: str) -> None:
+        """Note a file left out, and why, for summary()."""
+        self.skipped.append((PurePath(name.replace("\\", "/")).name, reason))
 
     @staticmethod
     def check_batch(count: int, total_bytes: int) -> None:
