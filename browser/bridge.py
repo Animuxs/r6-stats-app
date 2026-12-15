@@ -256,7 +256,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
     from stats_db import StatsDB
     from season_stats import StatsManager
     from ask_engine import ask, operator_table, situation_table, team_report, team_summary
-    from team_tables import player_table, season_player_table
+    from team_tables import match_rows, player_table, season_player_table
 
     state, args = json.loads(payload), json.loads(argument)
     from matchday_data import MatchdayWorkspace
@@ -295,8 +295,10 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                 answer.pop("query", None)
                 result = answer
             elif action == "team":
-                result = team_report(db, str(args.get("team", "")),
-                                     min_players=max(1, min(5, int(args.get("minimum", 3)))))
+                team, need = str(args.get("team", "")), max(1, min(5, int(args.get("minimum", 3))))
+                result = team_report(db, team, min_players=need)
+                roster = db.rosters().get(team, [])
+                result["matches"] = match_rows(db.team_matches(roster, min(need, len(roster))))  # as the Windows app lists them
                 result["table"] = player_table(result["players"])
                 result["situations"] = situation_table(result["summary"])
             elif action == "operators":

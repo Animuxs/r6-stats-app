@@ -2635,9 +2635,9 @@ def player_report(db: StatsDB, player: str, match_ids: list[str]) -> dict[str, A
 
 
 def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[str] | None = None) -> dict[str, Any]:
-    """Build a team: a saved team's matches (at least min_players of it on one side, the side with
-    the most of them), its stats as a team (team_summary), and each player's own stats from
-    playing for it, with their all-time EPS. match_ids limits it to those matches."""
+    """Build a team: over a saved team's matches (at least min_players of it on one side, the side with
+    the most of them; StatsDB.team_matches lists them), its stats as a team (team_summary), and each player's
+    own stats from playing for it, with their all-time EPS. match_ids limits it to those matches."""
     vocab = Vocab.from_db(db)
     q = Query(kind="rank", who="team", team=team, team_min=min_players, group="player")
     players = _aggregate(db, q, vocab, TEAM_PLAYER_METRICS, "player", ids=match_ids, minimums=False)
@@ -2646,14 +2646,8 @@ def team_report(db: StatsDB, team: str, min_players: int = 3, match_ids: list[st
     for r in players:
         r["name"] = vocab.players.get(r["key"], r["key"])
         r["all_time_eps"] = career.get(r["key"])
-    sql = _SQL(q, vocab, "match").only(match_ids)
-    matches = db.query(
-        "SELECT t.match_id, MAX(m.source) AS source, MAX(m.played_at) AS played_at, MAX(m.map) AS map,"
-        " MAX(m.score0) AS score0, MAX(m.score1) AS score1, MAX(t.team) AS team, MAX(t.won) AS won,"
-        f" GROUP_CONCAT(t.player, ', ') AS players FROM {sql.from_}{sql.where_sql()}"
-        " GROUP BY t.match_id ORDER BY MAX(m.played_at) DESC", sql.params)
     found = {r["key"] for r in players}
-    return {"team": team, "players": players, "matches": matches,
+    return {"team": team, "players": players,
             "summary": team_summary(db, roster, min_players, match_ids),
             "missing": [p for p in roster if db.key_of(p) not in found]}
 

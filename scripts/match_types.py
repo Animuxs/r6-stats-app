@@ -16,9 +16,10 @@ from typing import Any, Callable, Iterable
 
 import streamlit as st
 
-from ask_engine import named_team, rate
+from ask_engine import rate
 from session import Session
 from stats_db import EVENT, MATCH_TYPES, STAGES, BadNote, StatsDB, nice_day, nice_time
+from team_tables import match_rows, opponent
 from ui import md
 
 NIGHT = timedelta(hours=5)  # a match that starts before 5 AM is part of the evening before
@@ -137,12 +138,6 @@ def _day(r: dict[str, Any]) -> str:
     return f"{evening:%a}, {nice_day(f'{evening:%Y-%m-%d}')}"
 
 
-def opponent(r: dict[str, Any]) -> str:
-    """The team this one played, when it has a name of its own."""
-    other = r["team1"] if r["team"] == 0 else r["team0"]
-    return other.strip() if named_team(other) else ""
-
-
 # the ways to look at a season: what a match's row is called in each
 VIEWS: dict[str, Callable[[dict[str, Any]], str]] = {
     "Day": _day,
@@ -190,16 +185,9 @@ def season_table(db: StatsDB, rows: list[dict[str, Any]], view: str) -> list[tup
     return table
 
 
-def score(r: dict[str, Any]) -> str:
-    """A team's score in a match, its own first."""
-    return f"{r['score0']}–{r['score1']}" if r["team"] == 0 else f"{r['score1']}–{r['score0']}"
-
-
 def matches_table(rows: list[dict[str, Any]]) -> None:
     """Each of a team's matches (StatsDB.team_matches), newest first."""
-    st.dataframe([{"When": nice_time(r["played_at"]), "Map": r["map"], "Against": opponent(r), "Type": r["type"],
-                   "Stage": r["stage"], EVENT: r["event"], "Score": score(r), "Result": {1: "Win", 0: "Loss"}.get(r["won"], "Draw"),
-                   "Players": r["players"]} for r in rows], hide_index=True)
+    st.dataframe(match_rows(rows), hide_index=True)
 
 
 def season(key: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

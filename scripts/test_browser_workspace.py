@@ -426,6 +426,26 @@ class TestReport(unittest.TestCase):
             "into the same folder."])
 
 
+class TestTeamMatchRows(unittest.TestCase):
+    """A team's matches as both editions list them (team_tables.match_rows, from StatsDB.team_matches rows)."""
+
+    def row(self, **change):
+        return {"played_at": "2026-09-25 22:55:04", "map": "Bank", "team0": "Rivals", "team1": "Night Owls", "team": 1,
+                "score0": 4, "score1": 7, "won": 1, "type": "League", "stage": "Week 1", "event": "", "players": "a, b"} | change
+
+    def test_the_score_and_opponent_are_from_the_teams_side(self):
+        from stats_db import nice_time
+        from team_tables import match_rows
+
+        self.assertEqual(match_rows([self.row()]), [{
+            "When": nice_time("2026-09-25 22:55:04"), "Map": "Bank",
+            "Against": "Rivals", "Type": "League", "Stage": "Week 1", "League or tournament": "", "Score": "7–4",
+            "Result": "Win", "Players": "a, b"}])
+        lost, drew = match_rows([self.row(team=0, won=0), self.row(score1=4, won=None, team0="Team A")])
+        self.assertEqual((lost["Score"], lost["Result"], lost["Against"]), ("4–7", "Loss", "Night Owls"))
+        self.assertEqual((drew["Score"], drew["Result"], drew["Against"]), ("4–4", "Draw", ""))  # "Team A" isn't a name
+
+
 class TestBrowserWorkspace(unittest.TestCase):
     def setUp(self):
         key, match = next(iter(demo_season.season().items()))
@@ -505,6 +525,17 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertEqual(result["situations"][0]["Situation"], "Opening duel: won it")
         duels = s["first_blood"] + s["first_death"]
         self.assertEqual(result["situations"][0]["Rounds"], f"{s['first_blood']} of {duels}")
+        # its matches as the Windows app lists them: when, against whom, the score from the team's side
+        match = demo_season.season()[self.entry["key"]]
+        side = next(p["team"] for p in match["players"] if p["name"] == self.entry["players"][0])
+        own, other = match["final_score"][side], match["final_score"][1 - side]
+        self.assertEqual(len(result["matches"]), 1)
+        row = result["matches"][0]
+        self.assertEqual(list(row), ["When", "Map", "Against", "Type", "Stage", "League or tournament", "Score",
+                                     "Result", "Players"])
+        self.assertEqual(row["Score"], f"{own}–{other}")
+        self.assertEqual(row["Result"], "Win" if own > other else "Loss")
+        self.assertEqual(row["Against"], match["team_names"][1 - side])
         self.assertTrue(self.run_engine("ask", question="Top 5 players by EPS")["ok"])
         retakes = self.run_engine("ask", question="our retake %")  # a team's rounds, as on the desktop
         self.assertTrue(retakes["headline"].startswith("After the other team planted, "), retakes["headline"])
