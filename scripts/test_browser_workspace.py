@@ -116,6 +116,38 @@ class TestSharedHelpers(unittest.TestCase):
                 with self.subTest(script=script.name, helper=name):
                     self.assertIn(name, names)
 
+    @staticmethod
+    def tables(*calls: str) -> list[str]:
+        """What tables.js draws for each call of table(...), as the page runs it."""
+        script = (BROWSER / "tables.js").read_text(encoding="utf-8")
+        page = "const window={R6UI:{esc:s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}};\n"
+        done = subprocess.run([shutil.which("node"), "-e", f"{page}{script}\nconst table=window.R6Tables.table;\n"
+                               f"console.log(JSON.stringify([{','.join(calls)}]))"],
+                              capture_output=True, text=True, check=True, timeout=30)
+        return json.loads(done.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_numbers_read_as_the_ask_engine_shows_them(self):
+        """Ask's answers carry each column's kind; the page shows each as the Windows app does (ask_engine.fmt)."""
+        from ask_engine import fmt
+
+        values = {"ratio": [1, 0.6, 1.294], "pct": [66.7, 0, 100], "eps": [112, 98], "count": [3, 0],
+                  "signed": [3, -2, 0]}
+        calls = [f"table({json.dumps([{'x': v} for v in shown])},{{formats:{{x:{json.dumps(kind)}}}}})"
+                 for kind, shown in values.items()]
+        for (kind, shown), drawn in zip(values.items(), self.tables(*calls)):
+            with self.subTest(kind=kind):
+                self.assertEqual(re.findall(r"<td>(.*?)</td>", drawn), [fmt(v, kind) for v in shown])
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_without_kinds_a_table_reads_as_the_windows_apps(self):
+        rows = [{"Operator": "Ash", "Round win %": 41.7, "K/D": 1, "played_at": None},
+                {"Operator": "Thorn", "Round win %": 50, "K/D": 0.6, "played_at": "Oct 9"}]
+        drawn, empty, said = self.tables(f"table({json.dumps(rows)})", "table([])", "table([],{empty:'None yet'})")
+        self.assertEqual(re.findall(r"<td>(.*?)</td>", drawn), ["Ash", "42%", "1.00", "—", "Thorn", "50%", "0.60", "Oct 9"])
+        self.assertEqual(re.findall(r'<th scope="col">(.*?)</th>', drawn), ["Operator", "Round win %", "K/D", "Played At"])
+        self.assertEqual((empty, said), ("", "None yet"))
+
 
 class DemoSeason:
     """The demo season's matches in the page's workspace, and the Windows app's stats database of the same."""

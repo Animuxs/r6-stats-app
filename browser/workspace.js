@@ -94,12 +94,8 @@
     const columns = Object.keys(rows[0]), cell = v => '"' + String(sheetSafe(v) ?? "").replaceAll('"', '""') + '"';
     return [columns, ...rows.map(r => columns.map(c => r[c]))].map(r => r.map(cell).join(",")).join("\r\n");
   }
-  function table(rows, columns = null) {
-    if (!rows?.length) return '<p class="dim">No matches meet these selections yet.</p>';
-    columns ||= Object.keys(rows[0]);
-    const val = v => typeof v === "number" && !Number.isInteger(v) ? Number(v.toFixed(2)) : v ?? "—";
-    return `<div class="table-wrap"><table><thead><tr>${columns.map(c => `<th scope="col">${esc(c.includes("_")?c.replaceAll("_"," ").replace(/\b[a-z]/g,l=>l.toUpperCase()):c)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${columns.map(c => `<td>${esc(val(r[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-  }
+  // the page's shared tables (tables.js, which loads after this file), with this page's word for an empty one
+  const table = (rows, columns = null, formats = {}) => window.R6Tables.table(rows, {columns, formats, empty: '<p class="dim">No matches meet these selections yet.</p>'});
   // a team's own stats, as the Windows app's Team Analytics shows them: its maps and rounds, then the situations
   function teamStats(s, situations) {
     if (!s?.maps) return table([]);
@@ -204,7 +200,7 @@
     const run = () => safely(async () => {
       $("answer").textContent = "Reading your stats…";
       const a = await engine("ask", {question:$("question").value});
-      $("answer").innerHTML = `<p class="dim">${esc(a.understood)}</p><h3>${esc(a.headline)}</h3>${a.notes.map(n=>`<p>${esc(n)}</p>`).join("")}${chart(a)}${table(a.rows,a.columns)}<button class="btn small" id="answer-csv">Download CSV</button>`;
+      $("answer").innerHTML = `<p class="dim">${esc(a.understood)}</p><h3>${esc(a.headline)}</h3>${a.notes.map(n=>`<p>${esc(n)}</p>`).join("")}${chart(a)}${table(a.rows,a.columns,a.formats)}<button class="btn small" id="answer-csv">Download CSV</button>`;
       $("answer-csv").onclick = () => download("r6-answer.csv",csv(a.rows),"text/csv");
     });
     $("ask-form").onsubmit = e => {e.preventDefault();run();};
