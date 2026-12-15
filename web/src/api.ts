@@ -53,6 +53,13 @@ export interface School {
   teams: SchoolTeam[];
 }
 
+/** One match the parser found in an upload: its name, the match, and anything the parser warned about. */
+export interface ParsedReplay {
+  name: string;
+  match: NormalizedMatch;
+  warnings: string[];
+}
+
 export interface NormalizedMatch {
   map: string;
   match_id: string;
@@ -101,12 +108,12 @@ export const api = {
   parseReplays: (files: File[]) => {
     const form = new FormData();
     files.forEach((file) => form.append("files", file));
-    return request<{ matches: { name: string; match: NormalizedMatch; warnings: string[] }[]; skipped: string | null }>(
+    return request<{ matches: ParsedReplay[]; skipped: string | null }>(
       "/replays/parse", { method: "POST", body: form },
     );
   },
   parseReplayPath: (path: string) => request<{
-    matches: { name: string; match: NormalizedMatch; warnings: string[] }[];
+    matches: ParsedReplay[];
     skipped: string | null;
   }>("/replays/parse-path", {
     method: "POST",

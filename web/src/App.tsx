@@ -5,7 +5,7 @@ import {
   Database, FileUp, History, LayoutDashboard, LoaderCircle, RefreshCw,
   School as SchoolIcon, Shield, UsersRound, Wifi, WifiOff,
 } from "lucide-react";
-import { api, type MatchHistoryItem, type NormalizedMatch, type School, type SeasonSummary } from "./api";
+import { api, type MatchHistoryItem, type NormalizedMatch, type ParsedReplay, type School, type SeasonSummary } from "./api";
 import { useClientStore, type ModuleName } from "./store";
 
 const SceneHeader = lazy(() => import("./TacticalScene"));
@@ -71,9 +71,11 @@ function Overview({ summary, matches, onExport }: { summary: SeasonSummary | nul
 }
 
 function ReplayIntake({
-  match, selectedPlayers, busy, message, onFiles, onTogglePlayer, onSave,
+  parsed, shown, onShow, selectedPlayers, busy, message, onFiles, onTogglePlayer, onSave,
 }: {
-  match: NormalizedMatch | null;
+  parsed: ParsedReplay[];
+  shown: number;
+  onShow: (index: number) => void;
   selectedPlayers: string[];
   busy: boolean;
   message: string;
@@ -82,11 +84,7 @@ function ReplayIntake({
   onSave: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const grouped = new Map<number, string[]>();
-  match?.players.forEach((player) => {
-    if (!selectedPlayers.includes(player.name)) return;
-    grouped.set(player.team, [...(grouped.get(player.team) || []), player.name]);
-  });
+  const match = parsed[shown]?.match ?? null;
   return (
     <section className="surface-panel replay-intake">
       <div className="panel-heading"><div><p className="eyebrow">Replay ingest</p><h3>Analyze a match</h3></div><span className="ingest-badge"><span className="live-dot" /> SECURE SCAN</span></div>
@@ -102,6 +100,8 @@ function ReplayIntake({
       {match && <div className="parsed-match">
         <div className="parsed-title"><div><p className="eyebrow">Parsed match</p><strong>{match.map}</strong></div><span>{match.final_score?.[0] ?? 0} : {match.final_score?.[1] ?? 0}</span></div>
         <div className="parsed-meta">{match.rounds.length} ROUNDS <i /> {match.players.length} PLAYERS <i /> ID {match.match_id}</div>
+        {parsed.length > 1 && <label className="select-control"><span>Match {shown + 1} of {parsed.length}</span><select value={shown} onChange={(event) => onShow(Number(event.target.value))}>{parsed.map((item, index) => <option key={index} value={index}>{item.name}: {item.match.map}</option>)}</select><ChevronDown size={14} /></label>}
+        {parsed[shown].warnings.map((warning, index) => <div className="inline-status" key={index}>{warning}</div>)}
         <div className="inline-status">Pick the players to track from this match. Only they are saved.</div>
         <div className="roster-pick-list">{match.players.map((player) => (
           <label className="roster-pick" key={player.name}>
@@ -250,7 +250,9 @@ export default function App() {
   const [error, setError] = useState("");  // what a parse or a save couldn't do
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [parsedMatch, setParsedMatch] = useState<NormalizedMatch | null>(null);
+  const [parsed, setParsed] = useState<ParsedReplay[]>([]);  // every match the last upload held
+  const [shown, setShown] = useState(0);
+  const parsedMatch = parsed[shown]?.match ?? null;
   const [selectedPlayers, setSelectedPlayers] = useState<string[]>([]);
   const [reload, setReload] = useState(0);
 
@@ -285,15 +287,20 @@ export default function App() {
     try {
       const result = await api.parseReplays(files);
       if (!result.matches.length) throw new Error(result.skipped || "No valid Siege replay found.");
-      const nextMatch = result.matches[0].match;
-      setParsedMatch(nextMatch);
-      setSelectedPlayers([]);  // nobody until picked: someone on your team in Ranked may be a stranger
-      setNotice(result.skipped || `${result.matches.length} match group${result.matches.length === 1 ? "" : "s"} parsed.`);
+      setParsed(result.matches);
+      showMatch(0);
+      const count = result.matches.length;
+      setNotice([`${count} match${count === 1 ? "" : "es"} parsed.${count > 1 ? " Pick each one below to save it." : ""}`, result.skipped].filter(Boolean).join(" "));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Replay parse failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  function showMatch(index: number) {
+    setShown(index);
+    setSelectedPlayers([]);  // nobody until picked: someone on your team in Ranked may be a stranger
   }
 
   async function saveMatch() {
@@ -368,7 +375,7 @@ export default function App() {
       {notice && <div className="notice notice-success"><Check size={15} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Dismiss notice">×</button></div>}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={activeModule} className="module-transition" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
-          {activeModule === "Dashboard" && <><Overview summary={summary} matches={matches} onExport={() => exportJson(summary)} /><ReplayIntake match={parsedMatch} selectedPlayers={selectedPlayers} busy={busy} message={notice} onFiles={parseFiles} onTogglePlayer={togglePlayer} onSave={saveMatch} /></>}
+          {activeModule === "Dashboard" && <><Overview summary={summary} matches={matches} onExport={() => exportJson(summary)} /><ReplayIntake parsed={parsed} shown={shown} onShow={showMatch} selectedPlayers={selectedPlayers} busy={busy} message={notice} onFiles={parseFiles} onTogglePlayer={togglePlayer} onSave={saveMatch} /></>}
           {activeModule === "Match History" && <HistoryModule matches={matches} />}
           {activeModule === "Operator Analytics" && <OperatorModule match={parsedMatch} />}
           {activeModule === "Team Analytics" && <TeamModule summary={summary} />}
