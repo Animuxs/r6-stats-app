@@ -92,14 +92,12 @@ export const api = {
   summary: (season: string) => request<SeasonSummary>(`/seasons/${encodeURIComponent(season)}/summary`),
   matches: (season: string) => request<{ matches: MatchHistoryItem[] }>(`/seasons/${encodeURIComponent(season)}/matches`),
   schools: () => request<{ schools: School[]; source: string }>("/schools"),
-  importCatalog: async (file: File) => {
-    const payload = JSON.parse(await file.text()) as unknown;
-    return request<{ schools: School[]; source: string }>("/schools/catalog", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  },
+  // sent as it is: the API reads and checks it, and says what's wrong with a file that isn't a catalog
+  importCatalog: async (file: File) => request<{ schools: School[]; source: string }>("/schools/catalog", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: await file.text(),
+  }),
   parseReplays: (files: File[]) => {
     const form = new FormData();
     files.forEach((file) => form.append("files", file));
