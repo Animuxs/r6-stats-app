@@ -138,7 +138,7 @@ def normalized(match_json: str) -> str:
 def _player(db, args: dict) -> dict:
     """Players, as the Windows app's page: one player's profile, or two side by side, from the same Python
     (player_profile). A pick that isn't a player is the first one (you, once you've said who you are)."""
-    from ask_engine import METRICS, fmt
+    from ask_engine import METRICS
     from player_profile import (HEADLINE, TREND, comparison, comparison_table, form_trend, player_choices, profile,
                                 profile_sheets, shared, side_line, streak_line, verdict)
     from spreadsheet import workbook
@@ -158,10 +158,8 @@ def _player(db, args: dict) -> dict:
     if vs in keys and vs != first:
         b, both = profile(db, vs), shared(db, first, vs)
         rows = comparison(p, b)
-        (won, lost), (a_won, b_won) = both.together_record, both.against_record
-        together = [f"Matches as teammates: {len(both.together)}"] + (
-            [f"Record together: {won}-{lost}" + (f" ({fmt(both.together_win_rate, 'pct')} won)" if won + lost else "")]
-            if both.together else [])
+        a_won, b_won = both.against_record
+        together = [f"Matches as teammates: {len(both.together)}"] + ([both.together_line] if both.together else [])
         against = [f"Matches against each other: {len(both.against)}"] + (
             [f"{p.name} won {a_won}, {b.name} won {b_won}"] if both.against else [])
         result.update(vs=vs, vsName=b.name, verdict=verdict(p, b, rows), table=comparison_table(p, b, rows),

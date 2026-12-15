@@ -8,7 +8,7 @@ from __future__ import annotations
 import streamlit as st
 
 import match_types
-from ask_engine import METRICS, fmt
+from ask_engine import METRICS
 from branding import current_theme
 from player_profile import (GOAL_MATCHES, GOAL_STATS, HEADLINE, TREND, also_played, comparison, comparison_table,
                             form_trend, goal_progress, in_words, milestones, player_choices, profile, profile_sheets,
@@ -263,11 +263,9 @@ class PlayersTab(Tab):
         st.caption("✅ marks who's ahead on each stat. Fewer deaths per round is better.")
         st.subheader("Together and against")
         together, against = st.columns(2)
-        won, lost = both.together_record
         together.metric("Matches as teammates", len(both.together))
         if both.together:
-            together.caption(f"Record together: {won}-{lost}"
-                             + (f" ({fmt(both.together_win_rate, 'pct')} won)" if won + lost else ""))
+            together.caption(both.together_line)
         against.metric("Matches against each other", len(both.against))
         if both.against:
             a_won, b_won = both.against_record

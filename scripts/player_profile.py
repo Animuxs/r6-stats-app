@@ -443,6 +443,12 @@ class Shared:
     def together_win_rate(self) -> float | None:
         return rate(self.together_record[0], sum(self.together_record))
 
+    @property
+    def together_line(self) -> str:
+        """"Record together: 6–4 (60% won)", as the Players page says it in both editions."""
+        won, lost = self.together_record
+        return f"Record together: {won}–{lost}" + (f" ({fmt(self.together_win_rate, 'pct')} won)" if won + lost else "")
+
 
 def shared(db: StatsDB, a: str, b: str, match_ids: list[str] | None = None) -> Shared:
     """The matches two players were both in (of match_ids, if given), split into teammates and opponents."""

@@ -308,11 +308,11 @@ def only_matches(alias: str, match_ids: list[str] | None) -> tuple[str, list[str
 
 
 def match_result(row: dict) -> str:
-    """"Won 7-5" for a match_players row joined to its match (team, won, score0, score1): the player's own
+    """"Won 7–5" for a match_players row joined to its match (team, won, score0, score1): the player's own
     result, as every page says it, with the score from their side when there is one."""
     result = {1: "Won", 0: "Lost"}.get(row["won"], "Draw")
     mine, theirs = (row["score0"], row["score1"]) if row["team"] == 0 else (row["score1"], row["score0"])
-    return f"{result} {mine}-{theirs}" if mine is not None and theirs is not None else result
+    return f"{result} {mine}–{theirs}" if mine is not None and theirs is not None else result
 
 
 def nice_day(stamp: str | None) -> str:

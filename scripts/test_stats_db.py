@@ -771,10 +771,10 @@ class TestQueryHelpers(unittest.TestCase):
 
     def test_match_result(self):
         row = {"team": 1, "won": 1, "score0": 5, "score1": 7}
-        self.assertEqual(stats_db.match_result(row), "Won 7-5")
-        self.assertEqual(stats_db.match_result(row | {"team": 0, "won": 0}), "Lost 5-7")
+        self.assertEqual(stats_db.match_result(row), "Won 7–5")
+        self.assertEqual(stats_db.match_result(row | {"team": 0, "won": 0}), "Lost 5–7")
         self.assertEqual(stats_db.match_result(row | {"score0": None}), "Won")
-        self.assertEqual(stats_db.match_result(row | {"won": None, "score1": 5}), "Draw 5-5")
+        self.assertEqual(stats_db.match_result(row | {"won": None, "score1": 5}), "Draw 5–5")
 
 
 if __name__ == "__main__":

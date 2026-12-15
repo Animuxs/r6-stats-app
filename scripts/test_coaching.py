@@ -15,7 +15,7 @@ from stats_db import StatsDB
 
 def match(i: int, map_name: str = "Bank") -> Match:
     return Match(f"m{i:02d}", f"Match-2026-09-{i + 1:02d}_20-00-00-1", f"2026-09-{i + 1:02d} 20:00:00", map_name,
-                 "Rivals", "Won 7-3", 100.0, 10)
+                 "Rivals", "Won 7–3", 100.0, 10)
 
 
 def rounds_of(m: Match, count: int = 10, **changes) -> list[Round]:
@@ -183,14 +183,14 @@ class TestMatchTitle(unittest.TestCase):
                 **changes}
 
     def test_the_result_is_the_players_own_with_the_score_from_their_side(self):
-        self.assertEqual(Match.of(self.row()).result, "Won 7-5")
-        self.assertEqual(Match.of(self.row(team=0, won=0)).result, "Lost 5-7")
+        self.assertEqual(Match.of(self.row()).result, "Won 7–5")
+        self.assertEqual(Match.of(self.row(team=0, won=0)).result, "Lost 5–7")
 
     def test_a_match_without_its_score_still_says_who_won(self):
         """It used to be "Draw" when the replay had no score: the result comes from the player's own row, as on
         every other page."""
         self.assertEqual(Match.of(self.row(score0=None, score1=None)).result, "Won")
-        self.assertEqual(Match.of(self.row(won=None, score0=6, score1=6)).result, "Draw 6-6")
+        self.assertEqual(Match.of(self.row(won=None, score0=6, score1=6)).result, "Draw 6–6")
 
 
 if __name__ == "__main__":

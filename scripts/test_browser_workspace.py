@@ -175,7 +175,7 @@ class TestPlayers(DemoSeason, unittest.TestCase):
         self.assertEqual((shown["player"], shown["vs"], shown["vsName"]), (a.casefold(), b.casefold(), b))
         self.assertEqual(shown["table"], comparison_table(one, two, rows))
         self.assertEqual(shown["verdict"], verdict(one, two, rows))
-        self.assertEqual(shown["record"][:2], ["Matches as teammates: 12", "Record together: 6-6 (50% won)"])
+        self.assertEqual(shown["record"][:2], ["Matches as teammates: 12", "Record together: 6–6 (50% won)"])
         self.assertEqual(list(shown["maps"]), [a, b])
         self.assertNotIn("sheets", shown)
 
