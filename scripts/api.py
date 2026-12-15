@@ -234,7 +234,9 @@ def log_match(season: str, payload: MatchLogRequest) -> dict[str, Any]:
                 stats_id, stats_note = None, str(error)
         except (StatsError, NotAdded) as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
-        except (KeyError, TypeError, ValueError, AttributeError) as error:
+        # a value of the wrong kind somewhere in it: sqlite3 can't store a list, nor a number past 64 bits
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError,
+                sqlite3.InterfaceError, sqlite3.ProgrammingError) as error:
             raise HTTPException(status_code=400, detail=f"That isn't a parsed match: {error!r}") from error
         except sqlite3.OperationalError as error:  # the database is busy: the app saving at the same moment, say
             raise HTTPException(status_code=503, detail=f"Your stats couldn't be saved just now ({error}). Save the "

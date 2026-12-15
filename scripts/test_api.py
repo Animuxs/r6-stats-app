@@ -205,6 +205,22 @@ class TestApi(unittest.TestCase):
         self.assertIn("nested too deeply", response.json()["detail"])
         self.assertFalse(api._catalog_path().exists())
 
+    def test_a_match_with_values_of_the_wrong_kind_is_turned_away(self):
+        """Values the stats database can't store (a list, a number past 64 bits) are a 400 saying so, not a 500."""
+        for path, value in ((("team_names", 1), ["Team", "Liquid"]), (("final_score", 1), 10**30),
+                            (("rounds", 0, "operators"), [1, 2]), (("rounds", 0, "site"), {"a": 1})):
+            with self.subTest(path=path):
+                match = copy.deepcopy(SAMPLE_MATCH)
+                match["match_id"] = "wrong-" + "-".join(map(str, path))
+                *parents, last = path
+                target = match
+                for key in parents:
+                    target = target[key]
+                target[last] = value
+                response = self.client.post(LOG, json={"match": match, "rosters": {"Varsity": TEAM0[:2]}})
+                self.assertEqual(response.status_code, 400, response.text)
+                self.assertIn("That isn't a parsed match", response.json()["detail"])
+
     def test_one_unreadable_logo_doesnt_turn_the_catalog_away(self):
         """"https://[" makes Python's URL parser raise: that logo is dropped, and the rest of the catalog kept."""
         catalog = {"schools": [{"name": "East", "logo_url": "https://[bad",
