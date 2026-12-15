@@ -422,7 +422,7 @@ class TestRunningR6Dissect(unittest.TestCase):
     def run_probe(self, body: str):
         with tempfile.TemporaryDirectory() as td:
             probe = Path(td, "probe.rec")
-            probe.write_text(PROBE.replace("BODY", body))
+            probe.write_text(PROBE.replace("BODY", body), encoding="utf-8")
             with mock.patch.object(replay_parser, "R6_DISSECT_BIN", sys.executable):
                 return replay_parser._run_r6_dissect(probe)
 
@@ -436,7 +436,7 @@ class TestRunningR6Dissect(unittest.TestCase):
             self.skipTest("no pythonw.exe next to this Python")
         with tempfile.TemporaryDirectory() as td:
             probe = Path(td, "probe.rec")
-            probe.write_text(PROBE.replace("BODY", "json.dump({'window': bool(ctypes.windll.kernel32.GetConsoleWindow())}, open(out, 'w'))"))
+            probe.write_text(PROBE.replace("BODY", "json.dump({'window': bool(ctypes.windll.kernel32.GetConsoleWindow())}, open(out, 'w'))"), encoding="utf-8")
             result, runner = Path(td, "result.json"), Path(td, "runner.py")
             runner.write_text("\n".join([
                 "import json, pathlib, sys",
@@ -444,9 +444,9 @@ class TestRunningR6Dissect(unittest.TestCase):
                 "import parser",
                 f"parser.R6_DISSECT_BIN = {sys.executable!r}",
                 f"json.dump(parser._run_r6_dissect(pathlib.Path({str(probe)!r})), open({str(result)!r}, 'w'))",
-            ]))
+            ]), encoding="utf-8")
             subprocess.run([str(pythonw), str(runner)], timeout=60, check=True)
-            self.assertEqual(json.loads(result.read_text()), {"window": False})
+            self.assertEqual(json.loads(result.read_text(encoding="utf-8")), {"window": False})
 
     def test_unreadable_output_is_a_parse_error(self):
         with self.assertRaises(ReplayParseError):

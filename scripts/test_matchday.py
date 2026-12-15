@@ -139,7 +139,7 @@ class TestMatchday(unittest.TestCase):
             self.assertEqual(len(example.fixtures), 3)
             example.notes = "changed demo notes"
             session.save_matchday(example)
-            self.assertEqual(json.loads((Path(folder) / "matchday.json").read_text())["notes"], "real notes")
+            self.assertEqual(json.loads((Path(folder) / "matchday.json").read_text(encoding="utf-8"))["notes"], "real notes")
             demo.return_value = False
             self.assertEqual(session.matchday.notes, "real notes")
             self.assertEqual(Session({}).matchday.notes, "real notes")

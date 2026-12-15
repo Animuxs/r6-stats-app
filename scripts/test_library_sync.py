@@ -489,7 +489,7 @@ class TestEncryption(PCs):
 
     def test_a_folder_picked_before_encryption_asks_for_a_passphrase(self):
         state = Path(self.temp.name) / "old.json"
-        state.write_text(json.dumps({"folder": str(self.cloud), "device": "OLD-PC-0123abcd"}))
+        state.write_text(json.dumps({"folder": str(self.cloud), "device": "OLD-PC-0123abcd"}), encoding="utf-8")
         old = LibrarySync(state)
         self.assertIn("encrypted now", old.needs_passphrase)
         self.assertIn("encrypted now", old.sync(self.laptop).problems[0])

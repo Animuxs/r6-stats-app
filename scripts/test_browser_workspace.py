@@ -608,7 +608,7 @@ class TestScout(unittest.TestCase):
         self.assertIn("window.R6Pictures.table(`Map veto vs", script)
         build = (BROWSER / "build.py").read_text(encoding="utf-8")
         self.assertLess(build.index('"pictures.js"'), build.index('"matchday.js"'))  # loaded before the pages use it
-        desktop = re.search(r"VETO_PERCENTS = (\(.*?\))", (BROWSER.parent / "scripts" / "matchday.py").read_text()).group(1)
+        desktop = re.search(r"VETO_PERCENTS = (\(.*?\))", (BROWSER.parent / "scripts" / "matchday.py").read_text(encoding="utf-8")).group(1)
         self.assertIn(json.dumps(list(ast.literal_eval(desktop)), separators=(",", ":")), script)  # its percent columns
         self.assertEqual(self.scout()["vetoFile"], "map_veto_Metro_Tech")
 
@@ -885,7 +885,7 @@ class TestBrowserWorkspace(unittest.TestCase):
             self.assertEqual(bridge._BUILT["digest"], hashlib.sha256(json.dumps(self.state).encode()).hexdigest(), key)
 
     def test_the_page_hashes_only_what_the_database_holds(self):
-        page = (BROWSER / "workspace.js").read_text()
+        page = (BROWSER / "workspace.js").read_text(encoding="utf-8")
         self.assertIn("JSON.stringify([current.matches, current.teams])", page)
         self.assertIn('crypto.subtle.digest("SHA-256"', page)
         self.assertIn('`${payload.slice(0, -1)},"databaseKey":"${key}"}`', page)  # last, so it's the one read
@@ -958,7 +958,7 @@ class TestOffline(unittest.TestCase):
             data = good.getvalue()
             (out / "good.zip").write_bytes(data)
             (out / "expected.json").write_text(json.dumps(
-                [{"name": n, "dir": n.endswith("/"), "size": len(t.encode()), "text": t} for n, t in files.items()]))
+                [{"name": n, "dir": n.endswith("/"), "size": len(t.encode()), "text": t} for n, t in files.items()]), encoding="utf-8")
             central = data.index(b"PK\x01\x02")
 
             def patched(at: int, value: int, size: int = 4) -> bytes:

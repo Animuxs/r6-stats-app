@@ -608,7 +608,7 @@ class StatsManager:
             "teams": [t.to_dict() for t in (self.get_team_stats(n) for n in self.teams()) if t],
         }
         if path is not None:
-            Path(path).write_text(json.dumps(data, indent=2))
+            Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
         return data
 
     def reset_season(self, season: str | None = None) -> None:
