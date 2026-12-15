@@ -652,7 +652,7 @@ def extract_zip_recs(zf: zipfile.ZipFile, dest_dir: Path, scanner: ReplayScanner
                 shutil.copyfileobj(fsrc, out)
         except _Unreadable:
             dest.unlink(missing_ok=True)
-            scanner.skip(member.filename, "couldn't be unpacked (the zip is damaged or has a password)")
+            scanner.skip(member.filename, "couldn't be unpacked: the zip is damaged or has a password")
             continue
         paths.append(str(dest))
     return sorted(paths)

@@ -411,9 +411,11 @@ class TestReplayFiles(unittest.TestCase):
                 scanner = ReplayScanner()
                 recs = save_uploads([self.upload("m.zip", bytes(data))], Path(td), scanner)
                 self.assertEqual([Path(p).name for p in recs], ["Match-A-R01.rec"])
-                self.assertEqual(scanner.skipped, [("Match-A-R02.rec", "couldn't be unpacked (the zip is damaged or "
-                                                                       "has a password)")])
+                self.assertEqual(scanner.skipped, [("Match-A-R02.rec", "couldn't be unpacked: the zip is damaged or "
+                                                                       "has a password")])
                 self.assertFalse((Path(td) / "m" / "Match-A" / "Match-A-R02.rec").exists())
+                self.assertEqual(scanner.summary(), "Skipped 1 file(s): Match-A-R02.rec (couldn't be unpacked: the zip "
+                                                    "is damaged or has a password).")
 
     def test_a_zip_of_a_version_python_cant_read_is_said_to_be_invalid(self):
         data = bytearray(self.zip_bytes({"Match-A/Match-A-R01.rec": REC}))

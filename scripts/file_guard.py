@@ -96,7 +96,7 @@ class ReplayScanner:
             return None
         shown = ", ".join(f"{name} ({reason})" for name, reason in self.skipped[:5])
         more = f" and {len(self.skipped) - 5} more" if len(self.skipped) > 5 else ""
-        return f"Skipped {len(self.skipped)} file(s) that aren't Siege replays: {shown}{more}."
+        return f"Skipped {len(self.skipped)} file(s): {shown}{more}."  # each with its reason
 
 
 def json_value(data: bytes | str) -> Any:
