@@ -362,7 +362,7 @@ def _reply(session: Session, question: str, page: str | None) -> dict[str, Any]:
     try:
         with session.stats() as db:
             reply = Conversation(session.setdefault(_MEMORY, {})).reply(
-                question, db, page=page, here=here, fixtures=lambda: session.matchday.fixtures)
+                question, db, page=page, now=session.now, here=here, fixtures=lambda: session.matchday.fixtures)
         return as_message(reply)
     except Exception:  # noqa: BLE001 - the assistant never takes the page down with it
         return {"role": "assistant", "text": "Something went wrong working that out. Try asking another way, or "

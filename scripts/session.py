@@ -79,15 +79,21 @@ class Session:
         return sources.demo_active()
 
     @property
-    def today(self) -> date:
-        """The viewer's own date, by their browser's time zone: the website's server keeps UTC, a day ahead of
-        America each evening, when that day's matches would drop off the schedule. The computer's own date
-        where the browser doesn't say, or names a zone this computer doesn't know."""
+    def now(self) -> datetime:
+        """The viewer's own clock, by their browser's time zone, without a zone (as the stats keep times): the
+        website's server keeps UTC, a day ahead of America each evening, when that day's matches would drop off
+        the schedule and "yesterday" would be the day before. The computer's own clock where the browser doesn't
+        say, or names a zone this computer doesn't know."""
         try:
             zone = st.context.timezone
-            return datetime.now(ZoneInfo(zone)).date() if zone else date.today()
+            return datetime.now(ZoneInfo(zone)).replace(tzinfo=None) if zone else datetime.now()
         except (ZoneInfoNotFoundError, ValueError):
-            return date.today()
+            return datetime.now()
+
+    @property
+    def today(self) -> date:
+        """The viewer's own date (now)."""
+        return self.now.date()
 
     @property
     def replays(self) -> sources.ReplaySource | None:
