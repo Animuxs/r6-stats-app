@@ -196,12 +196,12 @@
     }));
   }
   function askPage() {
-    $("ask-content").innerHTML = `<p class="dim">Ask about the matches you have confirmed. The same engine as the desktop app runs on this device.</p><form id="ask-form"><label>Your question<input id="question" required placeholder="How has my K/D changed over my last 10 matches?"></label><button class="btn primary">Ask</button></form><div class="exports">${["What's my best map?","Attack vs defense win rate","Who had the most kills in a match?"].map(q=>`<button class="btn small" data-question="${esc(q)}">${esc(q)}</button>`).join("")}</div><div id="answer" aria-live="polite"></div>`;
+    $("ask-content").innerHTML = `<p class="dim">Ask about the matches you have confirmed. The same engine as the desktop app runs on this device.</p><form id="ask-form"><label>Your question<input id="question" required maxlength="500" placeholder="How has my K/D changed over my last 10 matches?"></label><button class="btn primary">Ask</button></form><div class="exports">${["What's my best map?","Attack vs defense win rate","Who had the most kills in a match?"].map(q=>`<button class="btn small" data-question="${esc(q)}">${esc(q)}</button>`).join("")}</div><div id="answer" aria-live="polite"></div>`;
     const run = () => safely(async () => {
       $("answer").textContent = "Reading your stats…";
       const a = await engine("ask", {question:$("question").value});
-      $("answer").innerHTML = `<p class="dim">${esc(a.understood)}</p><h3>${esc(a.headline)}</h3>${a.notes.map(n=>`<p>${esc(n)}</p>`).join("")}${chart(a)}${table(a.rows,a.columns,a.formats)}<button class="btn small" id="answer-csv">Download CSV</button>`;
-      $("answer-csv").onclick = () => download("r6-answer.csv",csv(a.rows),"text/csv");
+      $("answer").innerHTML = `<p class="dim">${esc(a.understood)}</p><h3>${esc(a.headline)}</h3>${a.notes.map(n=>`<p>${esc(n)}</p>`).join("")}${chart(a)}${a.rows.length ? `${table(a.rows,a.columns,a.formats)}<button class="btn small" id="answer-csv">Download CSV</button>` : ""}`;
+      if (a.rows.length) $("answer-csv").onclick = () => download("r6-answer.csv",csv(a.rows),"text/csv");
     });
     $("ask-form").onsubmit = e => {e.preventDefault();run();};
     $("ask-content").querySelectorAll("[data-question]").forEach(b=>b.onclick=()=>{$("question").value=b.dataset.question;run();});

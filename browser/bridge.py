@@ -255,7 +255,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
     """
     from stats_db import StatsDB
     from season_stats import StatsManager
-    from ask_engine import ask, operator_side_table, situation_table, team_report, team_summary
+    from ask_engine import LONGEST_QUESTION, ask, operator_side_table, situation_table, team_report, team_summary
     from team_tables import match_rows, player_table, season_player_table
 
     state, args = json.loads(payload), json.loads(argument)
@@ -291,7 +291,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
             elif action == "chart":  # Charts: a request in plain English, drawn by the page (chart_engine)
                 result = _chart(db, args)
             elif action == "ask":
-                answer = asdict(ask(str(args.get("question", "")), db))
+                answer = asdict(ask(str(args.get("question", ""))[:LONGEST_QUESTION], db))  # as Ask's box takes
                 answer.pop("query", None)
                 result = answer
             elif action == "team":

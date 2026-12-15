@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "browser"))
 import bridge
@@ -635,6 +636,16 @@ class TestBrowserWorkspace(unittest.TestCase):
         retakes = self.run_engine("ask", question="our retake %")  # a team's rounds, as on the desktop
         self.assertTrue(retakes["headline"].startswith("After the other team planted, "), retakes["headline"])
         self.assertEqual(retakes["columns"], ["Situation", "%", "Rounds"])
+
+    def test_a_question_is_as_long_as_the_windows_apps_ask_takes(self):
+        import ask_engine
+
+        long = "Top 5 players by EPS " + "x" * 2000
+        with mock.patch.object(ask_engine, "ask", wraps=ask_engine.ask) as asked:
+            self.run_engine("ask", question=long)
+        self.assertEqual(asked.call_args.args[0], long[:ask_engine.LONGEST_QUESTION])
+        self.assertIn(f'id="question" required maxlength="{ask_engine.LONGEST_QUESTION}"',
+                      (BROWSER / "workspace.js").read_text(encoding="utf-8"))
 
     def test_built_and_season_players_have_identical_detailed_columns(self):
         built = self.run_engine("team", team="Test team", minimum=1)["table"]
