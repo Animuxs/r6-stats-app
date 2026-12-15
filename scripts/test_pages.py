@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from streamlit.testing.v1 import AppTest
+from streamlit.proto.Block_pb2 import Block as BlockProto
 
 import app_info
 import parser as replay_parser
@@ -319,6 +320,21 @@ class TestCoachTab(unittest.TestCase):
         next(b for b in at.button if str(b.key).startswith("coach_open_")).click().run()
         self.assertFalse(problems(at))
         self.assertEqual(at.title[0].value, "Dashboard")
+
+    def test_opens_on_a_tab_with_findings(self):
+        """Not on an empty "Slipping (0)" when Weaknesses or Strengths have something."""
+        at = SITUATIONS[2].start(self)
+        at.switch_page("coach.py").run()
+        def blocks(node):
+            yield node
+            for child in getattr(node, "children", {}).values():
+                yield from blocks(child)
+        # the tabs' own block holds which one opens
+        container = next(b for b in blocks(at.main)
+                         if isinstance(b.proto, BlockProto) and b.proto.HasField("tab_container"))
+        labels = [t.label for t in container.children.values()]
+        self.assertNotRegex(labels[container.proto.tab_container.default_tab_index], r"\(0\)$")
+        self.assertIn("(0)", " ".join(labels))  # the demo season has an empty tab to skip
 
     def test_opened_for_a_player(self):
         """?player=... (an answer's or a profile's link) opens that player, then leaves the address."""

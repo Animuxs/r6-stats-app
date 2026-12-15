@@ -82,7 +82,10 @@ class CoachTab(Tab):
         else:
             st.success(md(f"Nothing stands out as a weakness for {r.name}: no gap is big enough not to be chance. "
                           "More matches make smaller gaps show."))
-        tabs = st.tabs([f"{title} ({len(r.of(kind))})" for kind, title in SECTIONS])
+        labels = [f"{title} ({len(r.of(kind))})" for kind, title in SECTIONS]
+        # opened on the first tab with something in it, not an empty "Slipping (0)"
+        filled = next((label for label, (kind, _) in zip(labels, SECTIONS) if r.of(kind)), None)
+        tabs = st.tabs(labels, default=filled)
         for tab, (kind, title) in zip(tabs, SECTIONS):
             with tab:
                 if kind in ("improving", "declining") and not r.recent:
