@@ -761,11 +761,25 @@ class TestPanel(unittest.TestCase):
         at.button(key="ask_report_button").click().run()
         at.button(key="FormSubmitter:ask_report_form-Save report").click().run()
         self.assertEqual(qr.load_reports(self.data)[0]["question"], "how many teabags do I have")
+        self.assertTrue(any("saved on this computer" in s.value for s in at.success))
         self.assertTrue(any("Reported questions" in e.label for e in at.expander))
         at.text_input(key="ask_question").set_value("analyze my team")
         at.button(key="FormSubmitter:ask_form-Ask").click().run()
         self.assertTrue(any("team analysis" in m.value for m in at.markdown))
 
+
+    def test_a_report_the_disk_wont_take_is_kept_for_the_session_and_listed(self):
+        at = self.start()
+        at.switch_page("ask.py").run()
+        at.text_input(key="ask_question").set_value("how many teabags do I have")
+        at.button(key="FormSubmitter:ask_form-Ask").click().run()
+        at.button(key="ask_report_button").click().run()
+        with mock.patch("assistant_ui.save_report", side_effect=PermissionError(13, "Permission denied")):
+            at.button(key="FormSubmitter:ask_report_form-Save report").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(qr.load_reports(self.data), [])
+        self.assertTrue(any("kept until you close the app" in s.value for s in at.success))
+        self.assertTrue(any(e.label == "Reported questions (1)" for e in at.expander))
 
 if __name__ == "__main__":
     unittest.main()

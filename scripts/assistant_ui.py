@@ -79,20 +79,25 @@ def reports_folder() -> Path | None:
 
 
 def saved_reports(session: Session) -> list[dict[str, Any]]:
-    folder = reports_folder()
-    return load_reports(folder) if folder else list(session.get(_SESSION_REPORTS, []))
+    """The reports, newest first: the ones kept for this session (those the file couldn't take too), then the
+    file's."""
+    kept, folder = list(session.get(_SESSION_REPORTS, [])), reports_folder()
+    asked = {r["question"].casefold() for r in kept}
+    return kept + [r for r in (load_reports(folder) if folder else []) if r["question"].casefold() not in asked]
 
 
-def _keep(session: Session, report: dict[str, Any]) -> None:
+def _keep(session: Session, report: dict[str, Any]) -> bool:
+    """Keep `report`; whether it's on this computer (else it's kept for this session)."""
     folder = reports_folder()
     if folder:
         try:
             save_report(folder, report)
-            return
+            return True
         except OSError:
             pass  # kept for this session instead
     session.set(_SESSION_REPORTS, [report] + [r for r in session.get(_SESSION_REPORTS, [])
                                               if r["question"].casefold() != report["question"].casefold()])
+    return False
 
 
 def forget_report(session: Session, report_id: str) -> None:
@@ -110,8 +115,8 @@ def report_box(session: Session, key: str, *, question: str, answer: str = "", u
     """A Report button, which opens a short form; once sent, a link to send it on as a GitHub issue."""
     sent = session.get(f"{key}_sent")
     if sent and sent.get("question") == question:
-        st.success("Reported, thanks! It's saved on this computer. Send it to the developers so they can add it:",
-                   icon=":material/flag:")
+        kept = "It's saved on this computer." if session.get(f"{key}_saved") else "It's kept until you close the app."
+        st.success(f"Reported, thanks! {kept} Send it to the developers so they can add it:", icon=":material/flag:")
         st.link_button("Send on GitHub", issue_url(sent, GITHUB_REPO), icon=":material/open_in_new:",
                        disabled=offline(), help=OFFLINE_NOTE.format("It can be sent") if offline() else
                        "Opens GitHub's new-issue page with your report filled in. You can edit it before you send "
@@ -134,7 +139,7 @@ def report_box(session: Session, key: str, *, question: str, answer: str = "", u
     if save:
         report = new_report(question, answer=answer, understood=understood, where=where, page=page,
                             comment=comment, version=APP_VERSION)
-        _keep(session, report)
+        session.set(f"{key}_saved", _keep(session, report))
         session.set(f"{key}_sent", report)
         session.pop(f"{key}_open")
         _rerun()
