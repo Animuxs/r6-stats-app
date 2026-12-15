@@ -7,24 +7,23 @@ open. It's a Streamlit fragment, so sending a message redraws only the panel, ne
 and the conversation lives in the Session, so changing tabs keeps it (and where it was) as it was.
 It can be turned off from the sidebar; the Windows app remembers that choice.
 
-When a reply is a task (assistant_tasks.py), the panel carries it out: straight away when it only moves around the
-app ("take me to Match History"), or with a button and Cancel when it changes your stats ("mark my last match as a
-scrim"). The Ask page offers a task's button too.
+When a reply is a task (assistant_tasks.py), the panel carries it out (assistant_actions.py): straight away when it
+only moves around the app ("take me to Match History"), or with a button and Cancel when it changes your stats ("mark
+my last match as a scrim"). The Ask page offers a task's button too.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
 from app_info import APP_VERSION, GITHUB_REPO, desktop_data_dir, is_windows_app
-import assistant_tasks
+import assistant_actions
 import sources
 from ask_engine import LONGEST_QUESTION
-from assistant import Conversation, Reply, starters
+from assistant import Conversation, as_message, starters
 from chart_engine import Chart, ChartSpec
 from chart_view import draw
 from connections import OFFLINE_NOTE, offline
@@ -160,18 +159,6 @@ def _in_fragment() -> bool:
 
 # ------------------------------------------------------------ the replies --
 
-def as_message(reply: Reply) -> dict[str, Any]:
-    """A reply as kept in the chat: plain values only, so the Session can hold it."""
-    columns, rows, formats = reply.table
-    answer = reply.answer
-    return {"role": "assistant", "text": reply.text, "kind": reply.kind, "answered": reply.answered,
-            "columns": columns, "rows": rows[:12], "more_rows": max(0, len(rows) - 12), "formats": formats,
-            "links": reply.links, "suggestions": reply.next_questions(), "question": reply.question,
-            "resolved": reply.resolved, "understood": answer.understood if answer else "",
-            "notes": list(answer.notes) if answer else [],
-            "chart": asdict(reply.chart) if reply.chart else None, "task": reply.task}
-
-
 def _chart(message: dict[str, Any]) -> Chart | None:
     """The chart a message keeps, rebuilt for drawing."""
     data = message.get("chart")
@@ -209,12 +196,12 @@ def show_reply(message: dict[str, Any]) -> None:
 # ----------------------------------------------------------------- tasks --
 
 def _carry_out(session: Session, task: dict[str, Any]) -> dict[str, Any]:
-    """Do a task (assistant_tasks.run), and leave what the app does next: a page to show, or everything drawn
+    """Do a task (assistant_actions.run), and leave what the app does next: a page to show, or everything drawn
     again (follow_tasks does them)."""
     if task.get("do") == "clear":
         _clear()
         return {"text": "", "kind": "success", "cleared": True}
-    out = assistant_tasks.run(task, session)
+    out = assistant_actions.run(task, session)
     if out.get("go"):
         session.set(_GO, out["go"])
     if out.get("rerun"):

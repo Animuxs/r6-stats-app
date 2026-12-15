@@ -10,6 +10,7 @@ import json
 import re
 import shutil
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -130,6 +131,22 @@ def _scout(db, planned, teams: dict, args: dict) -> dict:
     return result
 
 
+def question_report(argument: str) -> str:
+    """Ask's Report button: GitHub's new-issue page, filled in with the question, what it answered and what was
+    expected (question_reports, as the Windows app's). The page opens it in a new tab, where the user can edit it
+    and nothing is sent unless they press GitHub's own button. It never holds the stats."""
+    from question_reports import issue_url, new_report
+
+    args = json.loads(argument)
+    text = {k: args.get(k) if isinstance(args.get(k), str) else "" for k in ("question", "answer", "understood",
+                                                                         "comment", "version", "repo")}
+    if not text["question"].strip() or not re.fullmatch(r"[\w.-]{1,100}/[\w.-]{1,100}", text["repo"]):
+        raise ValueError("There's nothing to report.")
+    report = new_report(text["question"], answer=text["answer"], understood=text["understood"], where="Ask",
+                        page="the browser edition", comment=text["comment"], version=text["version"][:40])
+    return json.dumps({"url": issue_url(report, text["repo"])})
+
+
 def normalized(match_json: str) -> str:
     """Reopen a confirmed match without parsing its replay a second time."""
     return json.dumps(report(json.loads(match_json)), ensure_ascii=False)
@@ -182,6 +199,66 @@ def _player(db, args: dict) -> dict:
     return result
 
 
+def _viewers_now(args: dict) -> datetime | None:
+    """The viewer's own clock, as the page sends it ("2026-12-14T21:30:00", their local time with no zone), so
+    "this week" and "tonight" are theirs, as on the Windows app. None (the clock here) when it isn't one."""
+    now = args.get("now")
+    try:
+        when = datetime.fromisoformat(now) if isinstance(now, str) and len(now) <= 32 else None
+    except ValueError:
+        return None
+    return when if when is not None and when.tzinfo is None else None
+
+
+# The Windows app's pages (tab.PAGES) the assistant links to, as this page's tabs; the rest aren't here.
+_TABS = {"dashboard": "report", "ask": "ask", "charts": "charts", "players": "players", "history": "history",
+         "teams": "teams", "operators": "operators", "matchday": "matchday", "team": "team-hub",
+         "league": "league", "theme": "theme", "replay": "replays", "heatmaps": "replays"}
+# What a task the page can't carry out says instead (assistant_tasks.read's "do"), and where it points, if anywhere
+_INSTEAD = {"display": ("How this page looks is on its **Theme** tab, and your browser's zoom makes the text bigger.",
+                        ("theme", "Theme")),
+            "updates": ("New versions are on the app's GitHub releases page: this page doesn't check by itself.", None)}
+_NOT_HERE = ("That's one for the Windows app: this page can't do it yet. Everything you ask about your stats, "
+             "it answers here too.", None)
+
+
+def _assistant(db, planned, args: dict) -> dict:
+    """Ask, as the Windows app's Ask page: the assistant's answer (assistant.answer_anything), with the viewer's
+    clock and Match day's fixtures. Its links become this page's tabs. Of its tasks, the page opens a tab or a match
+    ("open": the match's key) when its button is pressed; the rest ("mark my last match as a scrim") say what to
+    do instead, so nothing is changed from Ask."""
+    from ask_engine import LONGEST_QUESTION
+    from assistant import answer_anything
+
+    question = args.get("question")
+    question = question.strip()[:LONGEST_QUESTION] if isinstance(question, str) else ""
+    reply = answer_anything(question, db, page="ask", now=_viewers_now(args),
+                            fixtures=lambda: planned.fixtures if planned else [])
+    answer = reply.answer if reply.kind == "stats" and reply.answer is not None else None
+    links = [(_TABS[link[0]], link[1]) for link in reply.links  # a chart has its own button: Change it on Charts
+             if link[0] in _TABS and not (link[0] == "charts" and reply.chart is not None)]
+    task, text, opens = reply.task or {}, reply.text, None
+    if task.get("do") == "go":
+        if task.get("page") in _TABS:
+            links.insert(0, (_TABS[task["page"]], task.get("label") or "Open it"))
+        else:
+            text += "\n\nThat page is the Windows app's: this one doesn't have it."
+    elif task.get("do") == "open_match":
+        opens = task.get("source")
+    elif reply.kind == "task" and task:
+        text, link = _INSTEAD.get(task.get("do"), _NOT_HERE)
+        links = [link] if link else []
+    columns, rows, formats = reply.table
+    return {"question": reply.question, "kind": reply.kind, "answered": reply.answered, "text": text,
+            "answer": None if answer is None else {"ok": answer.ok, "understood": answer.understood,
+                                                   "headline": answer.headline, "notes": list(answer.notes),
+                                                   "chart": answer.chart},
+            "columns": columns, "rows": rows, "formats": formats, "chart": reply.chart is not None,
+            "links": list(dict.fromkeys((tab, label) for tab, label in links if tab != "ask")),
+            "suggestions": reply.next_questions()[:3], "open": opens,
+            "summary": reply.summary()}
+
+
 def _chart(db, args: dict) -> dict:
     """Charts, as the Windows app's page: a request in plain English, read and drawn from the same Python
     (chart_engine). The page draws the rows; the table, the Discord message and the workbook come from here."""
@@ -195,9 +272,9 @@ def _chart(db, args: dict) -> dict:
     request = " ".join(request.split())[:300] if isinstance(request, str) else ""
     if not request:
         return result
-    vocab = Vocab.from_db(db)
-    spec = parse(request, vocab)
-    chart = build(spec, db, vocab)
+    vocab, now = Vocab.from_db(db), _viewers_now(args)
+    spec = parse(request, vocab, now)
+    chart = build(spec, db, vocab, now)
     table = chart.table()
     about = describe(chart)
     # what each point is called: the match's day and map, a nicer day, or the x as it is
@@ -255,7 +332,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
     """
     from stats_db import StatsDB
     from season_stats import StatsManager
-    from ask_engine import LONGEST_QUESTION, ask, operator_side_table, situation_table, team_report, team_summary
+    from ask_engine import operator_side_table, situation_table, team_report, team_summary
     from team_tables import match_rows, player_table, season_player_table
 
     state, args = json.loads(payload), json.loads(argument)
@@ -290,10 +367,8 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                 result = _player(db, args)
             elif action == "chart":  # Charts: a request in plain English, drawn by the page (chart_engine)
                 result = _chart(db, args)
-            elif action == "ask":
-                answer = asdict(ask(str(args.get("question", ""))[:LONGEST_QUESTION], db))  # as Ask's box takes
-                answer.pop("query", None)
-                result = answer
+            elif action == "ask":  # Ask: the assistant, as the Windows app's Ask page answers
+                result = _assistant(db, planned, args)
             elif action == "team":
                 team, need = str(args.get("team", "")), max(1, min(5, int(args.get("minimum", 3))))
                 result = team_report(db, team, min_players=need)

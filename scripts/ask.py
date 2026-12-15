@@ -9,8 +9,8 @@ import altair as alt
 import streamlit as st
 
 from ask_engine import LONGEST_QUESTION, Answer, Vocab, suggestions
-from assistant import Reply, answer_anything
-from assistant_ui import as_message, forget_report, report_box, saved_reports, task_button
+from assistant import Reply, answer_anything, as_message
+from assistant_ui import forget_report, report_box, saved_reports, task_button
 from assistant_ui import show_reply as show_message
 from app_info import GITHUB_REPO
 from connections import OFFLINE_NOTE, offline

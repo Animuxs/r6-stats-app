@@ -35,7 +35,7 @@ import difflib
 import math
 import operator as op
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from functools import cached_property
 from collections.abc import Callable
@@ -52,7 +52,7 @@ import recap
 import scouting
 from map_pool import map_pool, veto_hint
 from matchday_data import MatchdayWorkspace, fixture_when, head_to_head
-from menu import TITLES
+from menu_pages import TITLES
 from metrics_engine import round_eps
 import player_profile
 from player_profile import streaks
@@ -95,6 +95,18 @@ class Reply:
         # bold and headings off, then the names as written
         text = re.sub(r"\\(.)", r"\1", re.sub(r"(?<!\\)[*_`#>]", "", self.text))
         return re.sub(r"\s+", " ", text).strip()[:300]
+
+
+def as_message(reply: Reply) -> dict[str, Any]:
+    """A reply as kept in the chat: plain values only, so the Session can hold it."""
+    columns, rows, formats = reply.table
+    answer = reply.answer
+    return {"role": "assistant", "text": reply.text, "kind": reply.kind, "answered": reply.answered,
+            "columns": columns, "rows": rows[:12], "more_rows": max(0, len(rows) - 12), "formats": formats,
+            "links": reply.links, "suggestions": reply.next_questions(), "question": reply.question,
+            "resolved": reply.resolved, "understood": answer.understood if answer else "",
+            "notes": list(answer.notes) if answer else [],
+            "chart": asdict(reply.chart) if reply.chart else None, "task": reply.task}
 
 
 # ------------------------------------------------------------- small talk --
@@ -1177,8 +1189,11 @@ _WHATS_NEW = re.compile(r"^(what'?s|what is|whats) new\b|\bwhat (changed|is new|
 def _on_whats_new(a: Asked) -> Reply | None:
     """ "What's new?": what this version added."""
     if _WHATS_NEW.search(a.text):
-        from welcome import whats_new_text
-
+        try:
+            from welcome import whats_new_text
+        except ImportError:  # the browser edition, which has no tour: its release notes say what's new
+            return Reply("This version's release notes, on the app's GitHub page, say what's new.", "guide",
+                         suggestions=["What can you do?"])
         return Reply(whats_new_text(), "guide", suggestions=["Show me the tour", "What can you do?"])
 
 

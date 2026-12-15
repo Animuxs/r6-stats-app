@@ -40,7 +40,7 @@ sys.path[:0] = [str(SCRIPTS), str(HERE)]
 
 import events  # noqa: E402
 from presentation import TOKENS_CSS, MATCHDAY_CSS, font_css  # noqa: E402
-from app_info import APP_VERSION, RELEASES_URL  # noqa: E402
+from app_info import APP_VERSION, GITHUB_REPO, RELEASES_URL  # noqa: E402
 
 PYODIDE_VERSION = "0.27.7"
 PYODIDE_CDN = f"https://cdn.jsdelivr.net/pyodide/v{PYODIDE_VERSION}/full/"
@@ -50,7 +50,9 @@ PYODIDE_OPTIONAL = ("tzdata-2024.1-py2.py3-none-any.whl",)  # time zones for Mat
 PYTHON = {name: SCRIPTS / name for name in ("parser.py", "file_guard.py", "metrics_engine.py", "sample_data.py",
                                            "stats_db.py", "operator_stats.py", "team_tables.py", "season_stats.py", "ask_engine.py", "demo_season.py", "matchday_data.py",
                                            "scouting.py", "map_pool.py", "spreadsheet.py", "season_export.py", "table_text.py",
-                                           "player_profile.py", "chart_engine.py", "confidence.py")}
+                                           "player_profile.py", "chart_engine.py", "confidence.py",
+                                           "assistant.py", "assistant_knowledge.py", "assistant_tasks.py", "coaching.py",
+                                           "recap.py", "ui.py", "menu_pages.py", "question_reports.py")}
 PYTHON["bridge.py"] = HERE / "bridge.py"
 LIGHT_EVENT_KEYS = ("id", "name", "source", "tier", "kind", "organizer", "location", "region", "mode", "start", "end",
                     "prize_usd", "team_count", "teams", "url", "website")
@@ -86,6 +88,7 @@ def config(share: bool, wasm: bytes, stdlib: bytes = b"", version: str = APP_VER
         "share": share,
         "teamServerUrl": os.environ.get("R6_TEAM_SERVER_URL", ""),
         "releasesUrl": RELEASES_URL,
+        "githubRepo": GITHUB_REPO,  # where Ask's Report button opens GitHub's new-issue page
         "pyodideBase": "pyodide/" if share else PYODIDE_CDN,
         "pyodideScript": "pyodide/pyodide.js" if share else PYODIDE_CDN + "pyodide.js",
         "pyodideScriptFallback": PYODIDE_CDN + "pyodide.js",
@@ -118,7 +121,7 @@ def page(share: bool, wasm: bytes, stdlib: bytes = b"", version: str = APP_VERSI
             .replace("/*@@WASM_EXEC@@*/", goroot_exec.replace("</", "<\\/"))
             .replace("/*@@THEME@@*/", fonts() + TOKENS_CSS + MATCHDAY_CSS)
             .replace("/*@@WORKSPACE@@*/", "\n".join((HERE / name).read_text(encoding="utf-8") for name in ("team_profiles.js", "team_crypto.js", "workspace.js")).replace("</", "<\\/")))
-    for script in (HERE / "unzip.js", HERE / "pictures.js", HERE / "tables.js", HERE / "matchday.js", HERE / "players.js", HERE / "charts.js",
+    for script in (HERE / "unzip.js", HERE / "pictures.js", HERE / "tables.js", HERE / "markdown.js", HERE / "matchday.js", HERE / "players.js", HERE / "charts.js",
                    VIEWER / "replay-viewer.js", HERE / "replays.js"):
         html += "<script>" + script.read_text(encoding="utf-8").replace("</", "<\\/") + "</script>"
     if share:  # the host wraps the page in its own document

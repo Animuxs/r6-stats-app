@@ -1,5 +1,5 @@
 """Tests for what helps people along: the update banner and betas (updates.py, app_info's versions), the tour and
-what's new (welcome.py), and the simple tasks the assistant does (assistant_tasks.py, assistant_ui.py).
+what's new (welcome.py), and the simple tasks the assistant does (assistant_tasks.py, assistant_actions.py, assistant_ui.py).
 Run from the repo root:  python -m unittest discover -s scripts"""
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 import app_info
+import assistant_actions
 import assistant_tasks
 import demo_season
 import desktop_settings
@@ -267,7 +268,7 @@ class TestWelcome(AppCase):
 # ------------------------------------------------------------------ tasks --
 
 class FakeSession:
-    """What assistant_tasks.run uses of the Session, over a stats database."""
+    """What assistant_actions.run uses of the Session, over a stats database."""
 
     def __init__(self, db: StatsDB):
         self.db, self.replays, self.opened = db, None, None
@@ -355,19 +356,19 @@ class TestTasks(unittest.TestCase):
     def test_doing_them(self):
         session = FakeSession(self.db)
         first = self.newest[0]["match_id"]
-        out = assistant_tasks.run(self.task("mark my last match as a scrim"), session)
+        out = assistant_actions.run(self.task("mark my last match as a scrim"), session)
         self.assertEqual((out["kind"], out["rerun"]), ("success", True))
         self.assertEqual(self.db.kind(first)[0], "Scrim")  # its stage and league stay
         self.db.save_note(first, "Comms were good", "https://youtu.be/x")
-        assistant_tasks.run(self.task("note on my last match: work on retakes"), session)
+        assistant_actions.run(self.task("note on my last match: work on retakes"), session)
         self.assertEqual(self.db.notes()[first], {"note": "Comms were good\nwork on retakes",
                                                   "vod": "https://youtu.be/x"})
-        assistant_tasks.run(self.task("set my KOST goal to 70%"), session)
+        assistant_actions.run(self.task("set my KOST goal to 70%"), session)
         self.assertEqual(self.db.goals(self.vocab.me), {"kost": 70.0})
-        out = assistant_tasks.run(self.task("open my last match"), session)  # its replay isn't open here
+        out = assistant_actions.run(self.task("open my last match"), session)  # its replay isn't open here
         self.assertEqual((out["kind"], out["go"], session.opened), ("warning", "dashboard", None))
-        self.assertEqual(assistant_tasks.run({"do": "go", "page": "teams"}, session)["go"], "teams")
-        self.assertEqual(assistant_tasks.run({"do": "dock", "edge": "left"}, session)["kind"], "warning")  # not here
+        self.assertEqual(assistant_actions.run({"do": "go", "page": "teams"}, session)["go"], "teams")
+        self.assertEqual(assistant_actions.run({"do": "dock", "edge": "left"}, session)["kind"], "warning")  # not here
 
     def test_how_the_app_looks(self):
         cases = {"make the text bigger": {"text": 1}, "bigger text": {"text": 1}, "zoom in": {"text": 1},
@@ -402,7 +403,7 @@ class TestTasks(unittest.TestCase):
         for patch in (mock.patch.object(st, "session_state", {}),
                       mock.patch.object(connections, "_saved_here", return_value=False)):
             self.enterContext(patch)
-        out = assistant_tasks.run(self.task("go offline"), FakeSession(self.db))
+        out = assistant_actions.run(self.task("go offline"), FakeSession(self.db))
         self.assertEqual((out["kind"], out["rerun"]), ("success", True))
         self.assertIn("Kept for this visit", out["text"])
         self.assertTrue(connections.offline())
@@ -413,9 +414,9 @@ class TestTasks(unittest.TestCase):
         for patch in (mock.patch.object(st, "session_state", {}),
                       mock.patch.object(display_settings, "saved_here", return_value=False)):
             self.enterContext(patch)
-        out = assistant_tasks.run(self.task("make the text bigger"), FakeSession(self.db))
+        out = assistant_actions.run(self.task("make the text bigger"), FakeSession(self.db))
         self.assertEqual((out["kind"], out["text"], out["rerun"]), ("success", "Done. Text size: **Large**.", True))
-        assistant_tasks.run(self.task("turn off animations"), FakeSession(self.db))
+        assistant_actions.run(self.task("turn off animations"), FakeSession(self.db))
         self.assertEqual(display_settings.current().changed(), ["text", "motion"])
 
 

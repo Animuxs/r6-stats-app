@@ -171,6 +171,29 @@ class TestSharedHelpers(unittest.TestCase):
         return json.loads(done.stdout)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_assistants_markdown_reads_as_the_windows_app_draws_it(self):
+        """Ask's replies are Markdown (st.markdown draws them on the Windows app): names come escaped (ui.md), so
+        "_Sniper_" reads as written; anything that looks like HTML is shown as text."""
+        from ui import md
+
+        script = (BROWSER / "markdown.js").read_text(encoding="utf-8")
+        page = ("const window={R6UI:{esc:s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')"
+                ".replace(/>/g,'&gt;').replace(/\"/g,'&quot;')}};\n")
+        replies = [f"**K/D of {md('_Sniper_')}**: 1.20", "### Your analysis\n\nYou: 12 matches.\n\n**Strengths**\n"
+                   "- **Opening duels**: 18\n- an _item_\n\n1. one\n2. two", md("<img src=x onerror=alert(1)>"),
+                   "<script>x</script> a*b*c snake_case `co*de`", "one\ntwo"]
+        done = subprocess.run([shutil.which("node"), "-e", f"{page}{script}\nconsole.log(JSON.stringify("
+                               f"{json.dumps(replies)}.map(window.R6Markdown.html)))"],
+                              capture_output=True, text=True, check=True, timeout=30)
+        name, analysis, image, tags, lines = json.loads(done.stdout)
+        self.assertEqual(name, "<p><b>K/D of _Sniper_</b>: 1.20</p>")
+        self.assertEqual(analysis, "<h4>Your analysis</h4><p>You: 12 matches.</p><p><b>Strengths</b></p><ul><li><b>"
+                                   "Opening duels</b>: 18</li><li>an <i>item</i></li></ul><ol><li>one</li><li>two</li></ol>")
+        self.assertEqual(image, "<p>&lt;img src=x onerror=alert(1)&gt;</p>")
+        self.assertEqual(tags, "<p>&lt;script&gt;x&lt;/script&gt; a*b*c snake_case <code>co*de</code></p>")
+        self.assertEqual(lines, "<p>one<br>two</p>")
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_numbers_read_as_the_ask_engine_shows_them(self):
         """Ask's answers carry each column's kind; the page shows each as the Windows app does (ask_engine.fmt)."""
         from ask_engine import fmt
@@ -317,6 +340,99 @@ class TestRecentForm(DemoSeason, unittest.TestCase):
         self.assertEqual(json.loads(bridge.workspace(json.dumps(self.state)))["records"], [])  # only when asked
         self.assertEqual(json.loads(bridge.workspace(json.dumps(self.state), "overview",
                                                      json.dumps({"opponents": "Metro Tech"})))["records"], [])
+
+
+class TestAssistant(DemoSeason, unittest.TestCase):
+    """The page's Ask answers with the Windows app's assistant (assistant.answer_anything): the same words, the
+    viewer's own clock, Match day's fixtures; links to the page's own tabs, and tasks it can't do said plainly."""
+    NOW = "2026-12-14T21:30:00"
+
+    def ask(self, question: str, **args) -> dict:
+        return json.loads(bridge.workspace(json.dumps(self.state), "ask",
+                                           json.dumps({"question": question, "now": self.NOW, **args})))
+
+    def test_the_same_reply_as_the_windows_apps_ask(self):
+        from datetime import datetime
+
+        from assistant import answer_anything
+
+        db = self.desktop()
+        for question in ["Analyze my stats", "what is KOST", "who should I bench?", "hi", "2+2", "blah zzz",
+                         "How did I do this week?", "What's my best map?"]:
+            with self.subTest(question):
+                shown = self.ask(question)
+                reply = answer_anything(question, db, page="ask", now=datetime.fromisoformat(self.NOW),
+                                        fixtures=lambda: [])
+                self.assertEqual((shown["kind"], shown["answered"]), (reply.kind, reply.answered))
+                if reply.kind == "stats" and reply.answer is not None:
+                    self.assertEqual(shown["answer"]["headline"], reply.answer.headline)
+                    self.assertEqual(shown["rows"], json.loads(json.dumps(reply.table[1])))
+                else:
+                    self.assertEqual(shown["text"], reply.text)
+                self.assertEqual(shown["suggestions"], reply.next_questions()[:3])
+
+    def test_this_week_is_the_viewers_and_a_clock_that_isnt_one_is_left_out(self):
+        later = self.ask("How did I do this week?", now="2026-10-10T12:00:00")["answer"]["headline"]
+        self.assertNotEqual(later, self.ask("How did I do this week?")["answer"]["headline"])
+        for clock in ["garbage", "2026-12-14T21:30:00+05:00", 7, "9" * 500, None]:
+            with self.subTest(clock=clock):
+                self.assertEqual(self.ask("What's my best map?", now=clock)["kind"], "stats")
+
+    def test_the_next_match_is_match_days(self):
+        self.state["matchday"] = {"fixtures": [{"id": "f1", "opponent": "Metro Tech", "when": "2026-12-17T19:00:00",
+                                                "kind": "League"}], "availability": {}, "notes": ""}
+        shown = self.ask("When's our next match?")
+        self.assertIn("**Metro Tech**", shown["text"])
+        self.assertIn(["matchday", "Match day"], shown["links"])
+        self.state.pop("matchday")
+        self.assertNotIn("Metro Tech", self.ask("When's our next match?")["text"])
+
+    def test_links_are_the_pages_own_tabs(self):
+        tabs = re.search(r"const tabs = \[(.*?)\];", (BROWSER / "index.html").read_text(encoding="utf-8")).group(1)
+        for question in ["Analyze my stats", "take me to team analytics", "compare me and Sens", "make the text bigger",
+                         "open the heatmaps", "How do I add my matches?", "My K/D over time chart"]:
+            with self.subTest(question):
+                for tab, label in self.ask(question)["links"]:
+                    self.assertIn(f'"{tab}"', tabs)
+                    self.assertNotEqual(tab, "ask")
+        self.assertEqual(self.ask("take me to team analytics")["links"][0], ["teams", "Open Team Analytics"])
+        chart = self.ask("My K/D over time chart")
+        self.assertTrue(chart["chart"])
+        self.assertNotIn("charts", [tab for tab, _ in chart["links"]])  # its own button: Change it on Charts
+
+    def test_a_task_changes_nothing_and_says_so(self):
+        for question in ["mark my last match as a scrim", "add a note to my last match: retakes",
+                         "set my K/D goal to 1.2", "check for updates", "dock left"]:
+            with self.subTest(question):
+                shown = self.ask(question)
+                self.assertEqual(shown["kind"], "task")
+                self.assertNotIn("task", shown)
+                self.assertIn("this page", shown["text"])
+        self.assertEqual(self.ask("make the text bigger")["links"], [["theme", "Theme"]])
+        coach = self.ask("open the coach page")  # a page only the Windows app has: what it is, and that it's there
+        self.assertTrue(coach["text"].endswith("That page is the Windows app's: this one doesn't have it."), coach)
+        self.assertEqual(coach["links"], [])
+        self.assertEqual(self.ask("open my last match")["open"], max(self.season))  # its key, which has its time
+
+    def test_the_report_is_githubs_page_with_the_question_and_never_the_stats(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        shown = self.ask("blah zzz")
+        url = json.loads(bridge.question_report(json.dumps({
+            "question": "blah zzz", "answer": shown["summary"], "understood": "",
+            "comment": "a <b>thing</b>", "version": "9.9.9", "repo": "someone/r6-dissect"})))["url"]
+        parts = urlsplit(url)
+        self.assertEqual((parts.scheme, parts.netloc, parts.path), ("https", "github.com", "/someone/r6-dissect/issues/new"))
+        body = parse_qs(parts.query)["body"][0]
+        self.assertIn("> blah zzz", body)
+        self.assertIn("a <b>thing</b>", body)
+        self.assertIn("9.9.9", body)
+        for player in demo_season.ROSTER:
+            self.assertNotIn(player, body)
+        for bad in [{"question": "x", "repo": "https://evil.example/x"}, {"question": "x", "repo": "a/b/c"},
+                    {"question": " ", "repo": "a/b"}, {"question": 5, "repo": "a/b"}]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                bridge.question_report(json.dumps(bad))
 
 
 class TestCharts(DemoSeason, unittest.TestCase):
@@ -675,16 +791,18 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.assertEqual(row["Score"], f"{own}–{other}")
         self.assertEqual(row["Result"], "Win" if own > other else "Loss")
         self.assertEqual(row["Against"], match["team_names"][1 - side])
-        self.assertTrue(self.run_engine("ask", question="Top 5 players by EPS")["ok"])
+        self.assertTrue(self.run_engine("ask", question="Top 5 players by EPS")["answer"]["ok"])
         retakes = self.run_engine("ask", question="our retake %")  # a team's rounds, as on the desktop
-        self.assertTrue(retakes["headline"].startswith("After the other team planted, "), retakes["headline"])
+        headline = retakes["answer"]["headline"]
+        self.assertTrue(headline.startswith("After the other team planted, "), headline)
         self.assertEqual(retakes["columns"], ["Situation", "%", "Rounds"])
 
     def test_a_question_is_as_long_as_the_windows_apps_ask_takes(self):
         import ask_engine
+        import assistant
 
         long = "Top 5 players by EPS " + "x" * 2000
-        with mock.patch.object(ask_engine, "ask", wraps=ask_engine.ask) as asked:
+        with mock.patch.object(assistant, "answer_anything", wraps=assistant.answer_anything) as asked:
             self.run_engine("ask", question=long)
         self.assertEqual(asked.call_args.args[0], long[:ask_engine.LONGEST_QUESTION])
         self.assertIn(f'id="question" required maxlength="{ask_engine.LONGEST_QUESTION}"',

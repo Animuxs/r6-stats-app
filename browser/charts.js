@@ -340,5 +340,7 @@
   window.addEventListener("resize",()=>{clearTimeout(resized);resized=setTimeout(()=>{if(shown?.rows?.length&&!$("charts").hidden)place(shown);},150);});
   document.addEventListener("r6workspace",()=>{if(!$("charts").hidden)safely(page);});
   document.addEventListener("r6tab",e=>{if(e.detail==="charts")safely(page);});
+  // a chart Ask drew ("Change it on Charts"): this page's request, before the tab shows it
+  document.addEventListener("r6chart",e=>{asked=String(e.detail||"").trim().slice(0,300);ui.store.set(STORED,asked);});
   if(ui.store.get("r6web.tab","report")==="charts")safely(page);
 })();

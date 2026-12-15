@@ -8,8 +8,8 @@ import streamlit as st
 
 import boards
 from ask_engine import METRICS, Vocab, opponent_names
-from assistant import answer_anything
-from assistant_ui import as_message, show_reply
+from assistant import answer_anything, as_message
+from assistant_ui import show_reply
 from boards import KINDS, MAX_BOARDS, MAX_NAME, MAX_PANELS, MAX_TEXT, TEMPLATES
 from chart_engine import ChartSpec, build, parse
 from chart_view import draw

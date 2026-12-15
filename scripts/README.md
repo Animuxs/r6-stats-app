@@ -410,7 +410,8 @@ change tabs. The Windows app remembers whether it's switched on. Like Ask, it ru
 on your computer with no AI model or online service (`assistant.py`,
 `assistant_knowledge.py`, `assistant_ui.py`).
 
-It also **does simple tasks** when asked (`assistant_tasks.py`): "open my last
+It also **does simple tasks** when asked (`assistant_tasks.py` reads them,
+`assistant_actions.py` does them): "open my last
 match", "take me to Team Analytics", "mark my last match as a scrim", "my last 3
 matches were playoffs", "this match was a semifinal" (on the Dashboard), "add a
 note to my last match: work on retakes", "set my K/D goal to 1.2", "show me the

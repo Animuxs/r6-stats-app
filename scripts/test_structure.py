@@ -278,7 +278,9 @@ class TestTheStructureHolds(unittest.TestCase):
 
     def test_the_browser_edition_bundles_everything_its_python_imports(self):
         """browser/build.py lists the app modules the browser edition runs; each one's own imports of app
-        modules (at any depth in the file) must be in that list too, or the page fails as it loads."""
+        modules (at any depth in the file) must be in that list too, or the page fails as it loads. An import in a
+        try whose except catches ImportError is the Windows app's only, with what the browser does instead; one
+        under `if __name__ == "__main__":` is for running the file by hand, never on the page."""
         import importlib.util
 
         spec = importlib.util.spec_from_file_location("browser_build", SCRIPTS.parent / "browser" / "build.py")
@@ -286,9 +288,23 @@ class TestTheStructureHolds(unittest.TestCase):
         spec.loader.exec_module(build)
         bundled = {path.stem for path in build.PYTHON.values()}
         ours = {p.stem for p in SCRIPTS.glob("*.py")}
+        def guarded(tree):
+            """The imports in a try that falls back when they're missing, or in the file's run-by-hand part."""
+            def by_hand(t):
+                return isinstance(t, ast.If) and ast.unparse(t.test).replace("'", '"') == '__name__ == "__main__"'
+
+            def optional(t):
+                return isinstance(t, ast.Try) and any(isinstance(h.type, ast.Name) and h.type.id in (
+                    "ImportError", "ModuleNotFoundError") for h in t.handlers)
+            return {id(n) for t in ast.walk(tree) if by_hand(t) or optional(t) for stmt in t.body
+                    for n in ast.walk(stmt)}
+
         for name, path in build.PYTHON.items():
             tree = ast.parse(path.read_text(encoding="utf-8"))
+            optional = guarded(tree)
             for node in ast.walk(tree):
+                if id(node) in optional:
+                    continue
                 modules = [a.name.split(".")[0] for a in node.names] if isinstance(node, ast.Import) else                     [node.module.split(".")[0]] if isinstance(node, ast.ImportFrom) and node.module else []
                 for module in modules:
                     if module in ours:

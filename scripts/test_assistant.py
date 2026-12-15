@@ -25,8 +25,7 @@ import parser as replay_parser
 import question_reports as qr
 import season_stats
 from ask_engine import Vocab
-from assistant import Conversation, answer_anything, starters
-from assistant_ui import as_message
+from assistant import Conversation, answer_anything, as_message, starters
 from stats_db import StatsDB
 from tab import PAGES
 from ui import md
