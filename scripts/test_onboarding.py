@@ -370,6 +370,66 @@ class TestTasks(unittest.TestCase):
         self.assertEqual(assistant_actions.run({"do": "go", "page": "teams"}, session)["go"], "teams")
         self.assertEqual(assistant_actions.run({"do": "dock", "edge": "left"}, session)["kind"], "warning")  # not here
 
+    def test_opening_a_match_whose_replay_is_open(self):
+        session = FakeSession(self.db)
+        session.replays = mock.Mock(has=lambda name: name == "here.rec")
+        out = assistant_actions.run({"do": "open_match", "source": "here.rec"}, session)
+        self.assertEqual((out["kind"], out["go"], session.opened), ("success", "dashboard", "here.rec"))
+
+    def test_the_tour_the_demo_and_docking(self):
+        import app_info
+        import sources
+        import welcome
+
+        session = FakeSession(self.db)
+        with mock.patch.object(welcome, "open_tour") as tour:
+            self.assertTrue(assistant_actions.run({"do": "tour"}, session)["rerun"])
+        tour.assert_called_once_with()
+        for do, on, started, stopped in (("demo", False, 1, 0), ("demo", True, 0, 0), ("leave_demo", True, 0, 1),
+                                         ("leave_demo", False, 0, 0)):
+            with self.subTest(do=do, on=on), mock.patch.object(sources, "demo_active", return_value=on), \
+                    mock.patch.object(sources, "start_demo") as start, mock.patch.object(sources, "stop_demo") as stop:
+                self.assertTrue(assistant_actions.run({"do": do}, session)["rerun"])  # only a change if it's needed
+                self.assertEqual((start.call_count, stop.call_count), (started, stopped))
+        with mock.patch.object(app_info, "can_dock", return_value=True), \
+                mock.patch.object(app_info, "send_window_command") as window:
+            assistant_actions.run({"do": "dock", "edge": "right"}, session)
+            assistant_actions.run({"do": "undock"}, session)
+        self.assertEqual(window.call_args_list, [mock.call("dock", edge="right"), mock.call("undock")])
+
+    def test_what_it_cant_do_or_couldnt_do_says_so(self):
+        out = assistant_actions.run({"do": "fly"}, FakeSession(self.db))
+        self.assertEqual((out["kind"], out["text"]), ("warning", "I can't do that one."))
+        out = assistant_actions.run({"do": "note", "id": "nope"}, FakeSession(self.db))  # no note: a KeyError
+        self.assertEqual((out["kind"], out["go"], out["rerun"]), ("warning", None, False))
+        self.assertTrue(out["text"].startswith("That didn't work: "))
+
+    def test_checking_for_updates(self):
+        import app_info
+        import connections
+        import updates
+
+        def check(windows=True, offline=False, available=(None, None), found=None):
+            with mock.patch.object(app_info, "is_windows_app", return_value=windows), \
+                    mock.patch.object(connections, "offline", return_value=offline), \
+                    mock.patch.object(updates, "available", return_value=available), \
+                    mock.patch.object(updates, "releases", return_value=found or {"stable": None, "beta": None}):
+                return assistant_actions.run({"do": "updates"}, FakeSession(self.db))
+
+        version = app_info.APP_VERSION
+        self.assertIn("The website is always the newest", check(windows=False)["text"])
+        out = check(offline=True)
+        self.assertEqual((out["kind"], out["go"]), ("warning", "privacy"))
+        out = check(available=({"version": "9.0.0", "url": "https://example.com/r", "beta": True}, None))
+        self.assertEqual((out["kind"], out["go"]), ("success", "download"))
+        self.assertIn(f"Version 9.0.0 (a beta) is out (you have {version})", out["text"])
+        self.assertIn("I couldn't reach GitHub", check()["text"])
+        newest = check(found={"stable": {"version": version}})
+        self.assertEqual(newest, {"text": f"You're on the newest version, {version}.", "kind": "success", "go": None,
+                                  "rerun": False})
+        self.assertIn("There's a beta, 9.1.0-beta.1", check(available=(None, {"version": "9.1.0-beta.1"}),
+                                                              found={"stable": {"version": version}})["text"])
+
     def test_how_the_app_looks(self):
         cases = {"make the text bigger": {"text": 1}, "bigger text": {"text": 1}, "zoom in": {"text": 1},
                  "make the font a bit smaller": {"text": -1}, "decrease text size": {"text": -1},
