@@ -220,8 +220,8 @@
       const name=$("analytics-team").value;if(!name)return;
       const result=await engine("team",{team:name,minimum:Number($("team-min").value)});
       $("team-name-save").value=name;$("team-players").value=state().teams[name].join("\n");
-      $("team-results").innerHTML=`<h3>${esc(name)}</h3>${teamStats(result.summary, result.situations)}<h3>Players</h3>${table(result.table)}<button class="btn small" id="team-csv">Download players CSV</button><h3>Matches</h3>${table(result.matches)}`;
-      $("team-csv").onclick=()=>download("r6-team-players.csv",csv(result.table),"text/csv");
+      $("team-results").innerHTML=`<h3>${esc(name)}</h3>${teamStats(result.summary, result.situations)}<h3>Players</h3>${table(result.table)}${result.table.length?'<button class="btn small" id="team-csv">Download players CSV</button>':""}<h3>Matches</h3>${table(result.matches)}`;
+      if(result.table.length)$("team-csv").onclick=()=>download("r6-team-players.csv",csv(result.table),"text/csv");
     });
     $("track-team").onclick=()=>safely(async()=>{const name=$("analytics-team").value;if(!name)return;real.seasonTeams[name]=[...real.teams[name]];real.removedSeasonTeams[chosenSeason]=(real.removedSeasonTeams[chosenSeason]||[]).filter(n=>n!==name);await save();notify(`Tracking ${name} in Season Tracker.`);});
     $("team-stats").onclick=show;$("analytics-team").onchange=show;
@@ -241,27 +241,36 @@
     if(sample){$("season-content").innerHTML='<p class="notice">Season tracking is off in the demo. Leave the demo to manage your own seasons.</p>';return;}
     const seasons=[...new Set([chosenSeason,"current",...real.matches.flatMap(m=>m.seasons || (m.season?[m.season]:[]))])];
     $("season-content").innerHTML=`<div class="workspace-form"><label>Season<select id="season-name">${seasons.map(n=>`<option ${n===chosenSeason?"selected":""}>${esc(n)}</option>`).join("")}</select></label><button class="btn" id="season-show">Show season</button><button class="btn" id="season-export">Export season JSON</button></div><p class="dim">Only checked matches and the players confirmed for each match count. Built teams and season teams are managed separately.</p><div id="season-team-controls"></div><div id="season-matches"></div><button class="btn primary" id="season-save">Save season matches</button><div id="season-results"></div>`;
+    // each match reads as History lists it: when it was played, the map and the score from your side
+    const lines=new Map(((await engine("overview")).history || []).map(line=>[line.source,line]));
+    const matchLabel=m=>{const line=lines.get(m.key);return `<span title="${esc(m.key)}">${esc(line ? line.when : m.key)} · ${esc(m.data.map)}${line ? ` · ${esc(line.result)}` : ""}</span>`;};
     let snapshot=null;
     const renderTeam=()=>{
       chosenSeasonTeam=$("season-team")?.value || "";
       const chosen=real.seasonTeamMatches[chosenSeason]?.[chosenSeasonTeam];
-      $("season-matches").innerHTML=real.matches.map((m,i)=>`<label class="saved-match"><input type="checkbox" data-season-match="${i}" ${(chosen ? chosen.includes(m.data.match_id) : (m.seasons || [m.season]).includes(chosenSeason))?"checked":""}>${esc(m.key)} · ${esc(m.data.map)}</label>`).join("");
+      $("season-matches").innerHTML=real.matches.map((m,i)=>`<label class="saved-match"><input type="checkbox" data-season-match="${i}" ${(chosen ? chosen.includes(m.data.match_id) : (m.seasons || [m.season]).includes(chosenSeason))?"checked":""}>${matchLabel(m)}</label>`).join("");
       const rows=snapshot.tables[chosenSeasonTeam] || [];
-      $("season-results").innerHTML=`<p>${snapshot.rounds_logged} rounds counted in ${esc(chosenSeason)}</p><h3>${esc(chosenSeasonTeam || "No season team")}: players</h3>${table(rows)}<button class="btn small" id="season-player-csv">Download players CSV</button><h3>Team statistics</h3>${teamStats(snapshot.summaries[chosenSeasonTeam], snapshot.situations[chosenSeasonTeam])}`;
-      $("season-player-csv").onclick=()=>download("r6-season-players.csv",csv(rows),"text/csv");
+      $("season-results").innerHTML=`<p>${snapshot.rounds_logged} rounds counted in ${esc(chosenSeason)}</p><h3>${esc(chosenSeasonTeam)}: players</h3>${table(rows)}${rows.length?'<button class="btn small" id="season-player-csv">Download players CSV</button>':""}<h3>Team statistics</h3>${teamStats(snapshot.summaries[chosenSeasonTeam], snapshot.situations[chosenSeasonTeam])}`;
+      if(rows.length)$("season-player-csv").onclick=()=>download("r6-season-players.csv",csv(rows),"text/csv");
     };
     const show=()=>safely(async()=>{
       chosenSeason=$("season-name").value;
       snapshot=await engine("season",{season:chosenSeason});
       const names=Object.keys(snapshot.rosters);
-      $("season-team-controls").innerHTML=`<div class="workspace-form"><label>Season team<select id="season-team">${names.map(n=>`<option ${n===chosenSeasonTeam?"selected":""}>${esc(n)}</option>`).join("")}</select></label><button class="btn" id="season-delete-team" ${names.length?"":"disabled"}>Delete season team</button></div><p class="dim">Deleting a season team removes its counted results only from the selected season. Built teams, saved matches and other seasons are kept. Track the team again from Team Analytics to restore an empty roster.</p>`;
+      $("season-save").hidden=!names.length;
+      if(!names.length){  // as the Windows app's tracker says: matches count for a tracked team, so there is nothing to pick yet
+        chosenSeasonTeam="";$("season-matches").innerHTML="";
+        $("season-team-controls").innerHTML='<p class="notice">No season teams yet. Build a team on Team Analytics and press <b>Track team in season</b>, then pick its matches here.</p>';
+        $("season-results").innerHTML=`<p>${snapshot.rounds_logged} rounds counted in ${esc(chosenSeason)}</p>`;
+        return;
+      }
+      $("season-team-controls").innerHTML=`<div class="workspace-form"><label>Season team<select id="season-team">${names.map(n=>`<option ${n===chosenSeasonTeam?"selected":""}>${esc(n)}</option>`).join("")}</select></label><button class="btn" id="season-delete-team">Delete season team</button></div><p class="dim">Deleting a season team removes its counted results only from the selected season. Built teams, saved matches and other seasons are kept. Track the team again from Team Analytics to restore an empty roster.</p>`;
       $("season-team").onchange=renderTeam;
       $("season-delete-team").onclick=()=>safely(async()=>{
         const name=$("season-team").value;if(!name||!confirm(`Delete ${name} and its counted results from ${chosenSeason}? Built teams and other seasons are kept.`))return;
         real.seasonTeamMatches[chosenSeason] ||= {};real.seasonTeamMatches[chosenSeason][name]=[];
         real.removedSeasonTeams[chosenSeason]=[...new Set([...(real.removedSeasonTeams[chosenSeason]||[]),name])];await save();await show();
       });
-      $("season-matches").innerHTML=real.matches.map((m,i)=>`<label class="saved-match"><input type="checkbox" data-season-match="${i}" ${(m.seasons || [m.season]).includes(chosenSeason)?"checked":""}>${esc(m.key)} · ${esc(m.data.map)}</label>`).join("");
       renderTeam();
     });
     $("season-show").onclick=show;$("season-name").onchange=show;
