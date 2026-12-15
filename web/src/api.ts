@@ -21,7 +21,6 @@ export interface TeamSeason {
   clutch_success_rate: number | null;
   kost_avg: number;
   eps?: number | null;
-  member_stats: PlayerSeason[];
 }
 
 export interface SeasonSummary {
