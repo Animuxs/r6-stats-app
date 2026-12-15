@@ -83,11 +83,11 @@ class Session:
         """The viewer's own clock, by their browser's time zone, without a zone (as the stats keep times): the
         website's server keeps UTC, a day ahead of America each evening, when that day's matches would drop off
         the schedule and "yesterday" would be the day before. The computer's own clock where the browser doesn't
-        say, or names a zone this computer doesn't know."""
+        say, or names anything but a zone this computer knows."""
         try:
             zone = st.context.timezone
             return datetime.now(ZoneInfo(zone)).replace(tzinfo=None) if zone else datetime.now()
-        except (ZoneInfoNotFoundError, ValueError):
+        except (ZoneInfoNotFoundError, ValueError, OSError):  # not a zone, a path, a folder of zones or too long
             return datetime.now()
 
     @property

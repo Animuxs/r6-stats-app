@@ -165,7 +165,8 @@ class TestTheViewersDay(unittest.TestCase):
         self.assertGreater(ahead, behind)  # 25 hours apart: never the same day
 
     def test_the_computers_own_date_when_the_browser_doesnt_say(self):
-        for zone in (None, "", "Not/A_Zone", "../../etc/passwd"):
+        # a folder of zones and a name too long for a file are errors of their own (OSError), not "not found"
+        for zone in (None, "", "Not/A_Zone", "../../etc/passwd", "America", "x" * 300):
             with self.subTest(zone=zone):
                 self.assertEqual(self.today_in(zone), date.today())
 
