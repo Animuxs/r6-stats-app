@@ -21,11 +21,13 @@
     if(Object.keys(value.availability).length>200 || Object.entries(value.availability).some(([n,s])=>n.length>180||!["Unconfirmed","Confirmed","Unavailable"].includes(s)))throw Error("Invalid availability values.");
     return {version:1,fixtures:value.fixtures,availability:value.availability,notes:value.notes};
   }
+  // when a fixture is, as the Windows app writes it (matchday_data.fixture_when): "Thu, Dec 17 · 19:00"
+  function fixtureWhen(when){const [y,m,d]=when.slice(0,10).split("-").map(Number),day=new Date(Date.UTC(y,m-1,d));return `${"Sun Mon Tue Wed Thu Fri Sat".split(" ")[day.getUTCDay()]}, ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[m-1]} ${String(d).padStart(2,"0")} · ${when.slice(11,16)}`;}
   function localDay(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;}
   function panel(){
     const p=plan(),demo=ctx.isDemo();
     const fixtures=p.fixtures.filter(f=>f.when.slice(0,10)>=localDay()).sort((a,b)=>a.when.localeCompare(b.when)).slice(0,3);
-    const upcoming=fixtures.map(f=>`<article class="md-fixture"><small>${esc(f.when.slice(0,16).replace("T"," · "))} · ${esc(f.timezone)}</small><b>vs ${esc(f.opponent)}</b><small>${esc(f.team)} · ${esc(f.kind)}</small></article>`).join("")||'<p class="md-empty">No upcoming matches entered.</p>';
+    const upcoming=fixtures.map(f=>`<article class="md-fixture"><small>${esc(fixtureWhen(f.when))} · ${esc(f.timezone)}</small><b>vs ${esc(f.opponent)}</b><small>${esc(f.team)} · ${esc(f.kind)}</small></article>`).join("")||'<p class="md-empty">No upcoming matches entered.</p>';
     const form=recentHtml||'<p class="md-empty">Confirm matches to see recent form.</p>';  // the Windows app's (matchday_data.recent_form_html)
     const people=roster().slice(0,10).map(n=>`<div class="md-person"><span>${esc(n)}</span><small>${esc(p.availability[n]||"Unconfirmed")}</small></div>`).join("")||'<p class="md-empty">Save a team to see its roster.</p>';
     $("matchday-panel").innerHTML=`<div class="matchday-panel"><section><h3>Upcoming matches</h3><p class="md-label">${demo?"Example schedule · demo only":"Manually entered schedule"}</p>${upcoming}</section><section><h3>Recent form</h3><p class="md-label">${demo?"Made-up demo results":"Confirmed matches"}</p>${form}</section><section><h3>Roster availability</h3><p class="md-label">${demo?"Sample availability":"Manual confirmations · never inferred"}</p>${people}</section><section><h3>Match prep</h3><p class="md-notes">${p.notes?esc(p.notes).replaceAll("\n","<br>"):"No preparation notes saved."}</p></section></div><button class="btn small" id="md-manage">Manage match-day workspace</button>`;

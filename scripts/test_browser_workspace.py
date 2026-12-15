@@ -67,6 +67,21 @@ class TestMatchday(unittest.TestCase):
         self.assertEqual(nothing["unknownZones"], [])
         self.assertTrue(json.loads(bridge.matchday_files(json.dumps(plan), "[]", "not a day"))["post"])
 
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_fixture_times_read_as_the_desktops(self):
+        """The panel's upcoming matches say when as the Windows app does: "Thu, Dec 17 · 19:00"."""
+        from matchday_data import fixture_when
+
+        script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
+        function = re.search(r"^  (function fixtureWhen\(when\)\{.*\})$", script, re.M).group(1)
+        whens = ["2026-12-17T19:00:00", "2027-01-01T00:05:00", "2028-02-29T23:59:00", "2030-03-09T18:30:00",
+                 "2100-12-31T07:00:00", "2000-01-03T12:00:00"]
+        done = subprocess.run([shutil.which("node"), "-e", f"{function}\nconsole.log(JSON.stringify("
+                               f"{json.dumps(whens)}.map(fixtureWhen)))"],
+                              capture_output=True, text=True, timeout=30, check=True)
+        self.assertEqual(json.loads(done.stdout), [fixture_when({"when": w}, zone=False) for w in whens])
+        self.assertIn("${esc(fixtureWhen(f.when))}", script)
+
     def test_the_page_offers_them(self):
         script = (BROWSER / "matchday.js").read_text(encoding="utf-8")
         for control in ("Add to calendar (.ics)", "Post the plan", "matchday_files", "ui.zones()"):
