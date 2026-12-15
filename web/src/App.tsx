@@ -265,7 +265,7 @@ export default function App() {
       if (saved.status === "fulfilled") setSeasons(saved.value.seasons);
       if (stats.status === "fulfilled") { setSummary(stats.value); setLoadError(""); }
       else { setSummary(null); setLoadError(stats.reason instanceof Error ? stats.reason.message : "API unavailable"); }
-      if (history.status === "fulfilled") setMatches(history.value.matches);
+      setMatches(history.status === "fulfilled" ? history.value.matches : []);  // never another season's
     });
     return () => { cancelled = true; };
   }, [season, reload]);
