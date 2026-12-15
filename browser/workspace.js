@@ -184,8 +184,11 @@
     const box = $("history-content");
     if (!state().matches.length) { box.innerHTML = '<p class="notice">Confirm a match on Dashboard, or try the demo season.</p>'; return; }
     const info = await engine("overview");
-    box.innerHTML = `<p class="dim">${info.summary.matches} confirmed matches. Only the players you picked count.</p><button class="btn small" id="history-xlsx">Download the season as Excel</button>` + [...state().matches].reverse().map((m,i) => `<article class="saved-match"><div><b>${esc(m.data.map)} · ${esc(m.data.final_score.join("–"))}</b><small>${esc(m.key)} · ${esc(m.players.join(", "))}</small></div><button class="btn small" data-open="${i}">Open match</button>${sample ? "" : `<button class="btn small" data-remove="${i}">Remove from stats</button>`}</article>`).join("");
-    const entries = [...state().matches].reverse();
+    // newest played first, as the stats read them; a match with no player picked isn't in them, so it comes last
+    const bySource = new Map(state().matches.map(m => [m.key, m])), listed = new Map();
+    for (const line of info.history || []) if (bySource.has(line.source) && !listed.has(bySource.get(line.source))) listed.set(bySource.get(line.source), line);
+    const entries = [...listed.keys(), ...[...state().matches].reverse().filter(m => !listed.has(m))];
+    box.innerHTML = `<p class="dim">${info.summary.matches} confirmed matches. Only the players you picked count.</p><button class="btn small" id="history-xlsx">Download the season as Excel</button>` + entries.map((m,i) => { const line = listed.get(m); return `<article class="saved-match"><div><b>${esc(m.data.map)} · ${esc(line ? line.result : m.data.final_score.join("–"))}</b><small title="${esc(m.key)}">${esc(line ? line.when : m.key)} · ${esc(m.players.join(", ") || "No players picked")}</small></div><button class="btn small" data-open="${i}">Open match</button>${sample ? "" : `<button class="btn small" data-remove="${i}">Remove from stats</button>`}</article>`; }).join("");
     $("history-xlsx").onclick = () => safely(async () => download("r6-season.xlsx", base64Bytes((await engine("export")).xlsx), XLSX));
     box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openSaved(entries[Number(b.dataset.open)]));
     box.querySelectorAll("[data-remove]").forEach(b => b.onclick = () => safely(async () => {

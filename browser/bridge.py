@@ -328,9 +328,14 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                     result["situations"] = {name: situation_table(s) for name, s in result["summaries"].items()}
             else:
                 from matchday_data import recent_form_html
+                from stats_db import match_result, nice_time
 
                 matches = db.match_list(db.me())
                 result = {"summary": db.summary(), "me": db.me(), "players": list(db.players().values()),
                           "matches": matches, "teams": db.rosters(), "tracked": db.players_by_match(),
-                          "form": recent_form_html(matches)}  # Match day's Recent form, as the Windows app's
+                          "form": recent_form_html(matches),  # Match day's Recent form, as the Windows app's
+                          # Match History's list, newest played first, the result from your side when you played
+                          "history": [{"source": r["source"], "when": nice_time(r["played_at"]),
+                                       "result": match_result(r) if r["player"] else f"{r['score0']}–{r['score1']}"}
+                                      for r in matches]}
         return json.dumps(result, ensure_ascii=False, allow_nan=False)

@@ -446,6 +446,35 @@ class TestTeamMatchRows(unittest.TestCase):
         self.assertEqual((drew["Score"], drew["Result"], drew["Against"]), ("4–4", "Draw", ""))  # "Team A" isn't a name
 
 
+class TestHistory(unittest.TestCase):
+    """Match History's list: newest played first, the result from your side, as the Windows app says them."""
+
+    def test_newest_played_first_and_the_result_from_your_side(self):
+        from stats_db import nice_time
+
+        season = list(demo_season.season().items())
+
+        def entry(i, flip=False):
+            key, match = season[i]
+            match = copy.deepcopy(match)
+            if flip:  # your team on the other side of the replay: its score is the second one
+                for player in match["players"]:
+                    player["team"] = 1 - player["team"]
+                match["final_score"].reverse()
+                match["team_names"].reverse()
+            return {"key": key, "data": match, "players": demo_season.ROSTER[:2], "seasons": []}
+
+        # the Sep 15 match saved before the Aug 24 one, which you won 7–5 from the second side
+        state = {"matches": [entry(5), entry(0, flip=True)], "teams": {}}
+        history = json.loads(bridge.workspace(json.dumps(state), "overview", "{}"))["history"]
+        self.assertEqual(history, [
+            {"source": season[5][0], "when": nice_time(season[5][1]["played_at"]), "result": "Won 7–4"},
+            {"source": season[0][0], "when": nice_time(season[0][1]["played_at"]), "result": "Won 7–5"}])
+        script = (BROWSER / "workspace.js").read_text(encoding="utf-8")
+        self.assertIn("for (const line of info.history || [])", script)
+        self.assertIn("line ? line.result : m.data.final_score", script)  # a match no player was picked in still shows
+
+
 class TestBrowserWorkspace(unittest.TestCase):
     def setUp(self):
         key, match = next(iter(demo_season.season().items()))
