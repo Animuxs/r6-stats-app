@@ -278,7 +278,7 @@ namespace R6MatchIntelligence
                     new Vector2(0f, -226f), new Vector2(690f, 46f), 12, new Color(0.63f, 0.71f, 0.68f), FontStyle.Normal, TextAnchor.MiddleLeft);
             }
             CreateText(_pageBody, "SEASON", new Vector2(0f, -385f), new Vector2(70f, 18f), 9, new Color(0.56f, 0.64f, 0.60f), FontStyle.Bold, TextAnchor.MiddleLeft);
-            CreateInput(_pageBody, "Season label", new Vector2(78f, -379f), new Vector2(180f, 33f), _season).onEndEdit.AddListener(value => _season = string.IsNullOrWhiteSpace(value) ? "current" : value.Trim());
+            CreateInput(_pageBody, "Season label", new Vector2(78f, -379f), new Vector2(180f, 33f), _season).onEndEdit.AddListener(ChangeSeason);
             _apiInput = CreateInput(_pageBody, "Local or hosted API URL", new Vector2(285f, -379f), new Vector2(350f, 33f), _apiBase);
             CreateButton(_pageBody, "CONNECT", new Vector2(646f, -379f), new Vector2(112f, 33f), ConnectApi);
         }
@@ -402,6 +402,14 @@ namespace R6MatchIntelligence
                     }
                 }
             }
+        }
+
+        private void ChangeSeason(string value)
+        {
+            var season = string.IsNullOrWhiteSpace(value) ? "current" : value.Trim();
+            if (season == _season) return;
+            _season = season;
+            StartCoroutine(RefreshData());  // its numbers at once, as a save now goes to it
         }
 
         private IEnumerator RefreshData()
