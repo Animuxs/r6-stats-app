@@ -110,6 +110,39 @@ class TeamHubTests(unittest.TestCase):
             self.store.save_document(self.token, 'planning', {'notes': 'stale'}, 0)
         self.assertEqual(self.store.document(self.token, 'planning'), ({'notes': 'new'}, 1))
 
+    def test_a_setting_another_member_saved_first_is_said_and_saving_again_works(self):
+        mine, theirs = (self.app(self.token) for _ in range(2))
+        for app in (mine, theirs):
+            app.switch_page('appearance.py').run()
+
+        def reset(app):
+            next(b for b in app.button if b.label == 'Restore the default theme').click().run()
+
+        reset(theirs)
+        reset(mine)
+        self.assertFalse(mine.exception)
+        self.assertTrue(any('Someone else updated' in e.value for e in mine.error))
+        reset(mine)  # with theirs on the page now, saving works
+        self.assertFalse(mine.exception)
+        self.assertFalse(mine.error)
+        self.assertEqual(self.store.document(self.token, 'theme')[1], 2)
+        # the same for the match-day notes
+        for app in (mine, theirs):
+            app.switch_page('matchday.py').run()
+
+        def notes(app, text):
+            app.text_area[0].set_value(text)
+            next(b for b in app.button if b.label == 'Save availability and notes').click().run()
+
+        notes(theirs, 'Theirs')
+        notes(mine, 'Mine')
+        self.assertFalse(mine.exception)
+        self.assertTrue(any('Someone else updated' in e.value for e in mine.error))
+        self.assertEqual(self.store.document(self.token, 'planning')[0]['notes'], 'Theirs')
+        notes(mine, 'Mine')
+        self.assertFalse(mine.exception)
+        self.assertEqual(self.store.document(self.token, 'planning')[0]['notes'], 'Mine')
+
     def test_recovery_revokes_a_live_app_session(self):
         app = self.app(self.token)
         self.store.logout(self.token)

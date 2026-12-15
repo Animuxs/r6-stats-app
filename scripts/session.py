@@ -216,8 +216,11 @@ class Session:
         value = MatchdayWorkspace.from_dict(workspace.to_dict()).to_dict()
         from team_runtime import current_team, store
         if not self.demo and current_team():
-            store().save_document(self.team_token, 'planning', value,
-                                  self.get('team_planning_revision', 0))
+            try:
+                store().save_document(self.team_token, 'planning', value, self.get('team_planning_revision', 0))
+            except ValueError:
+                self.pop('team_planning_revision')  # someone else saved first: theirs is shown next, then saving works
+                raise
             self.set('team_planning_revision', self.get('team_planning_revision', 0) + 1)
             return
         if not self.demo and is_windows_app():

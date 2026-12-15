@@ -200,7 +200,7 @@ def save(event: dict) -> None:
              "season": event["name"][:120] if name_season else ""}
     try:
         apply_competition(value)
-    except OSError as error:
+    except (ValueError, OSError) as error:  # a team workspace another member saved first, say
         Session().leave_note("league", "error", f"Couldn't save it: {error}")
         return
     notes = [f"Saved: {team + ' in ' if team else ''}{event['name']}."
@@ -214,7 +214,7 @@ def save(event: dict) -> None:
         try:
             apply_theme(rosters.theme_of(roster_team))
             notes.append("Your team's colors and logo are on the app.")
-        except OSError as error:
+        except (ValueError, OSError) as error:
             notes.append(f"Couldn't save your team's colors: {error}")
     Session().leave_note("league", "success", " ".join(notes))
 
@@ -402,7 +402,7 @@ def necc_directory() -> None:
                              secondary=DEFAULT_THEME["secondary"],
                              logo=team.get("logo_url") or school.get("logo_url") or ""))
             st.rerun()
-        except OSError as error:
+        except (ValueError, OSError) as error:
             st.error(f"Could not save appearance: {error}")
     st.page_link("appearance.py", label="Customize colors and upload your logo", icon=":material/palette:")
     logo_column, details_column = st.columns([1, 2])

@@ -22,6 +22,18 @@ VETO_PERCENTS = ("Rounds won %", "Attack %", "Defense %")
 class MatchdayTab(Tab):
     title, name = "Match-day workspace", "matchday"
 
+    def save(self, workspace: MatchdayWorkspace, done: str = "") -> None:
+        """Save the planning data and show the page again (with `done` said), or say why it couldn't be saved:
+        a full disk, or a team workspace another member saved first."""
+        try:
+            self.session.save_matchday(workspace)
+        except (ValueError, OSError) as problem:
+            st.error(f"Couldn't save it: {problem}")
+            return
+        if done:
+            self.note("success", done)
+        st.rerun()
+
     def render(self):
         st.caption("Plan upcoming matches, confirm your roster and keep preparation notes. No schedule or availability is inferred from replays.")
         if self.session.demo:
@@ -48,9 +60,7 @@ class MatchdayTab(Tab):
             else:
                 workspace.fixtures.append(dict(id=uuid4().hex, opponent=opponent.strip(), team=team.strip(),
                                                when=datetime.combine(day, start).isoformat(), timezone=timezone, kind=kind))
-                self.session.save_matchday(workspace)
-                self.note("success", "Fixture saved.")
-                st.rerun()
+                self.save(workspace, "Fixture saved.")
         if workspace.fixtures:
             choices = {f["id"]: f for f in sorted(workspace.fixtures, key=lambda f: f["when"][:19])}
             selected = st.selectbox("Saved fixture", list(choices),
@@ -58,8 +68,7 @@ class MatchdayTab(Tab):
             row = st.container(horizontal=True)
             if row.button("Remove fixture"):
                 workspace.fixtures = [f for f in workspace.fixtures if f["id"] != selected]
-                self.session.save_matchday(workspace)
-                st.rerun()
+                self.save(workspace)
             self.calendar(workspace.upcoming(self.session.today), row)
         report = self.scouting(workspace)
         with self.stats() as db:
@@ -74,9 +83,7 @@ class MatchdayTab(Tab):
         if save:
             workspace.availability.update(selections)
             workspace.notes = notes
-            self.session.save_matchday(workspace)
-            self.note("success", "Match-day notes and availability saved.")
-            st.rerun()
+            self.save(workspace, "Match-day notes and availability saved.")
         post = st.popover("Post the plan", icon=":material/forum:",
                           help="The next match, the map veto, who's in and your notes, as one message for Discord or a "
                                "team chat")
@@ -91,11 +98,10 @@ class MatchdayTab(Tab):
                 if uploaded.size > 1000000:
                     raise ValueError("Choose a match-day backup under 1 MB.")
                 restored = MatchdayWorkspace.from_dict(json.loads(uploaded.getvalue()))
-                self.session.save_matchday(restored)
-                self.note("success", "Match-day planning data restored.")
-                st.rerun()
-            except (ValueError, OSError) as exc:
+            except ValueError as exc:
                 st.error(str(exc))
+            else:
+                self.save(restored, "Match-day planning data restored.")
         st.caption("The Windows app saves planning data on this computer. The hosted app keeps it in your private browser session; export a backup before leaving.")
 
 

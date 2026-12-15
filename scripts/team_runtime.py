@@ -67,7 +67,11 @@ def write_document(name, value):
     session, key = Session(), 'team_revision_' + name
     if not session.has(key):
         read_document(name)
-    store().save_document(session.team_token, name, value, session.get(key))
+    try:
+        store().save_document(session.team_token, name, value, session.get(key))
+    except AccountError:
+        session.pop(key)  # someone else saved first: what's shown next is theirs, and saving after that works
+        raise
     session.set(key, session.get(key) + 1)
 
 
