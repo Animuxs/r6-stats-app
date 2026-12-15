@@ -227,11 +227,12 @@ class BoardTab(Tab):
         getattr(self, f"draw_{panel['kind']}")(panel, vocab, db)
 
     def draw_ask(self, panel: dict, vocab: Vocab, db) -> None:
-        show_reply(as_message(answer_anything(panel["about"], db, vocab=vocab, page="board")))
+        show_reply(as_message(answer_anything(panel["about"], db, vocab=vocab, page="board", now=self.session.now)))
 
     def draw_chart(self, panel: dict, vocab: Vocab, db) -> None:
-        spec = ChartSpec(**panel["spec"]) if panel["spec"] else parse(panel["about"], vocab)
-        draw(build(spec, db, vocab), height=280)
+        now = self.session.now
+        spec = ChartSpec(**panel["spec"]) if panel["spec"] else parse(panel["about"], vocab, now)
+        draw(build(spec, db, vocab, now), height=280)
 
     def draw_note(self, panel: dict, vocab: Vocab, db) -> None:
         st.markdown(md(panel["about"]).replace("\n", "  \n"))

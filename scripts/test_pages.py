@@ -308,11 +308,10 @@ class TestMatchHistoryActions(unittest.TestCase):
 class TestTheViewersDay(unittest.TestCase):
     """The app goes by the viewer's clock (Session.now), not the server's: on the website it's UTC."""
 
-    def start(self):
+    def start(self, now=datetime(2020, 1, 1, 19, 30)):  # before the server's day
         from session import Session
 
-        viewer = mock.patch.object(Session, "now", new_callable=mock.PropertyMock,
-                                   return_value=datetime(2020, 1, 1, 19, 30))  # before the server's day
+        viewer = mock.patch.object(Session, "now", new_callable=mock.PropertyMock, return_value=now)
         viewer.start()
         self.addCleanup(viewer.stop)
         return SITUATIONS[2].start(self)  # the demo season, whose fixtures are two, four and seven days on
@@ -334,6 +333,15 @@ class TestTheViewersDay(unittest.TestCase):
         self.assertFalse(problems(at))
         self.assertTrue(any(m.value.startswith("Your next match: **Metro Tech**, Fri, Jan 03") for m in at.markdown),
                         [m.value for m in at.markdown][:8])
+
+    def test_a_chart_of_the_last_days(self):
+        """The demo season ends on Oct 9, 2026: the week before the 10th has matches in it, the server's hasn't."""
+        at = self.start(datetime(2026, 10, 10, 12))
+        at.switch_page("charts.py").run()
+        at.text_input(key="chart_prompt").set_value("my K/D by day over the last 7 days")
+        at.button(key="FormSubmitter:chart_form-Draw").click().run()
+        self.assertFalse(problems(at))
+        self.assertTrue(at.get("vega_lite_chart"))
 
 
 class TestCoachTab(unittest.TestCase):

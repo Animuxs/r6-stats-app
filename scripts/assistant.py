@@ -1524,7 +1524,7 @@ def answer_anything(question: str, db: StatsDB, *, vocab: Vocab | None = None, n
 def chart_reply(question: str, db: StatsDB, vocab: Vocab, now: datetime | None = None) -> Reply:
     """A chart of what was asked for."""
     spec = chart_engine.parse(question, vocab, now)
-    chart = chart_engine.build(spec, db, vocab)
+    chart = chart_engine.build(spec, db, vocab, now)
     if not chart.ok:
         return Reply(f"I couldn't draw that: {' '.join(chart.notes)}", "chart", answered=False,
                      links=[("charts", "Build it on Charts")])

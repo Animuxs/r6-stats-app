@@ -99,7 +99,7 @@ def _from_prompt() -> None:
     with session.stats() as db:
         if not db.summary()["matches"]:
             return
-        spec = parse(text, Vocab.from_db(db))
+        spec = parse(text, Vocab.from_db(db), session.now)
     _put(session, spec)
     session.set("chart_asked", text)
     session.set("chart_customizing", False)
@@ -334,7 +334,7 @@ class ChartsTab(Tab):
             mate = next((name for name, _ in db.teammates(me, limit=1)), None) if me else None
             if asked := self.session.pop("chart_from_elsewhere", None):  # the assistant's or Ask's chart
                 self.session.set("chart_prompt", asked)
-                _put(self.session, parse(asked, vocab))
+                _put(self.session, parse(asked, vocab, self.session.now))
                 self.session.set("chart_asked", asked)
             with st.form("chart_form", border=False):
                 left, right = st.columns([5, 1], vertical_alignment="bottom")
@@ -352,7 +352,7 @@ class ChartsTab(Tab):
                       help="Every stat and way to slice it, stats of your own, filters down to the round (the score, "
                            "the opening duel, the defuser, man down), periods side by side, and how the chart looks")
             spec = self.menus(vocab, db, advanced)
-            chart = build(spec, db, vocab)
+            chart = build(spec, db, vocab, self.session.now)
             st.divider()
             draw(chart, height=380)
             if chart.ok:
