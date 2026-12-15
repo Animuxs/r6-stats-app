@@ -1,13 +1,14 @@
 """Portable match-day planning data; no network requests or inferred availability."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from zoneinfo import ZoneInfo
 
 from metrics_engine import chat_safe
-from scouting import meeting_row, meetings, record
+from scouting import every_meeting, meeting_row, meetings, record
 from stats_db import nice_day
 
 AVAILABILITY = ("Unconfirmed", "Confirmed", "Unavailable")
@@ -91,7 +92,19 @@ def head_to_head(db, opponent: str, before: str | None = None, leave_out: str | 
     earlier than the replay's). None when there's no name or it's not known who you are."""
     if not db.me() or not opponent.strip():
         return None
-    games = meetings(db, opponent, before, leave_out)  # the same meetings as Match day's scouting report
+    return _record_line(meetings(db, opponent, before, leave_out))  # the same meetings as Match day's scouting report
+
+
+def head_to_heads(db, opponents: Iterable[str]) -> dict[str, str | None]:
+    """head_to_head for each of `opponents` (by its name in lower case), from one read of your matches: the
+    match-day panel shows a line for each upcoming one on every page."""
+    if not db.me():
+        return {o.casefold(): None for o in opponents}
+    among = every_meeting(db)
+    return {o.casefold(): _record_line(meetings(db, o, among=among)) if o.strip() else None for o in opponents}
+
+
+def _record_line(games: list[dict]) -> str:
     if not games:
         return "First meeting in your stats"
     wins, losses, draws = record(games)

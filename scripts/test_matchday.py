@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from matchday_data import (MatchdayWorkspace, calendar_file, demo_workspace, fixture_detail, fixture_zone, head_to_head,
-                           panel_html, team_post)
+                           head_to_heads, panel_html, team_post)
 from session import Session
 
 
@@ -225,6 +225,17 @@ class TestHeadToHead(unittest.TestCase):
                 self.assertTrue(line.endswith(f"{last['Result'].lower()} {last['Score']}"))
             else:
                 self.assertEqual(line, "First meeting in your stats")
+
+    def test_every_upcoming_opponent_at_once_from_one_read_of_your_matches(self):
+        opponents = ["Metro Tech", "  harbor STATE", "A team never played", " "]
+        asked = []
+        self.db._conn.set_trace_callback(lambda sql: asked.append(sql) if "AS name" in sql else None)
+        self.addCleanup(self.db._conn.set_trace_callback, None)
+        records = head_to_heads(self.db, opponents)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(records, {o.casefold(): head_to_head(self.db, o) for o in opponents})
+        with mock.patch.object(self.db, "me", return_value=None):  # not known who you are yet
+            self.assertEqual(head_to_heads(self.db, opponents), {o.casefold(): None for o in opponents})
 
     def test_every_demo_fixture_has_a_record(self):
         for fixture in demo_workspace(date(2026, 10, 16)).upcoming(date(2026, 10, 16)):

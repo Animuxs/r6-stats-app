@@ -14,7 +14,7 @@ from boards import KINDS, MAX_BOARDS, MAX_NAME, MAX_PANELS, MAX_TEXT, TEMPLATES
 from chart_engine import ChartSpec, build, parse
 from chart_view import draw
 from map_pool import map_pool, veto_hint
-from matchday_data import fixture_when, head_to_head
+from matchday_data import fixture_when, head_to_heads
 from player_profile import HEADLINE, form_trend, profile
 from recap import headline, recap, sittings
 from scouting import scout
@@ -302,8 +302,9 @@ class BoardTab(Tab):
 
     def draw_fixtures(self, panel: dict, vocab: Vocab, db) -> None:
         upcoming = self.session.matchday.upcoming(self.session.today)[:5]
+        records = head_to_heads(db, [f["opponent"] for f in upcoming])
         for fixture in upcoming:
-            record = head_to_head(db, fixture["opponent"])
+            record = records[fixture["opponent"].casefold()]
             st.markdown(f"**vs {md(fixture['opponent'])}** · {md(fixture_when(fixture))}"
                         + (f"  \n{md(record)}" if record else ""))
         if not upcoming:

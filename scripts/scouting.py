@@ -157,20 +157,30 @@ def same_team(a: str | None, b: str | None) -> bool:
     return bool(a and b) and " ".join(a.casefold().split()) == " ".join(b.casefold().split())
 
 
-def meetings(db: StatsDB, opponent: str, before: str | None = None, leave_out: str | None = None) -> list[dict]:
+def meetings(db: StatsDB, opponent: str, before: str | None = None, leave_out: str | None = None,
+             among: list[dict] | None = None) -> list[dict]:
     """Your matches against `opponent`, newest first: only those before `before` (a played_at), and never the match
-    `leave_out` (the one on screen). Every view of a head-to-head (Match day, the rail, the Dashboard, the dock)
-    reads them from here, so they always agree."""
-    me = db.me()
-    if not me or not opponent.strip():
+    `leave_out` (the one on screen); from `among` (every_meeting's, read once for several opponents) when given.
+    Every view of a head-to-head (Match day, the rail, the Dashboard, the dock) reads them from here, so they
+    always agree."""
+    if not opponent.strip():
         return []
-    rows = db.query(
+    rows = every_meeting(db, before, leave_out) if among is None else among
+    return [r for r in rows if same_team(r["name"], opponent)]
+
+
+def every_meeting(db: StatsDB, before: str | None = None, leave_out: str | None = None) -> list[dict]:
+    """Your matches against any team the replays name, newest first, as meetings takes them ([] when it's not known
+    who you are)."""
+    me = db.me()
+    if not me:
+        return []
+    return db.query(
         f"""SELECT m.match_id, m.played_at, m.map, m.score0, m.score1, t.team, t.won, {OPPONENT_SQL} AS name
             FROM match_players t JOIN matches m ON m.match_id = t.match_id
             WHERE t.player_key = ? AND {OPPONENT_SQL} IS NOT NULL AND m.match_id IS NOT ?
               AND (? IS NULL OR m.played_at < ?)
             ORDER BY m.played_at DESC, m.match_id DESC""", [me.casefold(), leave_out, before, before])
-    return [r for r in rows if same_team(r["name"], opponent)]
 
 
 def meeting_row(game: dict[str, Any]) -> dict[str, Any]:
