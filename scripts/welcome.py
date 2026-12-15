@@ -40,7 +40,8 @@ WHATS_NEW: dict[str, tuple[str, list[str]]] = {
         "chance, with the same check as **Coach**.",
         "**The browser edition works offline** once Python has loaded: its fonts and its zip reader are inside "
         "the page, so it fetches nothing else from other sites. Its pages read like the Windows app's too: the "
-        "same tables and numbers, scores from your side, and your record against each upcoming opponent.",
+        "same tables and numbers, scores from your side, and your record against each upcoming opponent. Its "
+        "**Ask** answers with the same assistant as this app, charts included.",
     ]),
     "1.11": ("Your stats on every PC, out to any spreadsheet, and the app the way you read best", [
         "**Sync & devices**: pick a folder in your own OneDrive, Google Drive, Dropbox or iCloud, and every PC you "
