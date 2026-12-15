@@ -516,6 +516,19 @@ class TestRenamedPlayers(unittest.TestCase):
                 self.assertEqual(db.me(), "a2")
                 self.assertEqual(len(asked), 3)
 
+    def test_nothing_read_in_a_change_that_is_undone_is_kept(self):
+        """A change undone (an error partway, say) leaves the database's change counts as they were, so who you are
+        and whose names are whose, read while it was under way, are read again after."""
+        db = self.db
+        self.add(20)
+        self.assertEqual((db.me(), db.key_of("a2")), ("a1", "a2"))
+        with self.assertRaises(RuntimeError), db._conn:
+            db._conn.execute("UPDATE matches SET recorder = 'a2'")
+            db._conn.execute("UPDATE match_players SET player_key = 'other' WHERE player = 'a2'")
+            self.assertEqual((db.me(), db.key_of("a2")), ("a2", "other"))
+            raise RuntimeError("undone")
+        self.assertEqual((db.me(), db.key_of("a2")), ("a1", "a2"))
+
     def test_names_linked_by_hand(self):
         """Two accounts (a second one, or a name changed before replays said whose account it was) are one player
         once they're linked, and two again once they're unlinked."""

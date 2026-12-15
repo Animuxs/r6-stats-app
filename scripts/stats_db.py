@@ -407,8 +407,8 @@ class StatsDB:
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._columns: dict[str, list[str]] = {}
-        self._names_seen: tuple[tuple[int, int], dict[str, tuple[str, str]]] | None = None  # _names()'
-        self._me_seen: tuple[tuple[int, int], str | None] | None = None  # me()'s, kept the same way
+        self._names_seen: tuple[tuple[int, int] | None, dict[str, tuple[str, str]]] | None = None  # _names()'
+        self._me_seen: tuple[tuple[int, int] | None, str | None] | None = None  # me()'s, kept the same way
         self._adding = 0  # adding_many()s open: who's the same player waits for the last to end
         self._relink = False  # ...and something changed it meanwhile
         with self._conn:
@@ -1063,7 +1063,7 @@ class StatsDB:
             # A selected team profile changes the viewing perspective, never replay ownership.
             return self.shown_name(self.viewer)
         changed = self._version()  # every page asks, some for each upcoming opponent: worked out once a change
-        if self._me_seen is None or self._me_seen[0] != changed:
+        if changed is None or self._me_seen is None or self._me_seen[0] != changed:
             recorded: dict[str, tuple[int, str, str]] = {}  # player key: (replays, the last one's time, a name)
             for r in self._conn.execute("SELECT recorder, COUNT(*) AS n, MAX(COALESCE(played_at, '')) AS last"
                                         " FROM matches WHERE recorder IS NOT NULL GROUP BY recorder"):
@@ -1084,15 +1084,18 @@ class StatsDB:
 
     # ----------------------------------------------------- who's who ----
 
-    def _version(self) -> tuple[int, int]:
-        """Changes whenever the database does, on this connection or another one."""
+    def _version(self) -> tuple[int, int] | None:
+        """Changes whenever the database does, on this connection or another one. None during a change not yet
+        saved: undoing it leaves both counts as they were, so nothing read meanwhile may be kept."""
+        if self._conn.in_transaction:
+            return None
         return self._conn.execute("PRAGMA data_version").fetchone()[0], self._conn.total_changes
 
     def _names(self) -> dict[str, tuple[str, str]]:
         """{every username played under, casefolded: (that name as last seen, the key of the player it's counted
         for)}. Kept until the database changes, here or on another connection to it."""
         changed = self._version()
-        if self._names_seen is None or self._names_seen[0] != changed:
+        if changed is None or self._names_seen is None or self._names_seen[0] != changed:
             found = {r["player"].casefold(): (r["player"], r["player_key"]) for r in self._conn.execute(
                 "SELECT mp.player, mp.player_key, MAX(COALESCE(m.played_at, '')) AS last FROM match_players mp"
                 " JOIN matches m USING (match_id) GROUP BY mp.player, mp.player_key ORDER BY last")}
