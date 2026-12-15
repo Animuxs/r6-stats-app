@@ -255,12 +255,14 @@ export default function App() {
   const parsedMatch = parsed[shown]?.match ?? null;
   const [selectedPlayers, setSelectedPlayers] = useState<string[]>([]);
   const [reload, setReload] = useState(0);
+  const [seasons, setSeasons] = useState<string[]>([]);  // every season with stats, the app's named ones too
 
   useEffect(() => {
     let cancelled = false;
-    Promise.allSettled([api.health(), api.summary(season), api.matches(season)]).then(([health, stats, history]) => {
+    Promise.allSettled([api.health(), api.summary(season), api.matches(season), api.seasons()]).then(([health, stats, history, saved]) => {
       if (cancelled) return;
       setApiOnline(health.status === "fulfilled");
+      if (saved.status === "fulfilled") setSeasons(saved.value.seasons);
       if (stats.status === "fulfilled") { setSummary(stats.value); setLoadError(""); }
       else { setSummary(null); setLoadError(stats.reason instanceof Error ? stats.reason.message : "API unavailable"); }
       if (history.status === "fulfilled") setMatches(history.value.matches);
@@ -369,7 +371,7 @@ export default function App() {
     </header>
     <Suspense fallback={<div className="scene-header scene-fallback"><span>INITIALIZING TACTICAL SCENE</span></div>}><SceneHeader accent={accent} school={selectedSchool} /></Suspense>
     <div className="content-shell">
-      <div className="subbar"><div className="breadcrumb"><span>COMMAND CENTER</span><i>/</i><strong>{activeModule.toUpperCase()}</strong></div><label className="season-control"><span>SEASON</span><select value={season} onChange={(event) => setSeason(event.target.value)}><option value="current">CURRENT</option>{(summary?.players.length ? [summary.season] : []).filter((item) => item !== "current").map((item) => <option key={item} value={item}>{item.toUpperCase()}</option>)}</select><ChevronDown size={13} /></label></div>
+      <div className="subbar"><div className="breadcrumb"><span>COMMAND CENTER</span><i>/</i><strong>{activeModule.toUpperCase()}</strong></div><label className="season-control"><span>SEASON</span><select value={season} onChange={(event) => setSeason(event.target.value)}>{[...new Set(["current", ...seasons, season])].map((item) => <option key={item} value={item}>{item.toUpperCase()}</option>)}</select><ChevronDown size={13} /></label></div>
       {loadError && !summary && <div className="notice notice-error"><WifiOff size={15} /><span>API unavailable: {loadError}. Start `uvicorn api:app --app-dir scripts --host 127.0.0.1 --port 8000`.</span></div>}
       {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
       {notice && <div className="notice notice-success"><Check size={15} /><span>{notice}</span><button onClick={() => setNotice("")} aria-label="Dismiss notice">×</button></div>}

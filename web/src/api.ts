@@ -96,6 +96,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
+  seasons: () => request<{ seasons: string[] }>("/seasons"),
   summary: (season: string) => request<SeasonSummary>(`/seasons/${encodeURIComponent(season)}/summary`),
   matches: (season: string) => request<{ matches: MatchHistoryItem[] }>(`/seasons/${encodeURIComponent(season)}/matches`),
   schools: () => request<{ schools: School[]; source: string }>("/schools"),
