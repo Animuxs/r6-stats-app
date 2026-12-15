@@ -541,6 +541,13 @@ class TestBrowserWorkspace(unittest.TestCase):
         self.state["matches"].append(copy.deepcopy(self.entry))
         self.assertEqual(self.run_engine("operators", player=self.entry["players"][0]), original)
 
+    def test_operators_list_their_side_as_the_windows_app_does(self):
+        rows = self.run_engine("operators", player=self.entry["players"][0])
+        self.assertTrue(rows)
+        self.assertEqual([list(r)[:2] for r in rows], [["Operator", "Side"]] * len(rows))
+        self.assertTrue({r["Side"] for r in rows} <= {"⚔\ufe0e Attack", "♜ Defense", ""})
+        self.assertTrue(any(r["Side"] for r in rows))
+
     def test_match_can_belong_to_independent_seasons(self):
         from ask_engine import situation_table
 

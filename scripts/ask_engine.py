@@ -44,7 +44,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
-from metrics_engine import round_eps
+from metrics_engine import round_eps, side_label
 from season_stats import GENERIC_TEAM_NAMES
 from stats_db import EVENT, EVENT_SQL, MATCH_TYPES, STAGE_SQL, STAGES, TYPE_SQL, StatsDB, nice_day, nice_time
 
@@ -2663,6 +2663,22 @@ def operator_table(db: StatsDB, player: str, match_ids: list[str] | None = None)
              "K/D": table_value(r["kd"], "ratio"), "KPR": table_value(r["kpr"], "ratio"), "Headshot %": table_value(r["hs"], "pct"),
              "Opening duel %": table_value(r["entry_rate"], "pct")}
             for r in rows]
+
+
+def operator_sides(db: StatsDB, player: str) -> dict[str, str]:
+    """Each operator's side ("⚔ Attack" or "♜ Defense"), from the rounds this player picked it in."""
+    sides: dict[str, str] = {}
+    for r in db.operator_picks(player):
+        if r["side"]:
+            sides.setdefault(r["operator"], side_label(r["side"]))  # the side it was picked on most
+    return sides
+
+
+def operator_side_table(db: StatsDB, player: str, match_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    """operator_table with each operator's side after its name, as Operator Analytics lists them."""
+    sides = operator_sides(db, player)  # an operator's side is the same in every match
+    return [{"Operator": r["Operator"], "Side": sides.get(r["Operator"], ""),
+             **{k: v for k, v in r.items() if k != "Operator"}} for r in operator_table(db, player, match_ids)]
 
 
 def suggestions(vocab: Vocab, db: StatsDB, count: int = 8) -> list[str]:

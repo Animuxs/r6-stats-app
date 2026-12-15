@@ -255,7 +255,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
     """
     from stats_db import StatsDB
     from season_stats import StatsManager
-    from ask_engine import ask, operator_table, situation_table, team_report, team_summary
+    from ask_engine import ask, operator_side_table, situation_table, team_report, team_summary
     from team_tables import match_rows, player_table, season_player_table
 
     state, args = json.loads(payload), json.loads(argument)
@@ -302,7 +302,7 @@ def workspace(payload: str, action: str = "overview", argument: str = "{}") -> s
                 result["table"] = player_table(result["players"])
                 result["situations"] = situation_table(result["summary"])
             elif action == "operators":
-                result = operator_table(db, str(args.get("player") or db.me() or ""))
+                result = operator_side_table(db, str(args.get("player") or db.me() or ""))
             elif action == "season":
                 season = str(args.get("season") or "current")[:180]
                 with StatsManager(path, season=season) as manager:

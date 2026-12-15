@@ -7,8 +7,7 @@ from __future__ import annotations
 import streamlit as st
 
 import match_types
-from ask_engine import operator_table
-from metrics_engine import side_label
+from ask_engine import operator_side_table
 from operator_stats import match_operator_rows
 from tab import Tab
 from table_export import export_menu
@@ -29,15 +28,6 @@ def this_match(match: dict) -> None:
                 extra={"Sites": site_rows} if site_rows else None)
     st.subheader("Site performance")
     st.dataframe(site_rows, hide_index=True)
-
-
-def operator_sides(db, player_key: str) -> dict[str, str]:
-    """Each operator's side ("⚔ Attack" or "♜ Defense"), from the rounds this player picked it in."""
-    sides: dict[str, str] = {}
-    for r in db.operator_picks(player_key):
-        if r["side"]:
-            sides.setdefault(r["operator"], side_label(r["side"]))  # the side it was picked on most
-    return sides
 
 
 class OperatorsTab(Tab):
@@ -85,9 +75,7 @@ class OperatorsTab(Tab):
             player = st.selectbox("Player", keys,
                                   format_func=lambda k: players[k] + (" (you)" if players[k] == me else ""))
             ids, picked = match_types.scope(db.team_matches([player], 1), "operators", maps=True)
-            sides = operator_sides(db, player)  # an operator's side is the same in every match
-            table = [{"Operator": r["Operator"], "Side": sides.get(r["Operator"], ""),
-                      **{k: v for k, v in r.items() if k != "Operator"}} for r in operator_table(db, player, ids)]
+            table = operator_side_table(db, player, ids)
         over = f"their matches picked above ({picked})" if picked else "all their matches"
         if not table:
             st.info(md(f"No operator picks recorded for {players[player]} over {over}."))
