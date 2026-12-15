@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import copy
 import functools
+import io
 import json
 import sqlite3
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -126,6 +128,25 @@ class TestApi(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual([m["name"] for m in response.json()["matches"]], ["Match-A", "Match-B"])
         self.assertEqual(parse.call_count, 2)
+
+    def test_a_zipped_match_folder_is_parsed(self):  # was a 500: the upload couldn't be read as a zip
+        rec = b"dissect\x00" + bytes(2000)
+        zipped = io.BytesIO()
+        with zipfile.ZipFile(zipped, "w") as zf:
+            zf.writestr("Match-A/Match-A-R01.rec", rec)
+            zf.writestr("Match-A/Match-A-R02.rec", rec)
+            zf.writestr("Match-A/notes.txt", b"hello")
+        with mock.patch.object(api, "r6_dissect_available", return_value=True), \
+                mock.patch.object(api, "parse_match", return_value=(SAMPLE_MATCH, {}, [])) as parse:
+            response = self.client.post("/api/v1/replays/parse", files=[
+                ("files", ("Match-A.zip", zipped.getvalue(), "application/zip"))])
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual([m["name"] for m in response.json()["matches"]], ["Match-A"])
+            self.assertEqual([Path(p).name for p in parse.call_args.args[0]], ["Match-A-R01.rec", "Match-A-R02.rec"])
+            damaged = self.client.post("/api/v1/replays/parse", files=[
+                ("files", ("Match-B.zip", zipped.getvalue()[:-30], "application/zip"))])
+        self.assertEqual(damaged.status_code, 400, damaged.text)
+        self.assertIn("Match-B.zip is not a valid zip file", damaged.json()["detail"])
 
     def test_school_catalog_keeps_non_ascii_names(self):
         catalog = {"schools": [{"name": "Université Laval", "teams": [{"name": "R6", "roster": ["Émile"]}]}]}

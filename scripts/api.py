@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -113,13 +114,12 @@ class ReplayPathRequest(BaseModel):
     path: str
 
 
-class _MemoryUpload:
-    def __init__(self, name: str, data: bytes):
-        self.name = name
-        self._data = data
+class _MemoryUpload(io.BytesIO):
+    """An uploaded file as save_uploads takes one: its bytes, readable and seekable as a zip needs, and its name."""
 
-    def getbuffer(self) -> memoryview:
-        return memoryview(self._data)
+    def __init__(self, name: str, data: bytes):
+        super().__init__(data)
+        self.name = name
 
 
 def _season_or_400(season: str) -> str:
