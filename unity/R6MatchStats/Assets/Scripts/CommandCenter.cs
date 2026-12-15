@@ -401,8 +401,8 @@ namespace R6MatchIntelligence
 
         private IEnumerator RefreshData()
         {
-            yield return Get("/seasons/" + UnityWebRequest.EscapeURL(_season) + "/summary", value => _summaryJson = value);
-            yield return Get("/seasons/" + UnityWebRequest.EscapeURL(_season) + "/matches", value => _historyJson = value);
+            yield return Get(SeasonPath() + "/summary", value => _summaryJson = value);
+            yield return Get(SeasonPath() + "/matches", value => _historyJson = value);
             DrawPage();
         }
 
@@ -427,7 +427,7 @@ namespace R6MatchIntelligence
             if (_pickedPlayers.Count == 0) { SetStatus("Pick the players to track from this match first."); yield break; }
             var body = BuildLogPayload(_currentReplay);
             SetStatus("Saving tracked rounds...");
-            yield return Post("/seasons/" + UnityWebRequest.EscapeURL(_season) + "/matches/log", body, value =>
+            yield return Post(SeasonPath() + "/matches/log", body, value =>
             {
                 var result = JsonUtility.FromJson<LogResult>(value);
                 SetStatus("Saved " + result.rounds_logged + " player-rounds; " + result.rounds_skipped_duplicate + " duplicates skipped.");
@@ -472,7 +472,7 @@ namespace R6MatchIntelligence
         {
             if (team.roster == null || team.roster.Length == 0) { SetStatus("This school team has no published roster."); yield break; }
             var body = JsonUtility.ToJson(new RosterBody { team = team.name, players = team.roster });
-            yield return Post("/seasons/" + UnityWebRequest.EscapeURL(_season) + "/rosters", body,
+            yield return Post(SeasonPath() + "/rosters", body,
                 value => SetStatus(team.roster.Length + " players added to " + team.name + "."));
             yield return RefreshData();
         }
@@ -507,6 +507,12 @@ namespace R6MatchIntelligence
         {
             var wrapped = JsonUtility.ToJson(new StringWrapper { value = value });
             return wrapped.Substring(9, wrapped.Length - 10);
+        }
+
+        // EscapeURL writes a space as "+", which a path keeps as a plus: "Fall 2026" would reach the API as "Fall+2026"
+        private string SeasonPath()
+        {
+            return "/seasons/" + UnityWebRequest.EscapeURL(_season).Replace("+", "%20");
         }
 
         private IEnumerator Get(string path, Action<string> onSuccess)
