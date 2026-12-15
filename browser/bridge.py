@@ -10,7 +10,7 @@ import json
 import re
 import shutil
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -74,6 +74,20 @@ def match_workbook(match_json: str) -> str:
     return base64.b64encode(workbook(me.match_sheets(match, me.compute_match_metrics(match)))).decode("ascii")
 
 
+# The years the page's own date fields take: a clock outside them (a computer's that was never set) isn't the
+# viewer's, and "this week" from year 1 would be out of range.
+_YEARS = range(2000, 2101)
+
+
+def _viewers_day(today) -> date:
+    """The viewer's own date, as the page sends it ("YYYY-MM-DD"), or the date here when it isn't one."""
+    try:
+        day = date.fromisoformat(today) if isinstance(today, str) and len(today) <= 10 else None
+    except ValueError:
+        day = None
+    return day if day is not None and day.year in _YEARS else date.today()
+
+
 def matchday_files(matchday_json: str, roster_json: str = "[]", today: str = "", veto: str = "") -> str:
     """Match day's Add to calendar file and Post the plan message, from the page's planning data, as the Windows
     app makes them (matchday_data): {"calendar": iCalendar text ("" with no match coming up), "post": the message,
@@ -81,17 +95,12 @@ def matchday_files(matchday_json: str, roster_json: str = "[]", today: str = "",
     database is a separate package the page loads for a calendar, and a copy of the page can lack it)}.
     `today` is the page's own "YYYY-MM-DD" (Python's clock here is UTC, a day ahead of America each evening);
     `veto` is the scouted map veto plan, for the message."""
-    from datetime import date
-
     from matchday_data import MatchdayWorkspace, calendar_file, fixture_zone, team_post
 
     workspace = MatchdayWorkspace.from_dict(json.loads(matchday_json))
     names = json.loads(roster_json)
     roster = [name for name in names if isinstance(name, str)][:200] if isinstance(names, list) else []
-    try:
-        day = date.fromisoformat(today)
-    except ValueError:
-        day = date.today()
+    day = _viewers_day(today)
     upcoming = workspace.upcoming(day)
     return json.dumps({"calendar": calendar_file(upcoming) if upcoming else "",
                        "post": team_post(workspace, roster, me.DISCORD_LIMIT, day, str(veto)[:500]),
@@ -104,16 +113,11 @@ def _scout(db, planned, teams: dict, args: dict) -> dict:
     """The scouting report on the opponent asked for (else the next fixture's, else the first team you've played),
     for the team asked for (else just you): {"choices", "opponent", "headline", "vetoAdvice", "sheets": its tables,
     "discord": the gist as one Discord message, "file" and "vetoFile": the names the workbook and the veto picture get, "xlsx": the tables as a workbook (base64), only when asked}."""
-    from datetime import date
-
     from scouting import opponent_choices, scout
     from spreadsheet import workbook
     from table_text import chat_message, file_name
 
-    try:
-        day = date.fromisoformat(str(args.get("today", "")))
-    except ValueError:
-        day = date.today()
+    day = _viewers_day(args.get("today"))
     choices = opponent_choices(db, planned.upcoming(day) if planned else [])
     if not choices:
         return {"choices": []}
@@ -207,7 +211,7 @@ def _viewers_now(args: dict) -> datetime | None:
         when = datetime.fromisoformat(now) if isinstance(now, str) and len(now) <= 32 else None
     except ValueError:
         return None
-    return when if when is not None and when.tzinfo is None else None
+    return when if when is not None and when.tzinfo is None and when.year in _YEARS else None
 
 
 # The Windows app's pages (tab.PAGES) the assistant links to, as this page's tabs; the rest aren't here.

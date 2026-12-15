@@ -67,6 +67,8 @@ class TestMatchday(unittest.TestCase):
         self.assertEqual(nothing["calendar"], "")  # nothing left to add: the page says so
         self.assertEqual(nothing["unknownZones"], [])
         self.assertTrue(json.loads(bridge.matchday_files(json.dumps(plan), "[]", "not a day"))["post"])
+        for unset in ("0001-01-01", "9999-12-31"):  # a clock that was never set: the date here instead
+            self.assertTrue(json.loads(bridge.matchday_files(json.dumps(plan), "[]", unset))["post"])
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_fixture_times_read_as_the_desktops(self):
@@ -374,9 +376,14 @@ class TestAssistant(DemoSeason, unittest.TestCase):
     def test_this_week_is_the_viewers_and_a_clock_that_isnt_one_is_left_out(self):
         later = self.ask("How did I do this week?", now="2026-10-10T12:00:00")["answer"]["headline"]
         self.assertNotEqual(later, self.ask("How did I do this week?")["answer"]["headline"])
-        for clock in ["garbage", "2026-12-14T21:30:00+05:00", 7, "9" * 500, None]:
+        # a computer's clock that was never set is left out too: "this week" from year 1 is out of range
+        for clock in ["garbage", "2026-12-14T21:30:00+05:00", 7, "9" * 500, None, "0001-01-01T00:00:00",
+                      "9999-12-31T23:59:59"]:
             with self.subTest(clock=clock):
                 self.assertEqual(self.ask("What's my best map?", now=clock)["kind"], "stats")
+                self.assertEqual(self.ask("How did I do this week?", now=clock)["kind"], "stats")
+                self.assertNotIn("error", json.loads(bridge.workspace(json.dumps(self.state), "chart", json.dumps(
+                    {"request": "My K/D this week", "now": clock}))))
 
     def test_the_next_match_is_match_days(self):
         self.state["matchday"] = {"fixtures": [{"id": "f1", "opponent": "Metro Tech", "when": "2026-12-17T19:00:00",
@@ -546,6 +553,11 @@ class TestScout(unittest.TestCase):
     def scout(self, **args):
         args.setdefault("today", self.today.isoformat())
         return json.loads(bridge.workspace(json.dumps(self.state), "scout", json.dumps(args)))
+
+    def test_a_day_that_isnt_the_viewers_is_the_date_here(self):
+        for day in ("not a day", "0001-01-01", "9999-12-31", 7, None):  # a clock that was never set, or none
+            with self.subTest(day=day):
+                self.assertEqual(self.scout(today=day)["choices"][0], "Metro Tech")
 
     def test_the_next_opponent_and_the_windows_apps_report(self):
         from tempfile import TemporaryDirectory
