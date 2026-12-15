@@ -173,6 +173,19 @@ def meetings(db: StatsDB, opponent: str, before: str | None = None, leave_out: s
     return [r for r in rows if same_team(r["name"], opponent)]
 
 
+def meeting_row(game: dict[str, Any]) -> dict[str, Any]:
+    """One of `meetings`' matches as a row: when, the map, and the result and score from your side."""
+    own, other = (game["score1"], game["score0"]) if game["team"] == 1 else (game["score0"], game["score1"])
+    return {"When": nice_day(game["played_at"]), "Map": game["map"] or "—",
+            "Result": {1: "Won", 0: "Lost"}.get(game["won"], "Drew"), "Score": f"{own}–{other}"}
+
+
+def record(games: list[dict[str, Any]]) -> tuple[int, int, int]:
+    """Wins, losses and draws in `meetings`' matches."""
+    return (sum(g["won"] == 1 for g in games), sum(g["won"] == 0 for g in games),
+            sum(g["won"] is None for g in games))
+
+
 def _veto(pool: list[dict[str, Any]], maps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Each map of your pool, the best share of rounds won first: your record and rounds won on it, on each side,
     and your record against this opponent there."""
@@ -204,12 +217,8 @@ def scout(db: StatsDB, opponent: str, before: str | None = None, leave_out: str 
     me = (db.me() or "").casefold()
     if games:
         report.opponent = games[0]["name"]  # as the replays spell it
-    for g in games:
-        own, other = (g["score1"], g["score0"]) if g["team"] == 1 else (g["score0"], g["score1"])
-        report.meetings.append({"When": nice_day(g["played_at"]), "Map": g["map"] or "—",
-                                "Result": {1: "Won", 0: "Lost"}.get(g["won"], "Drew"), "Score": f"{own}–{other}"})
-    report.record = (sum(g["won"] == 1 for g in games), sum(g["won"] == 0 for g in games),
-                     sum(g["won"] is None for g in games))
+    report.meetings = [meeting_row(g) for g in games]
+    report.record = record(games)
     by_map: dict[str, list[int | None]] = {}
     for g in games:
         by_map.setdefault(g["map"] or "—", []).append(g["won"])

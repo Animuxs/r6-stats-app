@@ -210,6 +210,22 @@ class TestHeadToHead(unittest.TestCase):
                          f"Your record: {wins - (last['won'] == 1)}–{losses - (last['won'] == 0)}")
         self.assertEqual(head_to_head(self.db, "Metro Tech", before="2000-01-01 00:00:00"), "First meeting in your stats")
 
+    def test_it_agrees_with_the_scouting_report_without_making_one(self):
+        """The panel on every page shows it for each upcoming match, so it reads only the meetings."""
+        import scouting
+        for opponent in ("Metro Tech", "Harbor State", "A team never played"):
+            report = scouting.scout(self.db, opponent)
+            with mock.patch.object(scouting, "_players", side_effect=AssertionError("a whole report")), \
+                    mock.patch.object(scouting, "_tendencies", side_effect=AssertionError("a whole report")):
+                line = head_to_head(self.db, opponent)
+            if report.meetings:
+                wins, losses, draws = report.record
+                last = report.meetings[0]
+                self.assertTrue(line.startswith(f"Your record: {wins}–{losses}" + (f"–{draws}" if draws else "")))
+                self.assertTrue(line.endswith(f"{last['Result'].lower()} {last['Score']}"))
+            else:
+                self.assertEqual(line, "First meeting in your stats")
+
     def test_every_demo_fixture_has_a_record(self):
         for fixture in demo_workspace(date(2026, 10, 16)).upcoming(date(2026, 10, 16)):
             self.assertTrue(head_to_head(self.db, fixture["opponent"]).startswith("Your record: "))

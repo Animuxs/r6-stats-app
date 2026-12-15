@@ -7,7 +7,7 @@ from html import escape
 from zoneinfo import ZoneInfo
 
 from metrics_engine import chat_safe
-from scouting import scout
+from scouting import meeting_row, meetings, record
 from stats_db import nice_day
 
 AVAILABILITY = ("Unconfirmed", "Confirmed", "Unavailable")
@@ -91,11 +91,11 @@ def head_to_head(db, opponent: str, before: str | None = None, leave_out: str | 
     earlier than the replay's). None when there's no name or it's not known who you are."""
     if not db.me() or not opponent.strip():
         return None
-    report = scout(db, opponent, before, leave_out)  # the same meetings as Match day's scouting report
-    if not report.meetings:
+    games = meetings(db, opponent, before, leave_out)  # the same meetings as Match day's scouting report
+    if not games:
         return "First meeting in your stats"
-    wins, losses, draws = report.record
-    last = report.meetings[0]
+    wins, losses, draws = record(games)
+    last = meeting_row(games[0])
     when = f" {last['When']}" if last["When"] else ""
     return (f"Your record: {wins}–{losses}" + (f"–{draws}" if draws else "")
             + f" · last met{when}, {last['Result'].lower()} {last['Score']}")
