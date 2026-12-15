@@ -199,7 +199,8 @@ button:disabled {cursor:not-allowed;}
 .md-form textarea {min-height:110px;}
 #matchday-content .exports {margin:10px 0;}
 #md-scout + h3 {margin-top:20px;}
-.exports label {display:inline-flex;gap:8px;align-items:center;}
+.exports label {display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100%;}
+.exports input[type=file] {max-width:100%;min-width:0;}
 .md-form .md-span {grid-column:1/-1;}
 #md-post label, #md-scout-chat label, #pl-chat label, #ch-chat label {display:grid;gap:5px;margin:12px 0;}
 #md-post textarea, #md-scout-chat textarea, #pl-chat textarea, #ch-chat textarea {width:100%;min-height:150px;box-sizing:border-box;}
