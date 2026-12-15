@@ -15,7 +15,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping, MutableMapping
 from contextlib import AbstractContextManager
+from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import streamlit as st
 
@@ -75,6 +77,17 @@ class Session:
     @property
     def demo(self) -> bool:
         return sources.demo_active()
+
+    @property
+    def today(self) -> date:
+        """The viewer's own date, by their browser's time zone: the website's server keeps UTC, a day ahead of
+        America each evening, when that day's matches would drop off the schedule. The computer's own date
+        where the browser doesn't say, or names a zone this computer doesn't know."""
+        try:
+            zone = st.context.timezone
+            return datetime.now(ZoneInfo(zone)).date() if zone else date.today()
+        except (ZoneInfoNotFoundError, ValueError):
+            return date.today()
 
     @property
     def replays(self) -> sources.ReplaySource | None:
@@ -173,7 +186,7 @@ class Session:
             return MatchdayWorkspace.from_dict(value)
         key = "matchday_demo" if self.demo else "matchday_real"
         if key not in self._state:
-            value = demo_workspace().to_dict() if self.demo else {}
+            value = demo_workspace(self.today).to_dict() if self.demo else {}
             if not self.demo and is_windows_app():
                 try:
                     value = json.loads((desktop_data_dir() / "matchday.json").read_text(encoding="utf-8"))

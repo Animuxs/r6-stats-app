@@ -209,11 +209,12 @@ def recent_form_html(recent: list[dict]) -> str:
 
 
 def panel_html(workspace: MatchdayWorkspace, recent: list[dict], roster: list[str], demo: bool = False,
-               records: dict[str, str] | None = None) -> str:
-    """The match-day panel. `records` is each upcoming opponent's head-to-head line (see head_to_head)."""
+               records: dict[str, str] | None = None, today: date | None = None) -> str:
+    """The match-day panel. `records` is each upcoming opponent's head-to-head line (see head_to_head); `today`
+    is the viewer's (Session.today)."""
     label = "Example schedule · demo only" if demo else "Manually entered schedule"
     cards = []
-    for fixture in workspace.upcoming()[:3]:
+    for fixture in workspace.upcoming(today)[:3]:
         when = fixture_when(fixture, zone=False)
         record = (records or {}).get(fixture["opponent"].casefold())
         record_html = f'<small class="md-record">{_esc(record)}</small>' if record else ""

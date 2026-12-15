@@ -17,6 +17,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -302,6 +303,22 @@ class TestMatchHistoryActions(unittest.TestCase):
         with StatsDB() as db:
             self.assertEqual(db.summary()["matches"], 2)
         self.assertEqual(len(at.dataframe[0].value), 2)
+
+
+class TestTheViewersDay(unittest.TestCase):
+    """Match day goes by the viewer's date (Session.today), not the server's: on the website it's UTC."""
+
+    def test_the_schedule_and_the_date_picker(self):
+        from session import Session
+
+        with mock.patch.object(Session, "today", new_callable=mock.PropertyMock, return_value=date(2030, 1, 1)):
+            at = SITUATIONS[2].start(self)  # the demo season, whose fixtures are two, four and seven days on
+            at.switch_page("matchday.py").run()
+        self.assertFalse(problems(at))
+        self.assertEqual(at.date_input[0].value, date(2030, 1, 1))
+        panel = "".join(m.value for m in at.markdown if "matchday-panel" in m.value)
+        self.assertIn("Thu, Jan 03", panel)
+        self.assertIn("vs Metro Tech", panel)
 
 
 class TestCoachTab(unittest.TestCase):

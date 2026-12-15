@@ -280,7 +280,7 @@ class BoardTab(Tab):
         st.caption(md(whose) + (f", with {need} or more of them on one side" if need > 1 else ""))
 
     def draw_opponent(self, panel: dict, vocab: Vocab, db) -> None:
-        upcoming = self.session.matchday.upcoming()
+        upcoming = self.session.matchday.upcoming(self.session.today)
         opponent = panel["about"] or (upcoming[0]["opponent"] if upcoming else "")
         if not opponent:
             st.caption("No match is planned yet. Add your next one and its opponent shows up here.")
@@ -300,7 +300,7 @@ class BoardTab(Tab):
         st.page_link("matchday.py", label="Full report on Match day", icon=":material/event:")
 
     def draw_fixtures(self, panel: dict, vocab: Vocab, db) -> None:
-        upcoming = self.session.matchday.upcoming()[:5]
+        upcoming = self.session.matchday.upcoming(self.session.today)[:5]
         for fixture in upcoming:
             record = head_to_head(db, fixture["opponent"])
             st.markdown(f"**vs {md(fixture['opponent'])}** · {md(fixture_when(fixture))}"

@@ -1,6 +1,6 @@
 """Match-day planning with explicit manual data and isolated demo storage."""
 import json
-from datetime import date, datetime, time
+from datetime import datetime, time
 from uuid import uuid4
 
 import streamlit as st
@@ -34,7 +34,7 @@ class MatchdayTab(Tab):
             opponent = st.text_input("Opponent", max_chars=180)
             team = st.text_input("Your team", value=self.session.competition["team"], max_chars=180)
             left, right = st.columns(2)
-            day = left.date_input("Match date", value=date.today())
+            day = left.date_input("Match date", value=self.session.today)
             start = right.time_input("Start time", value=time(19, 0))
             timezone = st.text_input("Time zone label", value="Central Time", max_chars=180,
                                      help="Eastern, Central, Mountain or Pacific Time, UK time, CET, UTC, or a zone "
@@ -60,7 +60,7 @@ class MatchdayTab(Tab):
                 workspace.fixtures = [f for f in workspace.fixtures if f["id"] != selected]
                 self.session.save_matchday(workspace)
                 st.rerun()
-            self.calendar(workspace.upcoming(), row)
+            self.calendar(workspace.upcoming(self.session.today), row)
         report = self.scouting(workspace)
         with self.stats() as db:
             teams = db.rosters()
@@ -81,7 +81,7 @@ class MatchdayTab(Tab):
                           help="The next match, the map veto, who's in and your notes, as one message for Discord or a "
                                "team chat")
         post.caption("Copy this (the icon at its corner) and paste it into your team's chat.")
-        post.code(team_post(workspace, roster, DISCORD_LIMIT, veto=report.veto_advice if report else ""), language=None,
+        post.code(team_post(workspace, roster, DISCORD_LIMIT, self.session.today, veto=report.veto_advice if report else ""), language=None,
                   wrap_lines=True, height=220)
         st.download_button("Export match-day JSON", json.dumps(workspace.to_dict(), indent=2),
                            file_name="R6MatchStats-Matchday.json", mime="application/json")
@@ -103,7 +103,7 @@ class MatchdayTab(Tab):
         """A report on a team you've played: the next fixture's opponent first, then everyone else you've met.
         Returns the report shown (None with no team to scout), for the plan posted to the team."""
         with self.stats() as db:
-            choices = opponent_choices(db, workspace.upcoming())
+            choices = opponent_choices(db, workspace.upcoming(self.session.today))
             if not choices:
                 return None
             st.subheader("Scout an opponent")

@@ -5,6 +5,9 @@ import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
+from zoneinfo import ZoneInfo
+
+import streamlit as st
 
 from matchday_data import (MatchdayWorkspace, calendar_file, demo_workspace, fixture_zone, head_to_head, panel_html,
                            team_post)
@@ -138,6 +141,33 @@ class TestMatchday(unittest.TestCase):
             first, second = Session({}), Session({})
             first.save_matchday(MatchdayWorkspace(notes="private session"))
             self.assertEqual(second.matchday.notes, "")
+
+
+class TestTheViewersDay(unittest.TestCase):
+    """The schedule goes by the viewer's date, from their browser's time zone, not the server's."""
+
+    def today_in(self, zone):
+        with mock.patch.object(type(st.context), "timezone", new_callable=mock.PropertyMock, return_value=zone):
+            return Session({}).today
+
+    def test_by_the_browsers_time_zone(self):
+        ahead, behind = self.today_in("Pacific/Kiritimati"), self.today_in("Pacific/Pago_Pago")  # UTC+14, UTC-11
+        self.assertEqual(ahead, datetime.now(ZoneInfo("Pacific/Kiritimati")).date())
+        self.assertEqual(behind, datetime.now(ZoneInfo("Pacific/Pago_Pago")).date())
+        self.assertGreater(ahead, behind)  # 25 hours apart: never the same day
+
+    def test_the_computers_own_date_when_the_browser_doesnt_say(self):
+        for zone in (None, "", "Not/A_Zone", "../../etc/passwd"):
+            with self.subTest(zone=zone):
+                self.assertEqual(self.today_in(zone), date.today())
+
+    def test_tonights_match_stays_on_the_schedule(self):
+        """At 7 pm in Chicago it's already tomorrow in UTC: the match at 19:00 is still upcoming there."""
+        workspace = MatchdayWorkspace([{"id": "a", "opponent": "Owls", "when": "2030-03-02T19:00:00",
+                                        "timezone": "Central Time", "kind": "Other", "team": ""}])
+        html = panel_html(workspace, [], [], today=date(2030, 3, 2))
+        self.assertIn("vs Owls", html)
+        self.assertNotIn("vs Owls", panel_html(workspace, [], [], today=date(2030, 3, 3)))
 
 
 class TestHeadToHead(unittest.TestCase):
