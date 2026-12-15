@@ -30,7 +30,10 @@ namespace R6MatchIntelligence
         private string _schoolsJson = "";
         private string _selectedSchoolName = "";
         private string _selectedTeamName = "";
-        private ParsedReplay _currentReplay;
+        // every match the last parse returned, and the one on show
+        private ParsedReplay[] _parsedReplays = Array.Empty<ParsedReplay>();
+        private int _shownReplay;
+        private ParsedReplay _currentReplay => _shownReplay < _parsedReplays.Length ? _parsedReplays[_shownReplay] : null;
         // the players picked to save from the parsed match: nobody until picked, since someone on
         // your team in Ranked may be a stranger
         private readonly HashSet<string> _pickedPlayers = new HashSet<string>();
@@ -265,6 +268,8 @@ namespace R6MatchIntelligence
                 CreateText(_pageBody, score[0] + " : " + score[1] + "     " + (_currentReplay.match.players == null ? 0 : _currentReplay.match.players.Length) + " PLAYERS     PICK THE PLAYERS TO TRACK",
                     new Vector2(0f, -284f), new Vector2(520f, 22f), 12, new Color(0.65f, 0.76f, 0.71f), FontStyle.Normal, TextAnchor.MiddleLeft);
                 CreateButton(_pageBody, "SAVE " + _pickedPlayers.Count + " TO SEASON", new Vector2(578f, -278f), new Vector2(180f, 34f), () => StartCoroutine(SaveCurrentMatch()));
+                if (_parsedReplays.Length > 1)
+                    CreateButton(_pageBody, "MATCH " + (_shownReplay + 1) + " OF " + _parsedReplays.Length + "  >", new Vector2(578f, -222f), new Vector2(180f, 30f), ShowNextReplay);
                 DrawPlayerPicks(_currentReplay.match);
             }
             else
@@ -329,7 +334,7 @@ namespace R6MatchIntelligence
             if (_currentReplay == null) CreateText(_pageBody, "No replay loaded in this session.", new Vector2(0f, -46f), new Vector2(600f, 25f), 12, _accent, FontStyle.Bold, TextAnchor.MiddleLeft);
             else
             {
-                CreateText(_pageBody, _currentReplay.match.map + "  /  " + _currentReplay.match_id, new Vector2(0f, -46f), new Vector2(700f, 25f), 16, Color.white, FontStyle.Bold, TextAnchor.MiddleLeft);
+                CreateText(_pageBody, _currentReplay.match.map + "  /  " + _currentReplay.match.match_id, new Vector2(0f, -46f), new Vector2(700f, 25f), 16, Color.white, FontStyle.Bold, TextAnchor.MiddleLeft);
                 var picks = new Dictionary<string, int>();
                 foreach (var player in _currentReplay.match.players ?? Array.Empty<MatchPlayer>())
                     foreach (var operatorName in player.operator_history ?? Array.Empty<string>())
@@ -414,11 +419,29 @@ namespace R6MatchIntelligence
             yield return Post("/replays/parse-path", body, value =>
             {
                 var response = JsonUtility.FromJson<ParseResponse>(value);
-                _currentReplay = response != null && response.matches != null && response.matches.Length > 0 ? response.matches[0] : null;
+                _parsedReplays = response?.matches ?? Array.Empty<ParsedReplay>();
+                _shownReplay = 0;
                 _pickedPlayers.Clear();
-                SetStatus(_currentReplay == null ? "No replay match returned." : "Replay parsed / " + _currentReplay.match.map);
+                SetStatus(_currentReplay == null ? "No replay match returned." : ReplayStatus());
             });
             DrawPage();
+        }
+
+        private void ShowNextReplay()
+        {
+            _shownReplay = (_shownReplay + 1) % _parsedReplays.Length;
+            _pickedPlayers.Clear();  // nobody until picked, as for the first match
+            SetStatus(ReplayStatus());
+            DrawPage();
+        }
+
+        // the match on show, which of how many, and what the parser warned about in it
+        private string ReplayStatus()
+        {
+            var status = "Replay parsed / " + _currentReplay.match.map;
+            if (_parsedReplays.Length > 1) status += " (match " + (_shownReplay + 1) + " of " + _parsedReplays.Length + ")";
+            if (_currentReplay.warnings != null && _currentReplay.warnings.Length > 0) status += " / " + string.Join(" ", _currentReplay.warnings);
+            return status;
         }
 
         private IEnumerator SaveCurrentMatch()
