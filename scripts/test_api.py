@@ -86,6 +86,17 @@ class TestApi(unittest.TestCase):
         players = self.client.get("/api/v1/seasons/S1/summary").json()["players"]
         self.assertEqual(sorted(p["username"] for p in players), sorted(TEAM0[:2]))
 
+    def test_each_teams_players_have_their_rows_in_the_summary(self):
+        # the web client's Team Analytics lists a team's players from the summary's players, by name
+        self.client.post("/api/v1/seasons/S1/rosters", json={"team": "Varsity", "players": TEAM0 + ["Bench"]})
+        body = {"match": SAMPLE_MATCH, "rosters": {"Varsity": TEAM0[:3]}}
+        self.assertEqual(self.client.post("/api/v1/seasons/S1/matches/log", json=body).status_code, 200)
+        summary = self.client.get("/api/v1/seasons/S1/summary").json()
+        rows = {p["username"]: p for p in summary["players"]}
+        [team] = summary["teams"]
+        self.assertEqual(sorted(team["players"]), sorted(TEAM0[:3]))
+        self.assertTrue(all(rows[name]["team"] == "Varsity" for name in team["players"]))
+
     def test_a_match_saved_without_picking_players_is_a_400(self):
         self.client.post("/api/v1/seasons/S1/rosters", json={"team": "Varsity", "players": TEAM0})
         for rosters in ({}, {"Varsity": [" "]}):
